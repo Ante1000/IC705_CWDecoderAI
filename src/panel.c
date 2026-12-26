@@ -11,18 +11,16 @@ static void letter_in(char ch);
 #define U16(a) (*(volatile const uint16_t *)(a))
 #define U32(a) (*(volatile const uint32_t *)(a))
 
-enum { TEXT = 128, QUEUE = 1024, QUEUE_AT = 0x21000, LOG_AT = 0x24000, TITLE_TOP = 149, BODY_BOTTOM = 238, PANEL_BOTTOM = 272,
-       SPEED_X = 368, SET_Y = 241, KEY_STEP = 96, KEY_W = 93, KEY_H = 29, HOLD_X = 98,
+enum { TEXT = 128, QUEUE = 1024, QUEUE_AT = 0x23a00, LOG_AT = 0x26a00, TITLE_TOP = 149, BODY_BOTTOM = 238, PANEL_BOTTOM = 272,
+       SET_Y = 241, KEY_STEP = 96, KEY_W = 93, KEY_H = 29, HOLD_X = 98,
        FALL_X = 387, FALL_Y = 176, FALL_W = 88, FALL_H = 60,  // audio spectrum with its waterfall below
        FFT_W = 87, FFT_H = 27, HISTORY = FALL_H-FFT_H,
-       PICK_X = 12, PICK_W = 86, PICK_Y = 217, PICK_H = 21, MULTI_LEFT = 361,
+       MULTI_LEFT = 361,
        AF_RIGHT = 118, AF_TOP = 157,
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
        FALL_INTERVAL_MS = 80 };
-enum { AUTO, LOCK, MANUAL };
 enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW };
-enum { SETUP_NONE, SETUP_THRESH = 2, MIN_LEVEL = 350, LEVEL_STEP = 250,
-       MAX_LEVEL = 9850 };
+enum { MIN_LEVEL = 350 };
 enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
 enum { RGB_FFT = 0x5ae7ffff, RGB_TX = (int)0xffaa28ff, RGB_RX = 0x00dc00ff };
 typedef struct { uint32_t generation, fed, hz, live; } FallStamp;
@@ -32,11 +30,10 @@ typedef struct {
     Decoder decoder;
     int16_t pcm[80];
     uint32_t separate, generation, worker_generation, read, write, drops;
-    uint32_t auto_dot, locked_dot, touch, speed_picker, speed_mode;
+    uint32_t auto_dot, touch;
     uint32_t held, held_length, hold_started;
     char held_text[TEXT];
-    uint32_t menu_two;
-    uint32_t adjust, setup, fix_hz, threshold, manual_threshold;
+    uint32_t own_page, fix_hz;             // own_page: < 2 >, the operator's own data
     uint32_t filter_mode, tracked_hz;
 #ifdef CW_RTX
     uint32_t audio_refresh;
@@ -60,7 +57,7 @@ typedef struct {
     uint8_t row[HISTORY][CW_SPECTRUM_BINS];
     CwAudioSpectrum work;
     int16_t delay[TRACK_DELAY][80];
-    unsigned head, pitch, strength, candidate, quiet;
+    unsigned head, pitch, strength, candidate, quiet, side;
 } Spectrum;
 #define spectrum ((Spectrum *)(STATE_BASE+0x780))
 #define rx_filter ((FixedFilter *)(STATE_BASE+0xe00))
@@ -273,13 +270,6 @@ static void discontinuity(Session *s) {
     s->separate = s->text_length != 0;
 }
 
-// Original KEY SPEED is a read-only input here. Use the stock WPM getter;
-// the decoder uses its own 10 ms ticks and never changes KEYER timing.
-static unsigned key_half_ms(void) {
-    unsigned half = U16(0x2038024a);
-    return half >= 50 && half <= 400 ? half : 0;
-}
-
 // Original OSTM0 IRQ 134 adds one to the RTX tick each 32,000 P0 clocks (1 ms).
 static uint32_t hold_now(void) {
     return U32(0x20381e08);
@@ -302,11 +292,10 @@ static void end_hold_touch(Session *s, int clear_text) {
     request_refresh();
 }
 
-static void decoder_setting(Session *s, unsigned mode, unsigned hz, unsigned threshold, unsigned manual) {
+static void decoder_setting(Session *s, unsigned mode, unsigned hz) {
     uint32_t status = lock();
-    if (mode != s->filter_mode || hz != s->fix_hz ||
-        (mode != FILTER_WIDE && (threshold != s->threshold || manual != s->manual_threshold))) {
-        // Do not publish buffered marks identified using a previous channel or floor.
+    if (mode != s->filter_mode || hz != s->fix_hz) {
+        // Do not publish buffered marks identified using a previous channel.
         ++s->generation;
         s->read = s->write;
         s->auto_dot = 0;
@@ -315,8 +304,6 @@ static void decoder_setting(Session *s, unsigned mode, unsigned hz, unsigned thr
     }
     s->fix_hz = hz;
     s->filter_mode = mode;
-    s->threshold = threshold;
-    s->manual_threshold = manual;
     unlock(status);
 }
 
@@ -338,7 +325,7 @@ static unsigned send_key(unsigned x, unsigned y) {
 
 static void save_settings(void) {
     ext->loaded = 1;
-    ext->io = IO_SAVE;
+    ext->unsaved = 1;
 }
 
 static int my_touch(unsigned col, unsigned y) {
@@ -388,7 +375,7 @@ static void touch_done(void) {
 
 static void next_width(Session *s) {  // Wide > Auto > narrow at the CW PITCH setting
     unsigned next = s->filter_mode == FILTER_FIX ? FILTER_WIDE : s->filter_mode+1;
-    decoder_setting(s, next, next == FILTER_FIX ? cw_pitch() : 0, s->threshold, s->manual_threshold);
+    decoder_setting(s, next, next == FILTER_FIX ? cw_pitch() : 0);
     touch_done();
 }
 
@@ -497,8 +484,7 @@ unsigned cw_lab_touch(void) {
                 accepted = 0;
                 request_refresh();
             }
-        } else if (s->menu_two == 2 && !s->setup && !s->speed_picker &&
-                   ((col > 0 && col < 4) || (x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1))) {
+        } else if (s->own_page && ((col > 0 && col < 4) || (x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1))) {
             accepted = my_touch(col, y);
         } else if (col == 4) {  // BW: short = next width, 500 ms = narrow; from narrow any press goes back
             if (ext->narrow) {
@@ -508,54 +494,16 @@ unsigned cw_lab_touch(void) {
                 s->touch = TOUCH_BW;
                 accepted = 0;
             }
-        } else if ((x >= SPEED_X && x < 480 && y >= TITLE_TOP && y < TITLE_TOP+16) || (s->adjust && col == 2)) {
-            s->speed_picker ^= 1;
-            s->setup = SETUP_NONE;
-        } else if ((s->menu_two == 1 || s->adjust) && col == 3) {
-            s->adjust ^= 1;
-            s->setup = SETUP_NONE;
-            s->speed_picker = 0;
-        } else if (!s->adjust && !s->menu_two && col == 2) {  // NO AI > Autofill > A-fill+AI cor
+        } else if (!s->own_page && col == 2) {  // NO AI > AIF > AIF+AC
             ext->ai = ext->ai > 1 ? 0 : ext->ai+1;
-            ext->io = IO_SAVE;
-        } else if (!s->adjust && col == 0) {
-            s->menu_two = s->menu_two == 2 ? 0 : s->menu_two+1;
-            s->setup = SETUP_NONE;
-            s->speed_picker = 0;
-        } else if (s->adjust && col == 0) {
-            s->setup ^= SETUP_THRESH;
-            s->speed_picker = 0;
+            ext->unsaved = 1;
+        } else if (col == 0) {
+            s->own_page ^= 1;
         } else if (y >= FALL_Y && y < FALL_Y+FALL_H && x >= FALL_X && x < FALL_X+FFT_W) {
             unsigned hz = 300 + ((x-FALL_X)*95 + (FFT_W-1)/2)/(FFT_W-1)*10;
             if (ext->narrow) width_auto(s);
-            else decoder_setting(s, FILTER_FIX, hz, s->threshold, s->manual_threshold);
-        } else if (s->speed_picker) {
-            if (x >= PICK_X && x < PICK_X+3*PICK_W && y >= PICK_Y && y < PICK_Y+PICK_H) {
-                unsigned mode = x < PICK_X+PICK_W ? AUTO : x < PICK_X+2*PICK_W ? LOCK : MANUAL;
-                uint32_t status = lock();
-                if (mode == AUTO || (mode == LOCK && (s->speed_mode == LOCK || s->auto_dot)) ||
-                    (mode == MANUAL && key_half_ms())) {
-                    if (mode == LOCK && s->speed_mode != LOCK)
-                        s->locked_dot = s->auto_dot;
-                    s->speed_mode = mode;
-                }
-                unlock(status);
-            }
-            s->speed_picker = 0;
-        } else if (s->setup && x >= PICK_X && x < PICK_X+3*PICK_W && y >= PICK_Y && y < PICK_Y+PICK_H) {
-            unsigned choice = (x-PICK_X)/PICK_W;
-            if (s->filter_mode != FILTER_WIDE) {
-                unsigned level = s->threshold;
-                if (choice == 1 && level > MIN_LEVEL)
-                    level -= LEVEL_STEP;
-                if (choice == 2 && level < MAX_LEVEL)
-                    level += LEVEL_STEP;
-                decoder_setting(s, s->filter_mode, s->fix_hz, level,
-                                choice == 0 ? !s->manual_threshold : s->manual_threshold);
-            }
-        } else if (s->setup) {
-            s->setup = SETUP_NONE;
-        } else if (hold_key && !s->menu_two) {
+            else decoder_setting(s, FILTER_FIX, hz);
+        } else if (hold_key && !s->own_page) {
             s->hold_started = hold_now();
             s->touch = TOUCH_HOLD;
         } else {
@@ -629,12 +577,16 @@ static void qso_poll(Session *s) {
         e->io = IO_WORDS;
         e->want_open = 2;
         e->born = now;
-        s->threshold = MIN_LEVEL;
         s->filter_mode = FILTER_AUTO;  // Reads weak signals that WIDE misses.
     }
     if (!e->loaded && now-e->born > 5000 && U8(0x20380172)-3u < 2) {
         e->loaded = 1;
         e->io = IO_LOAD;
+    }
+    // The card may be busy, or not quite ready after power-on: both ways are tried again.
+    if (e->unsaved && !e->io && (e->loaded || U8(0x20380172)-3u >= 2) && now-e->tried_at > 1500) {
+        e->tried_at = now;
+        e->io = IO_SAVE;
     }
     if (e->io || e->log_close)
         wake_worker();
@@ -720,10 +672,9 @@ void cw_lab_input(void) {
             ext->cw_hz = U32(0x20380714);
             uint32_t status = lock();
             session->active = session->blocked = session->fed = session->text_length = session->drops = 0;
-            session->locked_dot = session->touch = session->speed_picker = session->speed_mode = 0;
+            session->touch = 0;
             session->blank_touch_polls = 0;
-            session->held = session->held_length = session->menu_two = 0;
-            session->adjust = session->setup = 0;
+            session->held = session->held_length = session->own_page = 0;
 #ifdef CW_RTX
             session->audio_refresh = 0;
             session->frame_at = 0;
@@ -748,7 +699,6 @@ void cw_lab_input(void) {
         // Do not let the opening press also hit the first softkey.
         session->touch = TOUCH_OTHER;
         session->blocked = 1;
-        session->threshold = MIN_LEVEL;
         session->active = 1;
         unlock(status);
 #ifdef CW_RTX
@@ -968,6 +918,14 @@ static void track_pitch(Spectrum *s, const uint8_t *levels) {
     } else {
         if (levels[previous] > s->strength)
             s->strength = levels[previous];
+        // The same station a little beside the cursor: follow it in steps of 10 Hz.
+        if (best+1 >= previous && best <= previous+1 && peak+6 >= s->strength) {
+            unsigned at = peak_pitch(levels, best);
+            unsigned side = at > s->pitch+5 ? 2 : at+5 < s->pitch ? 1 : 0;
+            if (side && side == s->side)
+                s->pitch += side == 2 ? 10 : -10;
+            s->side = side;
+        }
         s->candidate = peak >= s->strength + 24 ? best+1 : 0;
     }
     s->quiet = 0;
@@ -1005,6 +963,7 @@ static void load_words(int card) {
         ((int (*)(int))0x2023ffc8)(fd);
     }
     lm_words(&l->lm, &l->fix);
+    l->hash = 0;
     l->base.known_name = l->view.known_name = known_name;
 }
 
@@ -1014,11 +973,12 @@ static void settings_file(void) {
     char *p = e->file;
     int fd;
     if (!saving) {
-        load_words(e->io == IO_LOAD);
+        // Reading the lists begins the text again: a second time only if they are missing and nothing has been received.
+        if (e->io == IO_WORDS || !e->tries || (window->blind && !window->one.n && !window->shown_n)) load_words(e->io == IO_LOAD);
         if (e->io == IO_WORDS) { e->io = 0; return; }
     }
-    e->io = 0;
     if (saving) {
+        e->unsaved = 0;     // A change made from now on is saved again.
         p = put(put(p, "NAME="), e->my_name);
         p = put(put(p, "\r\nQTH="), e->my_qth);
         p = put(put(p, "\r\nAUTO="), e->auto_on ? "1" : "0");
@@ -1026,10 +986,19 @@ static void settings_file(void) {
         p = put(put(p, "\r\nAI="), e->ai ? e->ai > 1 ? "2\r\n" : "1\r\n" : "0\r\n");
     }
     if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(
-            "C:\\IC-705\\CWQSO.TXT", saving ? 0x201 : 0, &fd))
+            "C:\\IC-705\\CWQSO.TXT", saving ? 0x201 : 0, &fd)) {
+        if (saving) e->unsaved = 1;
+        else if (++e->tries < 8) {      // Perhaps there is no such file yet.
+            e->born = hold_now()-3000;
+            e->loaded = 0;
+        }
+        e->io = 0;
         return;
+    }
     ((int (*)(int, void *, unsigned, unsigned *))(saving ? 0x2023fffc : 0x2023ffe4))(
         fd, e->file, saving ? p-e->file : sizeof e->file-1, &count);
+    if (saving && count != (unsigned)(p-e->file)) e->unsaved = 1;
+    e->io = 0;
     ((int (*)(int))0x2023ffc8)(fd);
     if (saving || count >= sizeof e->file)
         return;
@@ -1042,7 +1011,7 @@ static void settings_file(void) {
         unsigned n = 0;
         for (; (unsigned char)*p >= ' '; ++p) {
             char c = *p >= 'a' && *p <= 'z' ? *p-32 : *p;
-            if (i == 4) e->ai = c == '0' || c == '2' ? c-'0' : 1;
+            if (i == 4) e->ai = e->unsaved ? e->ai : c == '0' || c == '2' ? c-'0' : 1;
             else if (i > 1) *(i == 2 ? &e->auto_on : &e->rst_fixed) = c == '1';
             else if (n < (i ? QTH_MAX : NAME_MAX) && c <= 'Z') to[n++] = c;
         }
@@ -1071,10 +1040,8 @@ unsigned cw_lab_work(unsigned budget) {
         }
         unsigned epoch = s->generation;
         unsigned text_revision = rx_text->revision;
-        unsigned half = s->speed_mode == MANUAL ? key_half_ms() : 0;
-        unsigned fixed_dot = s->speed_mode == LOCK ? s->locked_dot : half ? (half+10)/20 : 0;
         unsigned filter_mode = s->filter_mode;
-        unsigned setting = (s->manual_threshold ? 0 : FIXED_AUTO_LEVEL) | s->threshold << 16;
+        const unsigned setting = FIXED_AUTO_LEVEL | MIN_LEVEL << 16;
         unsigned pitch = s->fix_hz;
         const int16_t *slot = audio_queue[s->read++ & (QUEUE-1)];
 #ifdef CW_RX_DIAGNOSTICS
@@ -1085,7 +1052,8 @@ unsigned cw_lab_work(unsigned budget) {
         }
         unlock(status);
         if (s->worker_generation != epoch) {
-            { clear(&s->decoder, sizeof s->decoder); window->lm.n = window->first; }
+            clear(&s->decoder, sizeof s->decoder);
+            line_break(window);
             if (filter_mode != FILTER_WIDE)
                 clear(rx_filter, sizeof *rx_filter);
             if (filter_mode == FILTER_AUTO) {
@@ -1111,23 +1079,27 @@ unsigned cw_lab_work(unsigned budget) {
                     pitch = spectrum->pitch;
                     changed_station = previous && distance(pitch_bin(pitch), pitch_bin(previous)) > 1;
                     if (changed_station) {
-                        { clear(&s->decoder, sizeof s->decoder); window->lm.n = window->first; }
+                        clear(&s->decoder, sizeof s->decoder);
+                        line_unfinished(window);
                         rx_filter->peak = 0;
                         rx_filter->noise = 0;
                         rx_filter->marks = 0;
                     }
                     // Wait for the spectrum before deciding whether the first mark was present.
                     int16_t *delayed = spectrum->delay[spectrum->head];
-                    unsigned verify = !fixed_dot && (setting & FIXED_AUTO_LEVEL) ? FIXED_AUTO_TRACK : 0;
-                    n = pitch ? cw_feed_fixed(&s->decoder, delayed, rx_filter, setting | pitch | verify, fixed_dot) : 0;
+                    line_sound(window, delayed, pitch);
+                    n = pitch ? cw_feed_fixed(&s->decoder, delayed, rx_filter, setting | pitch | FIXED_AUTO_TRACK, 0) : 0;
                     for (unsigned j = 0; j < 80; ++j)
                         delayed[j] = s->pcm[j];
                     spectrum->head = (spectrum->head+1) % TRACK_DELAY;
                 } else if (pitch) {
-                    n = cw_feed_fixed(&s->decoder, s->pcm, rx_filter, setting | pitch, fixed_dot);
+                    line_sound(window, s->pcm, pitch);
+                    n = cw_feed_fixed(&s->decoder, s->pcm, rx_filter, setting | pitch, 0);
                 } else {
-                    n = cw_feed(&s->decoder, s->pcm, fixed_dot);
+                    line_sound(window, s->pcm, 0);
+                    n = cw_feed(&s->decoder, s->pcm, 0);
                 }
+                line_times(window, s->decoder.signal, s->decoder.age);
                 status = lock();
                 if (receiving(s) && s->generation == epoch) {
                     s->tracked_hz = filter_mode == FILTER_AUTO ? pitch : 0;
@@ -1147,12 +1119,13 @@ unsigned cw_lab_work(unsigned budget) {
                         }
                     }
                     ++s->fed;
-                    if (!fixed_dot && s->speed_mode == AUTO)
-                        s->auto_dot = s->decoder.dot;
+                    s->auto_dot = window->pair && window->good ? (window->wpm_dot+16)>>5 : s->decoder.dot;
                 }
                 unlock(status);
                 if (n)
                     append_received(s, s->decoder.output, n, epoch, text_revision);
+                if (line_due(window))
+                    second_due();
             }
         }
     }
@@ -1210,8 +1183,6 @@ void cw_lab_softkeys(void) {
     const Repeat repeat = (Repeat)0x20148514;
     // Same three stock RTTY sprites, with full-screen coordinates on target 18.
     for (unsigned x = 0; x < 5*KEY_STEP; x += KEY_STEP) {
-        if (x == KEY_STEP && session->adjust)
-            continue;
         uint16_t point[2] = {x+12, SET_Y};
         repeat(18, 0xbd, point, 17, 4, KEY_H);
         point[0] = x+80;
@@ -1378,11 +1349,9 @@ void cw_lab_draw(void) {
     RxPage page;
     uint32_t status = lock();
     unsigned active = s->active, held = s->held;
-    unsigned mode = s->speed_mode, picker = s->speed_picker, setup = s->setup;
-    unsigned adjust = s->adjust, menu_two = s->menu_two, filter_mode = s->filter_mode;
+    unsigned own = s->own_page, filter_mode = s->filter_mode;
     unsigned hz = s->fix_hz;
-    unsigned threshold = s->threshold, manual = s->manual_threshold;
-    unsigned dot = mode == LOCK ? s->locked_dot : s->auto_dot;
+    unsigned dot = s->auto_dot;
     rx_page_copy(&page, held ? &rx_text->held : &rx_text->live);
     unlock(status);
     if (!active)
@@ -1396,13 +1365,12 @@ void cw_lab_draw(void) {
     digits(width+4, hz);
     draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 177, 12);
     draw_strip(s);
-    if (menu_two == 2 && !picker && !setup) {
+    if (own) {
         draw_my_page();
         page.rows = 0;
     }
-    const unsigned visible_rows = picker || setup ? 2u : 4u;
     const unsigned first_row = 182, row_step = 16;
-    for (unsigned row = 0; row < page.rows && row < visible_rows; ++row) {
+    for (unsigned row = 0; row < page.rows; ++row) {
         unsigned n = page.length_at[row];
         char *line = page.text+page.start[row];
         uint32_t rgb[n];
@@ -1414,16 +1382,11 @@ void cw_lab_draw(void) {
         draw_painted(line, n, 8, first_row+row_step*row, 15, rgb);
     }
     char speed[] = " -- WPM";
-    if ((mode == MANUAL && key_half_ms()) || (mode != MANUAL && dot)) {
+    if (dot) {
         // The detector has 10 ms resolution. Avoid a division routine in the lab ELF.
-        unsigned wpm;
-        if (mode == MANUAL) {
-            wpm = ((unsigned (*)(void))0x20060358)();
-        } else {
-            wpm = 0;
-            for (unsigned ticks = 120 + dot/2; ticks >= dot; ticks -= dot)
-                ++wpm;
-        }
+        unsigned wpm = 0;
+        for (unsigned ticks = 120 + dot/2; ticks >= dot; ticks -= dot)
+            ++wpm;
         if (wpm >= 100) {
             speed[0] = '1';
             wpm -= 100;
@@ -1434,50 +1397,23 @@ void cw_lab_draw(void) {
         speed[2] = '0' + wpm;
     }
     // Disabled labels preserve the reference positions without implying a function.
-    if (adjust) {
-        draw_key("THRESH", 6, 0, 15);
-        draw_key("SPEED", 5, 2, 15);
-        draw_key("ADJ", 3, 3, 15);
-    } else if (menu_two == 2) {
-        draw_key("< 3 >", 5, 0, 15);
+    if (own) {
+        draw_key("< 2 >", 5, 0, 15);
         draw_key("EDIT", 4, 1, 15);
         draw_key("UP", 2, 2, 15);
         draw_key("DOWN", 4, 3, 15);
-    } else if (menu_two) {
-        draw_key("< 2 >", 5, 0, 15);
-        draw_key("ADJ", 3, 3, 15);
     } else {
         draw_key("< 1 >", 5, 0, 15);
         draw_key("HOLD/CLR", 8, 1, 15);
         draw_key("TX MEM", 6, 3, 6);
         static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;
-        draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, ext->ai > 1 ? 12 : 15, ext->ai ? 15 : 6);
+        draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, 15, ext->ai ? 15 : 6);
     }
     draw_key("BW", 2, 4, 15);
     draw_center(speed + (speed[0] == ' '), speed[0] == ' ' ? 6 : 7, 449, TITLE_TOP+12, 11, 15);
-    const char *const modes[] = {"AUTO", "LOCK", "MANUAL"};
-    // Next to the speed; HOLD takes the place of the mode while the text is frozen.
     if (held)
-        draw_line_color("HOLD", 4, 389, TITLE_TOP+12, 11, 53);
-    else
-        draw_line(modes[mode], mode == MANUAL ? 6 : 4, mode == MANUAL ? 366 : 384, TITLE_TOP+12, 11);
-    if (picker) {
-        draw_line("SPEED", 5, PICK_X+7, PICK_Y-4, 11);
-        for (unsigned i = 0; i < 3; ++i)
-            draw_center(modes[i], i == MANUAL ? 6 : 4, PICK_X+PICK_W/2+i*PICK_W, PICK_Y+14, 11, 15);
-    } else if (setup == SETUP_THRESH) {
-        char label[] = "THRESH     ";
-        digits(label+11, threshold);
-        if (filter_mode != FILTER_WIDE) {
-            draw_line(label, sizeof label-1, PICK_X+7, PICK_Y-4, 11);
-            draw_line(manual ? "MANUAL" : "AUTO", manual ? 6 : 4, 24, 231, 11);
-            draw_line("-", 1, 147, 231, 11);
-            draw_line("+", 1, 233, 231, 11);
-        } else {
-            draw_line("THRESH: NOT IN WIDE", 19, PICK_X+7, PICK_Y-4, 11);
-        }
-    }
+        draw_line_color("HOLD", 4, 379, TITLE_TOP+12, 11, 53);
 }
 
 #include "cw-fall-pixels.h"
@@ -1497,7 +1433,7 @@ static void fall_draw(void) {
     uint8_t rows[HISTORY][CW_SPECTRUM_BINS];
     uint32_t status = lock();
     int live = receiving(session);
-    unsigned hz = live ? session->fix_hz | session->tracked_hz : 0;
+    unsigned hz = !live ? 0 : session->filter_mode == FILTER_AUTO ? session->tracked_hz : session->fix_hz;
     unsigned history = live ? spectrum->count : 0;
     uint16_t fft_color = rgb565(RGB_FFT);
     FallStamp stamp = {session->generation, session->fed, hz, live ? 2u : 1u};
@@ -1664,17 +1600,7 @@ void cw_rtx_draw(void) {
         for (unsigned i = 1; i < 6; ++i)
             fill_rect(border, field_x[i], TITLE_TOP+1, 1, 14);
     }
-    if (ext->editing) {
-    } else if (session->speed_picker || session->setup) {
-        unsigned selected = session->speed_picker ? session->speed_mode : 0;
-        fill_rect(title, PICK_X, PICK_Y-15, 3*PICK_W, 15);
-        for (unsigned i = 0; i < 3; ++i) {
-            fill_rect(border, PICK_X+i*PICK_W, PICK_Y, PICK_W, PICK_H);
-            fill_rect(i == selected ? border : title,
-                      PICK_X+i*PICK_W+1, PICK_Y+1, PICK_W-2, PICK_H-2);
-        }
-    }
-    else if (session->menu_two == 2)
+    if (!ext->editing && session->own_page)
         fill_rect(row, 4, BTN_Y+14*ext->row, 282, 14);
     ((void (*)(unsigned, unsigned, const float *))0x202632d7)(0x1121, 4, saved);
     if (!ext->editing)

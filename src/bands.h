@@ -71,7 +71,7 @@ static void narrow_on(Session *s) {
         set_hz(U32(VFO_HZ) + (higher ? pitch-tone : tone-pitch));
     }
     set_filter(2);
-    decoder_setting(s, FILTER_FIX, pitch, s->threshold, s->manual_threshold);
+    decoder_setting(s, FILTER_FIX, pitch);
 }
 
 static void narrow_off(Session *s, int radio) {
@@ -80,14 +80,15 @@ static void narrow_off(Session *s, int radio) {
     e->narrow = 0;
     if (radio && cw_mode()) set_filter(1);
     else if (radio) e->fil_back = 1;  // Already in another mode: when CW comes back.
-    decoder_setting(s, e->narrow_mode, e->narrow_hz, s->threshold, s->manual_threshold);
+    decoder_setting(s, e->narrow_mode, e->narrow_hz);
 }
 
 // Out of Narrow if it is on, and to Auto in any case.
 static void width_auto(Session *s) {
     ext->narrow_mode = FILTER_AUTO;
+    ext->narrow_hz = 0;
     if (ext->narrow) narrow_off(s, 1);
-    else decoder_setting(s, FILTER_AUTO, s->fix_hz, s->threshold, s->manual_threshold);
+    else decoder_setting(s, FILTER_AUTO, 0);
 }
 
 // Another filter came by itself (band change, FIL key): narrow reception is over.
@@ -181,11 +182,19 @@ static void nr_off(void) {
     if (((unsigned (*)(unsigned))0x2007f814)(U8(0x203e84c0) >> 3 & 1)) cat(0x2001f3a8, off, 2);
 }
 
-// CALL held: CW with the mode's own filter, small spectrum on, NR off. The decoder then opens as after any change to CW, also if EXIT had closed it.
+// Spectrum between fixed edges, those of number 1.
+static void scope_edge(void) {
+    uint8_t fixed[3] = {0x14, 0, 1 | (U8(0x203e8dc9) & 1) << 1}, edge[3] = {0x16, 0, 1};  // CAT 27 14, 27 16
+    if (!U8(0x203e8505)) cat(0x20023630, fixed, 3);
+    cat(0x20023760, edge, 3);
+}
+
+// CALL held: CW with FIL1, small spectrum between edges 1, NR off, width Auto. The decoder then opens as after any change to CW, also if EXIT had closed it.
 unsigned cw_call_held(void) {
-    static const uint8_t cw = 3;
-    if (U8(VFO_HZ+4) >> 4 != 2) cat(0x2001dbd0, &cw, 1);
+    static const uint8_t cw[2] = {3, 1};
+    if (U8(VFO_HZ+4) != 0x20) cat(0x2001dbd0, cw, 2);
     small_scope();
+    scope_edge();
     nr_off();
     if (cw_state_anchor) width_auto(session);
     if (cw_state_anchor && !session->active) ext->want_open = 2;

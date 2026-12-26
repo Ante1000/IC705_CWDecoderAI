@@ -138,14 +138,14 @@ cw_sim_boot:
     cmp r0, #0xee
     bne 2f
 
-    ldr r0, =0x25000            @ panel state 6400, then Line (dictionary, text window) and the audio queue
+    ldr r0, =0x28600            @ panel state 6400, then Line (dictionary, text window) and the audio queue
     ldr ip, =0x20127b0c
     blx ip
     cmp r0, #0
     beq 2f
     mov r5, r0
     mov r1, #0
-    ldr r2, =0x25000
+    ldr r2, =0x28600
 3:
     subs r2, r2, #4
     str r1, [r5, r2]
@@ -263,4 +263,27 @@ cw_tile_text: .asciz "5.35"
 .global cw_tile_zone
 cw_tile_zone: .hword 12, 284, 350, 222, 264
 .balign 4
+.ltorg
+
+@ RIT and its value in the red of the TX frame; delta-TX stays white. Icom's own drawing calls follow.
+@ 0x204bab5c+0x5c: 1 RIT, 2 delta-TX. The colour number is on the stack.
+.global cw_rit_bridge
+cw_rit_bridge:
+    ldr ip, =0x204babb8
+    ldrb ip, [ip]
+    cmp ip, #1
+    moveq ip, #9
+    streq ip, [sp, #8]
+    ldr pc, =0x2014277c
+.global cw_rit_value_bridge
+cw_rit_value_bridge:
+    ldr ip, =0x204babb8
+    ldrb ip, [ip]
+    cmp ip, #1
+    moveq ip, #9
+    streq ip, [sp, #4]
+    ldr pc, =0x2014252c
+.global cw_image_bridge
+cw_image_bridge:
+    ldr pc, =cw_image
 .ltorg

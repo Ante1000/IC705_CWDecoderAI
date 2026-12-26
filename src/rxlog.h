@@ -10,7 +10,7 @@ typedef struct {
     char buf[LOG_BUF];
 } Log;
 #define rxlog ((Log *)(STATE_BASE+LOG_AT))
-_Static_assert(LOG_AT+sizeof(Log) <= STATE_SIZE, "log");
+_Static_assert(LOG_AT+sizeof(Log) <= LOG_END, "log");
 
 static void log_char(char c) {
     Log *g = rxlog;

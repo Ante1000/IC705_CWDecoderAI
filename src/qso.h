@@ -2,7 +2,7 @@
 #define LINE_LOG
 #include "line.h"
 #include "cwlists.h"
-enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1b800, STATE_SIZE = 0x25000, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, LOG_END = 0x27a00, STATE_SIZE = 0x28600, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
        IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5,
        GRID_X = 6, GRID_Y = 166, GRID_W = 36, GRID_H = 24, GRID_N = 13,
@@ -21,7 +21,8 @@ typedef struct {
     char lead;
     char file[96];
     uint8_t narrow, narrow_mode, fil_back, m60_ready, m60_at, m60[3][0x24];
-    uint32_t narrow_hz, retune_at;
+    uint32_t narrow_hz, retune_at, tried_at;
+    volatile uint8_t unsaved, tries;       // own data and AI level changed but not on the card yet; tries to read them
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;
 #define ext ((Ext *)(STATE_BASE+EXT_AT))
@@ -198,61 +199,100 @@ static void page_fix(RxPage *page, const char *old, unsigned on, const char *tex
     }
 }
 
+static int page_put(Session *, RxPage *, const char *, unsigned, unsigned, unsigned, unsigned);
 static void correct(RxPage *page, int all) {
     Line *l = window;
-    l->level = ext->ai;
     line_fix(l, all);
-    page_fix(page, l->shown, l->shown_n, l->next, l->next_n, l->revision);
+    if (l->shown_n) page_fix(page, l->shown, l->shown_n, l->next, l->next_n, l->revision);
+    // The second reading has found text where the first shows nothing.
+    else if (l->next_n && !page_put(session, page, l->next, l->next_n, 0, session->generation, l->revision)) l->next_n = 0;
     for (l->shown_n = 0; l->shown_n < l->next_n; ++l->shown_n) l->shown[l->shown_n] = l->next[l->shown_n];
     if (l->level) publish();
+    if (l->pair) l->at = U32(0x20381e08)-5*(l->sec.now-l->end);
     line_trim(l);
 }
 
 // Worker: new characters are on the screen already; correct the line and fill the fields.
-static void recognise(RxPage *page, const char *out, unsigned count, unsigned revision) {
-    Ext *e = ext;
+// Another station or a new line: the window begins again with the last letters of the first reading.
+static void renew(unsigned letters, unsigned reset, unsigned revision) {
     Line *l = window;
-    // The marks of these characters are in the window already: keep them when it starts again here.
-    uint32_t status = lock();
-    unsigned reset = e->clear_fields;
-    e->clear_fields = 0;
-    unlock(status);
-    if (reset || l->revision != revision || e->lead == '\n') {
-        unsigned letters = 0;
-        for (unsigned i = 0; i < count; ++i) letters += out[i] != ' ';
-        log_final(l, l->shown_n, 1);
-        rxlog->done = 0;
-        log_line();
-        line_restart(l, letters);
-    }
+    log_final(l, l->shown_n, 1);
+    rxlog->done = 0;
+    log_line();
+    line_restart(l, letters);
     if (reset) {
         line_other(l);
         log_forget();
     }
     l->revision = revision;
-    l->at = U32(0x20381e08);
     l->over = 0;
+}
+static unsigned take_reset(void) {
+    uint32_t status = lock();
+    unsigned reset = ext->clear_fields;
+    ext->clear_fields = 0;
+    unlock(status);
+    return reset;
+}
+static void own_words(void) {
+    Line *l = window;
     my_call(l->base.mycall);
     lm_mine(&l->lm, l->base.mycall);
-    put(l->base.myname, e->my_name);
+    put(l->base.myname, ext->my_name);
+}
+static void recognise(RxPage *page, const char *out, unsigned count, unsigned revision) {
+    Ext *e = ext;
+    Line *l = window;
+    // The marks of these characters are in the window already: keep them when it starts again here.
+    unsigned reset = take_reset();
+    if (reset || l->revision != revision || e->lead == '\n') {
+        unsigned letters = 0;
+        for (unsigned i = 0; i < count; ++i) letters += out[i] != ' ';
+        renew(letters, reset, revision);
+    }
+    if (!l->pair) { l->at = U32(0x20381e08); l->over = 0; }
+    own_words();
     if (e->lead == ' ') line_add(l, " ", 1);
     if (line_add(l, out, count)) {
         ++e->words;
         correct(page, 0);
     }
 }
-
-// Worker, when the station pauses or the AI key was touched.
+// Every second or so of reception: the second reading, whether or not the first has found anything.
+static void second_due(void) {
+    Line *l = window;
+    RxPage page;
+    if (!window->fix.words) return;
+    if (ext->clear_fields || l->revision != rx_text->revision) renew(0, take_reset(), rx_text->revision);
+    else if (ext->rx_newline && l->shown_n) renew(0, 0, l->revision);   // after our own transmission
+    own_words();
+    unsigned had = l->shown_n;
+    correct(&page, 0);
+    if (l->shown_n != had) ++ext->words;
+    if (!l->over && l->shown_n && l->sec.now-l->end > SEC_OVER) {
+        l->over = 1;                        // SK or 73 and silence: the next words begin a new line.
+        if (line_closed(l)) {
+            ext->rx_newline = 1;
+            renew(0, 0, l->revision);
+            l->over = 1;
+        }
+    }
+}
 static void recognise_idle(RxPage *page) {
     Line *l = window;
+    int tone = session->filter_mode != FILTER_WIDE;
+    if (l->level != ext->ai || l->pair != (ext->ai == FIX_AI && tone)) {
+        line_level(l, ext->ai, tone);
+        if (l->revision == rx_text->revision && !ext->clear_fields && (l->shown_n || l->pair)) correct(page, !l->pair);
+    }
     if (l->revision != rx_text->revision || ext->clear_fields || !l->shown_n) return;
-    if (l->level != ext->ai) correct(page, 1);
-    else if (l->partial && U32(0x20381e08)-l->at > IDLE_MS) {
-        l->partial = 0;
+    if (l->partial && U32(0x20381e08)-l->at > IDLE_MS && (!l->pair || session->blocked)) {
+        l->partial = 0;                     // blocked: transmitting, no more sound to wait for
         correct(page, 1);
     }
+    if (l->pair) return;
     if (!l->over && !l->partial && l->level && U32(0x20381e08)-l->at > OVER_MS) {
-        l->over = 1;                        // SK or 73 and silence: the next words begin a new line.
+        l->over = 1;
         if (line_closed(l)) ext->rx_newline = 1;
     }
 }
@@ -287,7 +327,7 @@ static void tx_start(Session *s, unsigned key) {
     Ext *e = ext;
     char mine[12], report[4], *p = e->tx;
     if (!my_call(mine) || (key == K_INFO && !e->my_name[0] && !e->my_qth[0])) {
-        s->menu_two = 2;  // Show what is missing.
+        s->own_page = 1;  // Show what is missing.
         return;
     }
     // A text memory (M1-M8) being keyed shares Icom's Morse generator.

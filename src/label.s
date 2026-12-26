@@ -42,10 +42,10 @@ label:
     adreq r2, 2f
     adrne r2, 1f
     mov r0, #0x12
-    mov r3, #15
+    mov r3, #17
     bx ip
-1:  .ascii "SLOT A CW-ONLY6"
+1:  .ascii "SLOT A CW-ONLY6.2"
     .byte 0
-2:  .ascii "SLOT B CW-ONLY6"
+2:  .ascii "SLOT B CW-ONLY6.2"
     .byte 0
 .ltorg
