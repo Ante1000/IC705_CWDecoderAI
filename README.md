@@ -36,6 +36,10 @@ The **second reading** goes back over the last seconds of sound. It finds the ex
 
 In simulated difficult signals (weak, fading, uneven keying, interference) the share of correctly read words was 67 % with the first reading and correction, and 85 % with both readings. On the air it can be lower. **Check the call sign before you answer.**
 
+**What was read right stays.** A word is corrected only while it is fresh. Once 2 s of sound have followed it, or the station has paused, its dots and dashes are final. A call sign that was read the same way twice is not replaced by a damaged copy. How this works in detail: [below](#rules-that-protect-text-already-read).
+
+**Touch a word in the RX window for 150 ms** to put it into the call sign field. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
+
 ### Filling in the fields
 - **Call sign:** after `DE`, `CQ` or when repeated. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
 - **Name:** after `NAME` or `OP`, and listed names after `TNX`, `DR`, `GE` ... Until a name is known the field shows `OM`.
@@ -73,7 +77,7 @@ Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whet
 MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` (press key `< 1 >` twice) with a QWERTY keyboard.
 
 ### BW key
-In `Auto` the decoder follows the tone of the station. Once a call has been read it stays there and shows `Lock`: a stronger station beside it is ignored. The lock ends after 5 s of silence (30 s during a contact), after tuning more than 100 Hz and with `CQ`.
+In `Auto` the decoder follows the tone of the station. Once a call has been read it stays within ±40 Hz of that tone and shows `Lock`: noise and a stronger station beside it are ignored. The lock ends, and `Auto` is shown again, after 5 s without the station (30 s during a contact), after tuning more than 100 Hz and with `CQ`.
 
 - **Short:** `Wide`, `Auto`, or a narrow filter at your `CW PITCH`.
 - **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. Touching `BW` or leaving the decoder returns to `FIL1` and the previous width; touching the audio waterfall returns to `FIL1` and `Auto`.
@@ -93,6 +97,16 @@ In memory mode, in DR, while scanning and while transmitting these keys work as 
 ### Main screen
 - `RIT` and its value are red while RIT is on (`⊿TX` stays white).
 - The `TX` frame is dimmed by 40 % while the radio is not transmitting.
+
+### Faster tuning
+`MENU > SET > Function > MAIN DIAL Auto TS` has a fourth value, **`Highest`**. The step grows with the speed of the dial:
+
+| Tuning step | Slow | Fast | Very fast |
+|---|---|---|---|
+| 10 Hz | 10 Hz | 20 Hz | 100 Hz |
+| 1 Hz | 1 Hz | 2 Hz | 10 Hz |
+
+`OFF`, `Low` and `High` work as Icom made them.
 
 ### 60 m band
 - Tile `5.35` on the band page with three registers of its own: 5.352 CW, 5.357 USB, 5.360 USB. Changes to them last until power-off.
@@ -149,6 +163,54 @@ Without a card the decoder and a basic correction still work.
 
 ### Not included
 This firmware is Icom's 1.40 plus the functions above. FT8, APRS, SSTV, ACARS and the other additions of BI1BIF's firmware are not in it. You can keep that firmware in the other slot.
+
+## Rules that protect text already read
+For whoever wants the same behaviour in another program, for example the CW add-on for fldigi. The code is in [`src/line.h`](src/line.h).
+
+**The problem.** A corrector that keeps re-reading the last seconds of sound improves text at first and spoils it later. `OE6JTD OE6JTD` was shown correctly and about a second later became `OE6JTD OE6W`. The dictionary was not at fault. Noise after the end of the transmission, or another station, moved the threshold and the speed estimate, the last dash of `J` (`.---`) was lost, and `.--` is `W`. Everything after it had disappeared.
+
+**The rules**, in the order in which they matter:
+
+| | Rule | Values used here |
+|---|---|---|
+| 1 | **Final after 2 s.** At a gap between words (5 dots or more) that has had 2 s of sound behind it, everything before the gap is final: its marks (dots, dashes, pauses) are stored and that sound is not detected again. The next detection begins in this gap. | 2 s |
+| 2 | **Final at a pause.** When the station has been silent for 1.5 s, all its marks up to the end of the last one are final at once. What follows is a new piece of sound, with its own threshold and speed. | 1.5 s; the piece ends 0.3 s after the last mark |
+| 3 | **A call read twice is firm.** If the text on the screen holds the same valid call (4 characters or more) at least twice, it is remembered; the last two such calls are kept. If a new reading holds it fewer times than the text on the screen, the damaged copy is replaced by the call. | see below |
+| 4 | **Stay on the tone.** Once a call is known, the pitch may move by ±40 Hz only. A jump of the pitch cuts the sound in the middle of a letter. | release after 5 s, 30 s in a contact |
+| 5 | **Count visible words only.** When the beginning of a long text is dropped from the working window, both texts are aligned by counting words. Words hidden as noise must not be counted, or good words disappear with them. | |
+
+**Which word is a damaged copy of a firm call (rule 3).** The new word `W` is replaced by the firm call `C` if all of this is true:
+- `W` is at most one character longer than `C`.
+- The common beginning and the common end of `W` and `C` are together at least 3 characters and at least half of `C`. `OE6W` and `OE6JTD` share `OE6`.
+- `W` was not on the screen before. If it was, it is another station and not a loss.
+- `W` does not contain the whole of `C`, except with a `K` at the end (`OE6JTDK`).
+
+Replace only as many words as have been lost. Forget the firm calls when the station changes. Take the call sign field from the protected text, not from the raw reading.
+
+```
+finish(marks, now):
+    if pause >= 1.5 s:   final = all marks;  next piece starts at end of last mark + 0.3 s
+    else:                g = last word gap with 2 s of sound after it
+                         final = marks before g;  next piece starts in g
+
+protect(shown, new):
+    for each call C seen >= 2 times in shown:  remember C (last two)
+    for each remembered C:
+        lost = count(C, shown) - count(C, new)
+        for each word W in new, while lost > 0:
+            if damaged_copy(W, C) and W not in shown:  replace W by C;  lost -= 1
+```
+
+**Rules that were tried and left out**, because they made more errors than they repaired: joining pieces to a word shown before (`TO MATOES` is repaired, but `HERE IS` becomes `HEREIS`), keeping the older of two words that differ in one letter (the later reading is right more often), and a shorter window of text.
+
+**Measured** in simulated signals, before and after (another 192 transmissions with the rules: 1 of 177):
+
+| | Before | With these rules |
+|---|---|---|
+| Call shown twice correctly and spoilt later (192 weak or fading transmissions, the same for both) | 115 of 180 | 0 of 180 |
+| Right words of any kind spoilt later (717 words; uneven keying, fading, several stations) | 61 | 31 |
+
+A rule can only be judged by counting over time: note when each word is first shown correctly, and whether it is still correct at the end. The accuracy of the final text alone hides this error.
 
 ## HOW TO MAKE THE FIRMWARE FILE
 There is no ready `.dat` here, because it would contain Icom's firmware. You make it from files you download yourself:

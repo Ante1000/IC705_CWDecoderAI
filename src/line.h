@@ -10,7 +10,7 @@
 #define SEC_HOLD 600
 #define SEC_AWAY 500
 #endif
-enum { SEC_IDLE = 300, SEC_OVER = 440, SEC_EVERY = 200, SEC_DOUBT = 800,   // 5 ms
+enum { SEC_DONE = 60, SEC_AFTER = 400, SEC_IDLE = 300, SEC_OVER = 440, SEC_EVERY = 200, SEC_DOUBT = 800,   // 5 ms
        LINE_OUT = 420, LINE_FULL = 150, LINE_GLUED = 12 };
 typedef struct { uint8_t n; Beat b[LM_MARKS]; uint32_t at[LM_MARKS]; } Marks;     // at: start, 5 ms steps of sec.now
 typedef struct {
@@ -29,6 +29,8 @@ typedef struct {
     Mixer other;
     int16_t kept[SEC_AWAY][2];
     Second sec;
+    uint16_t cut, tail;                     // cut: a place in next[] that line_quiet() follows; tail: letters after the read words
+    char firm[2][CWQ_CALL+1];               // calls read the same way twice or more
 } Line;
 _Static_assert(sizeof(SecWork) <= sizeof(((Lm *)0)->cell), "the second detection works where lm_read will");
 
@@ -137,6 +139,19 @@ static void second_run(Line *l, int final) {
     }
     if (now != l->settled) second_piece(l, l->settled, now, now);
     if (l->good) l->wpm_dot = s->dot;
+    // Words that have had SEC_AFTER of sound behind them stay as they are read now: neither noise nor another station that
+    // comes later shall change them.
+    if (l->good && !final)
+        for (unsigned i = m->n; i-- > l->sure+1; ) {
+            uint32_t end = m->at[i-1]+2*m->b[i-1].mark;
+            if (before(now, end+SEC_AFTER) || m->b[i-1].gap < 5*m->b[i-1].dot) continue;
+            if (before(l->settled, end)) {
+                l->sure = i;
+                l->sure_end = end;
+                l->settled = m->at[i]-(m->b[i-1].gap > 60 ? 60 : m->b[i-1].gap);
+            }
+            break;
+        }
     if (m->n) {
         unsigned gap = (s->now-l->end)/2;
         m->b[m->n-1].gap = gap > 255 || final ? 255 : gap;
@@ -179,7 +194,7 @@ static int line_noise(const char *s, unsigned n, unsigned more) {
 }
 static void line_quiet(Line *l) {
     for (unsigned more = 0; more < noise_reject(); ++more) {
-        unsigned at = 0, to = 0, n = l->next_n;
+        unsigned at = 0, to = 0, n = l->next_n, cut = n;
         char *t = l->next;
         while (at < n) {
             unsigned end = at, count = 0, next, words = 0;
@@ -191,13 +206,19 @@ static void line_quiet(Line *l) {
                 end = e;
                 next = e < n ? e+1 : e;
             }
-            if (more ? (words >= 3 && 2*count <= 3*words) || (words >= 4 && count <= 2*words) : count >= 3 && (words >= 2 || count > 4)) { at = next; continue; }
+            if (more ? (words >= 3 && 2*count <= 3*words) || (words >= 4 && count <= 2*words) : count >= 3 && (words >= 2 || count > 4)) {
+                if (cut == n && l->cut < next) cut = to;
+                at = next;
+                continue;
+            }
             if (more) for (end = at; end < n && t[end] != ' '; ) ++end;     // the run may begin at the next piece
             if (end == at) while (end < n && t[end] != ' ') ++end;
+            if (at < n && end < n) ++end;
+            if (cut == n && l->cut < end) cut = to+(l->cut > at ? l->cut-at : 0);
             while (at < end) t[to++] = t[at++];
-            if (at < n) t[to++] = t[at++];
         }
         l->next_n = to;
+        l->cut = cut < to ? cut : to;
     }
 }
 
@@ -230,6 +251,71 @@ static void line_sound(Line *l, const int16_t *pcm, unsigned hz) {
     else { s->now += 2; s->start = s->now; s->mix.hz = 0; }
 }
 
+// A call read the same way twice is right: a later reading that lost a part of it does not replace it.
+static unsigned line_word(const char *t, unsigned n, unsigned *at, char w[CWQ_CALL+1]) {
+    unsigned k = 0;
+    while (*at < n && t[*at] == ' ') ++*at;
+    for (; *at < n && t[*at] != ' '; ++*at, ++k) if (k < CWQ_CALL) w[k] = t[*at];
+    w[k < CWQ_CALL ? k : CWQ_CALL] = 0;
+    return k;
+}
+static unsigned line_count(const char *t, unsigned n, const char *call) {
+    char w[CWQ_CALL+1];
+    unsigned at = 0, seen = 0, k, i;
+    while ((k = line_word(t, n, &at, w))) {
+        for (i = 0; w[i] && w[i] == call[i]; ++i) {}
+        seen += k <= CWQ_CALL && w[i] == call[i];
+    }
+    return seen;
+}
+static void line_firm(Line *l, const char *call) {
+    unsigned i;
+    for (unsigned k = 0; k < 2; ++k) {
+        for (i = 0; call[i] && call[i] == l->firm[k][i]; ++i) {}
+        if (call[i] == l->firm[k][i]) return;
+    }
+    for (i = 0; i <= CWQ_CALL; ++i) l->firm[1][i] = l->firm[0][i];
+    for (i = 0; (l->firm[0][i] = call[i]); ++i) {}
+}
+// len letters of w in place of k characters of next[]; cut stays at its word.
+static int line_swap(Line *l, unsigned at, unsigned k, const char *w, unsigned len) {
+    unsigned i;
+    if (l->next_n+len-k > LINE_OUT) return 0;
+    if (len > k) for (i = l->next_n; i-- > at+k; ) l->next[i+len-k] = l->next[i];
+    else if (len < k) for (i = at+k; i < l->next_n; ++i) l->next[i+len-k] = l->next[i];
+    for (i = 0; i < len; ++i) l->next[at+i] = w[i];
+    if (l->cut >= at+k) l->cut += len-k;
+    else if (l->cut > at) l->cut = at;
+    l->next_n += len-k;
+    return 1;
+}
+// next[] is a new reading of what shown[] says.
+static void line_keep(Line *l) {
+    char w[CWQ_CALL+1];
+    unsigned at = 0, k;
+    while ((k = line_word(l->shown, l->shown_n, &at, w)))
+        if (k > 3 && k <= CWQ_CALL && cwq_is_call(w) && line_count(l->shown, l->shown_n, w) > 1) line_firm(l, w);
+    for (unsigned c = 0; c < 2; ++c) {
+        const char *firm = l->firm[c];
+        unsigned len = 0, lost, have;
+        while (firm[len]) ++len;
+        if (!len) continue;
+        lost = line_count(l->shown, l->shown_n, firm);
+        have = line_count(l->next, l->next_n, firm);
+        for (at = 0; have < lost && (k = line_word(l->next, l->next_n, &at, w)); ) {
+            unsigned a = 0, b = 0;
+            if (k > len+1) continue;
+            while (a < k && a < len && w[a] == firm[a]) ++a;
+            while (b < k-a && b < len-a && w[k-1-b] == firm[len-1-b]) ++b;
+            // Another call may be another station; what the reading before has shown as well is not a loss.
+            if (a+b < 3 || (a+b == len && w[k-1] != 'K') || 2*(a+b) < len || line_count(l->shown, l->shown_n, w)) continue;
+            if (!line_swap(l, at-k, k, firm, len)) continue;
+            at += len-k;
+            ++have;
+        }
+    }
+}
+
 static void line_put(Line *l, char c) { if (l->next_n < LINE_OUT) l->next[l->next_n++] = c; }
 
 // The marks of the second reading into next[], then what only the first has.
@@ -248,6 +334,12 @@ static int second_fix(Line *l, int all) {
         whole = k+1;
         if (m->b[k].gap >= 5*m->b[k].dot) { end = k+1; letters = 0; }
     }
+    if (all && l->good && m->n && before(l->settled, l->end+SEC_DONE)) {
+        // The pause has come: what has been read by now stays. Later noise shall not change the threshold for it.
+        l->sure = m->n;
+        l->sure_end = l->end;
+        l->settled = l->end+SEC_DONE;
+    }
     l->partial = !all;
     if (all) end = whole = m->n;
     else if (letters >= LINE_GLUED || whole >= LINE_FULL) end = whole;
@@ -263,20 +355,24 @@ static int second_fix(Line *l, int all) {
     }
     for (k = 0; k < lm->outs; ++k) line_put(l, lm->out[k]);
     line_quiet(l);
+    line_keep(l);
     l->view = l->base;
     line_feed(&l->view, l->next, l->next_n);
     if (all && l->good) return end;
     if (l->next_n && l->next[l->next_n-1] != ' ') line_put(l, ' ');
+    l->tail = l->next_n;
     // The unfinished word: letters of the second reading as far as it goes. No Morse there: the first may still be right.
     from = whole < m->n ? m->at[whole]-6 : m->n ? l->end : l->settled;
     if (!l->good) { from = l->sec.now-SEC_DOUBT; if (before(from, l->end) && m->n) from = l->end; }
     for (k = end; k < whole; ++k) if (m->b[k].ch) line_put(l, m->b[k].ch);
     for (k = 0; k < l->first; ++k) if (l->one.b[k].ch && !before(l->one.at[k], from)) line_put(l, l->one.b[k].ch);
+    l->tail = l->next_n-l->tail;
     return end;
 }
 
 // Read the window into next[]; all: also the last word (the station paused).
 static void line_fix(Line *l, int all) {
+    l->tail = 0;
     Lm *m = &l->lm;
     unsigned n = l->one.n, end = all || l->letters >= LINE_GLUED || n >= LINE_FULL ? l->first : l->word, k;
     l->next_n = 0;
@@ -288,6 +384,7 @@ static void line_fix(Line *l, int all) {
         l->next_n = lm_read(m, l->blind ? 2 : l->level == FIX_SPACES, all);
         for (k = 0; k < l->next_n; ++k) l->next[k] = m->out[k];
         line_quiet(l);
+        line_keep(l);
         l->view = l->base;
         line_feed(&l->view, l->next, l->next_n);
     } else {
@@ -297,7 +394,9 @@ static void line_fix(Line *l, int all) {
     }
     if (end < l->first) {
         if (l->next_n && l->next[l->next_n-1] != ' ') line_put(l, ' ');
+        l->tail = l->next_n;
         for (k = end; k < l->first; ++k) if (l->one.b[k].ch) line_put(l, l->one.b[k].ch);
+        l->tail = l->next_n-l->tail;
     }
 }
 
@@ -312,11 +411,14 @@ static void line_trim(Line *l) {
         for (k = 0; k < m->n; ++k) l->lm.beat[k] = m->b[k];
     } else if (l->lm.n < m->n/2) return;    // Not read yet: a long word at the end.
     cut = lm_trim(&l->lm, &at);
-    // Blanks and noise may have been taken out of the text: count the words from the end.
+    // shown[] is out[] without the noise, some calls put right, and the unfinished word: count the words from the end.
     unsigned words = 0;
-    for (k = cut; k < l->lm.outs; ++k) if (l->lm.out[k] != ' ' && (k == cut || l->lm.out[k-1] == ' ')) ++words;
-    skip = l->shown_n;
-    if (l->pair) while (skip && l->shown[skip-1] != ' ') --skip;     // the unfinished word: not in out[]
+    for (k = l->next_n = 0; k < l->lm.outs; ++k) line_put(l, l->lm.out[k]);
+    l->cut = cut;
+    line_quiet(l);
+    line_keep(l);
+    for (k = l->cut; k < l->next_n; ++k) if (l->next[k] != ' ' && (k == l->cut || l->next[k-1] == ' ')) ++words;
+    skip = l->shown_n > l->tail ? l->shown_n-l->tail : 0;
     for (; words && skip; --words) {
         while (skip && l->shown[skip-1] == ' ') --skip;
         while (skip && l->shown[skip-1] != ' ') --skip;
@@ -356,6 +458,7 @@ static void line_restart(Line *l, unsigned count) {
 static void line_other(Line *l) {
     lm_reset(&l->lm);
     l->wpm_dot = 0;
+    l->firm[0][0] = l->firm[1][0] = 0;
     cwq_reset(&l->base);
     l->view = l->base;
 }

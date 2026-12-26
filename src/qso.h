@@ -2,7 +2,7 @@
 #define LINE_LOG
 #include "line.h"
 #include "cwlists.h"
-enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x27700, LOG_END = 0x27a00, STATE_SIZE = 0x2ae00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, SEND_MS = 200, TX_MARK = 0x80,
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x27700, LOG_END = 0x27a00, STATE_SIZE = 0x2ae00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, SEND_MS = 200, PICK_MS = 150, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
        IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, MY_LINES = 9,
        GRID_X = 6, GRID_Y = 166, GRID_W = 36, GRID_H = 24, GRID_N = 13,
@@ -28,6 +28,9 @@ typedef struct {
     uint8_t follow, fast;                   // send at the speed of the station; Icom's keyer runs at it now
     uint8_t more, extra_n, extra_at, extra_text;    // more: the other four buttons are shown (until the panel closes)
     struct { char label[6], text[58]; } extra[4];   // their texts, from BUTTONS.TXT
+    volatile uint8_t pick;                  // the operator touched a word: the worker shall keep it as the call
+    char touched[CWQ_CALL+1], picked[CWQ_CALL+1];
+    uint16_t pick_x, pick_y;
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;
 #define ext ((Ext *)(STATE_BASE+EXT_AT))
@@ -139,6 +142,7 @@ static void clear_fields(void) {
     Ext *e = ext;
     e->call[0] = e->name[0] = e->qth[0] = e->rst[0] = e->loc[0] = e->land[0] = 0;
     e->clear_fields = 1;
+    e->pick = 0;
     contact_forget();
     e->mean_sum = e->mean_n = 0;
     e->words_seen = e->words;
@@ -181,7 +185,7 @@ static void publish(void) {
     if (!ext->clear_fields) find_station(q->call);
     fields_of(q, &name, &qth);
     uint32_t status = lock();
-    if (!e->clear_fields) {
+    if (!e->clear_fields && !e->pick) {
         int call = differs(e->call, q->call);
         if (call || differs(e->name, name) || differs(e->qth, qth) || differs(e->rst, q->rst) || differs(e->loc, q->loc)) {
             put(e->call, q->call); put(e->name, name); put(e->qth, qth); put(e->rst, q->rst);
@@ -191,6 +195,19 @@ static void publish(void) {
         }
     }
     unlock(status);
+}
+
+// Worker: the word touched in the RX window is the call now, whatever is recognised later.
+static void pick_poll(void) {
+    char call[CWQ_CALL+1];
+    uint32_t status = lock();
+    unsigned due = ext->pick && !ext->clear_fields;
+    if (due) { put(call, ext->picked); ext->pick = 0; }
+    unlock(status);
+    if (!due) return;
+    cwq_pick(&window->base, call);
+    cwq_pick(&window->view, call);
+    publish();
 }
 
 // Rewrite the end of the RX window: old text is what it shows there now.

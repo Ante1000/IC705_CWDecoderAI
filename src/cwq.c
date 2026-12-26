@@ -95,6 +95,7 @@ static int marked(const char *w) {
 
 static void add_call(Cwq *q, const char *c, int pts, int strong) {
     int i, at = -1, low = 0, cur = -1;
+    if (q->fixed) return;
     if (same(c, q->mycall) || extends(q->mycall, c) || extends(c, q->mycall)) return;
     if (extends(c, q->call)) c = q->call;                    /* the same station, this time without its /P */
     int more = extends(q->call, c) && marked(c);
@@ -342,6 +343,15 @@ void cwq_char(Cwq *q, char c) {
     if (c == '=' && q->len) { q->word[q->len++] = c; word(q); return; }
     if (q->len < CWQ_WORD - 1) q->word[q->len++] = c;
     if (c == '=') word(q);
+}
+void cwq_pick(Cwq *q, const char *c) {
+    if (!close_to(q->call, c) && !extends(q->call, c) && !extends(c, q->call)) {
+        q->name[0] = q->qth[0] = q->rst[0] = q->loc[0] = 0;
+        q->name_hits = q->name_known = 0;
+    }
+    copy(q->call, c, CWQ_CALL);
+    q->fixed = q->changed = 1;
+    q->joined = 0;
 }
 void cwq_reset(Cwq *q) {
     char *p = (char *)q;

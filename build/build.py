@@ -85,6 +85,11 @@ def image(stock):
     put(0x2030a22c+4*12,struct.pack('<I',0xf0069),bytes(4))  # touch code 12 is used by nothing
     hook(0x200a1cd0,'cw_gps_page',h('000059e3'))
     hook(0x20164750,'slot_label_boot',stock[0x20164750-B:0x20164754-B]);hook(0x20180f44,'slot_label_page',bl(0x20180f44,0x2014277c))
+    # MAIN DIAL Auto TS: a fourth choice, Highest.
+    a=0x202ef9c4;opt=struct.unpack_from('<6I',stock,0x202ed6a8-B);assert stock[opt[2]-B:opt[2]-B+5]==b'High\0' and stock[a-B:a-B+4]==struct.pack('<I',0x203eaaab)
+    text=B+len(m);m+=b'Highest\0'+struct.pack('<8I',*opt[:3],text,*opt[3:],text)
+    put(a+16,struct.pack('<I',3),struct.pack('<I',2));put(a+56,struct.pack('<I',text+8),struct.pack('<I',0x202ed6a8))
+    hook(0x20043ce4,'cw_dial_bridge',h('070080e0'))
     n=[a for a in range(0,len(stock),4) if stock[a:a+4]!=m[a:a+4] and not TABLE<=B+a<TABLE+len(old)];assert sorted(B+a for a in n)==sorted(changed)
     print('our code',len(code),'in the old table',len(old),'selector table',len(tab)+len(data),'| changed Icom instructions/pointers:',len(changed),'| end',hex(B+len(m)))
     return bytes(m),len(code),len(old)
@@ -92,7 +97,7 @@ def patch(s,m,code,old):
     """Our code and the changed words; the moved tables are only described, not stored."""
     T=TABLE;tab=STRIDE*COUNT;t0=LO+code
     words=[(B+a,*struct.unpack('<I',s[a:a+4]),*struct.unpack('<I',m[a:a+4])) for a in range(0,len(s),4) if s[a:a+4]!=m[a:a+4] and not T<=B+a<T+old]
-    end=B+len(m);zo=0x2030b818;zn=0x11*4;z=end-zn-4
+    end=B+len(m);zo=0x2030b818;zn=0x11*4;tail=4+8+8*4;z=end-zn-tail
     assert m[z-B:z-B+zn]==s[zo-B:zo-B+zn]
     copies=[(t0,T,tab),(t0+tab,T+72*12,72),(t0+tab+72,T+72*0x5d,72),(t0+tab+144,T+72*0x5e,72),(z,zo,zn)]
     blob=bytearray(m[LO-B:LO-B+code]);pieces=[(LO,code,0)]
@@ -107,8 +112,8 @@ def patch(s,m,code,old):
                 while j<n and a[j]!=b[j]: j+=1
                 fix.append((to+i,len(blob),j-i));blob+=b[i:j];i=j
             else: i+=1
-    fix.append((end-4,len(blob),4));blob+=m[-4:]
-    pieces.append((end-4,4,len(blob)-4))
+    fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
+    pieces.append((end-tail,tail,len(blob)-tail))
     info=dict(name='705E140CWL6.8.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):

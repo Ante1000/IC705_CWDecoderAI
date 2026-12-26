@@ -322,3 +322,25 @@ cw_gps_page:
     cmp r9, #0
     ldr pc, =0x200a1cd4
 .ltorg
+
+// MAIN DIAL Auto TS = Highest (3). r7: the setting, 0 when the dial turns slowly; r4: tuning step, 0: 1 Hz, 1: 10 Hz;
+// 0x20380459: speed measured by Icom. It calls 134 fast (560 pulses a second) and 170, unused, very fast (1000);
+// here 150 (730). Out: r1, the step. Fast: as Low; very fast: ten times.
+.global cw_dial_bridge
+cw_dial_bridge:
+    cmp r7, #3
+    bne 1f
+    ldr r1, =0x20380459
+    ldrb r1, [r1]
+    cmp r1, #150
+    movlo r7, #1
+    blo 1f
+    mov r7, #2
+    cmp r4, #1
+    movlo r1, #3
+    moveq r1, #6
+    bls 2f
+1:  add r0, r0, r7
+    ldrb r1, [r0, #1]
+2:  ldr pc, =0x20043cec
+.ltorg

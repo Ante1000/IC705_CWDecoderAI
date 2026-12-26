@@ -19,7 +19,7 @@ enum { TEXT = 128, QUEUE = 1024, QUEUE_AT = 0x23a00, LOG_AT = 0x26a00, TITLE_TOP
        AF_RIGHT = 118, AF_TOP = 157,
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
        FALL_INTERVAL_MS = 80 };
-enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW };
+enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD };
 enum { MIN_LEVEL = 350 };
 enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
 enum { RGB_FFT = 0x5ae7ffff, RGB_TX = (int)0xffaa28ff, RGB_RX = 0x00dc00ff };
@@ -391,6 +391,55 @@ static void next_width(Session *s) {  // Wide > Auto > narrow at the CW PITCH se
     touch_done();
 }
 
+// The word of the RX window under the finger. Rows are small: a call sign up to 10 pixels away comes before other words.
+static int word_at(unsigned x, unsigned y, char *to) {
+    RxPage *p = &ext->page;
+    char mine[9];
+    unsigned best = 21;
+    uint32_t status = lock();
+    rx_page_copy(p, session->held ? &rx_text->held : &rx_text->live);
+    unlock(status);
+    my_call(mine);
+    for (unsigned row = 0; row < p->rows; ++row) {
+        const char *line = p->text+p->start[row];
+        unsigned n = p->length_at[row], top = 170+16*row, left = 8*64;
+        unsigned dy = y < top ? top-y : y > top+15 ? y-top-15 : 0;
+        for (unsigned at = 0; at < n; ++at) {
+            char w[CWQ_CALL+1];
+            unsigned k = 0, from = left, ch;
+            for (; at < n && (ch = line[at] & 0x7f) > ' ' && ch != '=' && ch != '?'; ++at) {
+                if (k <= CWQ_CALL) w[k < CWQ_CALL ? k : CWQ_CALL-1] = ch;
+                ++k;
+                left += receive_advance(ch);
+            }
+            unsigned a = from >> 6, b = left >> 6, dx = x < a ? a-x : x > b ? x-b : 0;
+            if (at < n) left += receive_advance(line[at] & 0x7f);
+            if (k < 3 || k > CWQ_CALL) continue;
+            w[k] = 0;
+            if (dy > dx) dx = dy;
+            if (dx > 10 || !differs(w, mine)) continue;
+            if (is_locator(w) || !cwq_is_call(w)) dx += 10;
+            if (dx < best) { best = dx; put(to, w); }
+        }
+    }
+    return best < 21;
+}
+static void word_take(void) {
+    Ext *e = ext;
+    uint32_t status = lock();
+    put(e->picked, e->touched);
+    if (differs(e->call, e->picked)) {
+        if (!same_station(e->call, e->picked)) e->name[0] = e->qth[0] = e->rst[0] = e->loc[0] = 0;
+        e->land[0] = 0;
+        put(e->call, e->picked);
+        ++e->calls;                         // its report is measured from here
+    }
+    e->hz = U32(0x20380714);
+    e->pick = 1;
+    unlock(status);
+    wake_worker();
+}
+
 unsigned cw_lab_touch(void) {
     Session *s = session;
 #ifdef CW_RTX
@@ -458,6 +507,15 @@ unsigned cw_lab_touch(void) {
             s->touch = TOUCH_OTHER;
             request_refresh();
         }
+    } else if (s->touch == TOUCH_WORD) {
+        unsigned dx = x > ext->pick_x ? x-ext->pick_x : ext->pick_x-x, dy = y > ext->pick_y ? y-ext->pick_y : ext->pick_y-y;
+        if (dx > 16 || dy > 16) {
+            s->touch = TOUCH_OTHER;
+        } else if (hold_now()-ext->press_at >= PICK_MS) {
+            s->touch = TOUCH_OTHER;
+            word_take();
+            touch_done();
+        }
     } else if (s->touch == TOUCH_BW) {
         if (x < 2+4*KEY_STEP || y < SET_Y || y >= SET_Y+KEY_H) {
             s->touch = TOUCH_OTHER;
@@ -505,6 +563,13 @@ unsigned cw_lab_touch(void) {
             accepted = browse_touch(col, row_at(y), x);
         } else if (s->own_page && ((col > 0 && col < 4) || (x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1))) {
             accepted = my_touch(col, y);
+        } else if (!s->own_page && x < 287 && y >= TITLE_TOP+21 && y < BODY_BOTTOM) {  // a word held for 150 ms: the call
+            accepted = 0;
+            if (word_at(x, y, ext->touched)) {
+                ext->pick_x = x; ext->pick_y = y;
+                ext->press_at = hold_now();
+                s->touch = TOUCH_WORD;
+            }
         } else if (col == 4) {  // BW: short = next width, 500 ms = narrow; from narrow any press goes back
             if (ext->narrow) {
                 narrow_off(s, 1);
@@ -918,31 +983,75 @@ static unsigned pitch_bin(unsigned pitch) {
     return (pitch-300+25)/50;
 }
 
-// AUTO stays on the station whose call has been read until it is silent for 5 s, 30 s in a contact.
-static unsigned lock_bin(const Spectrum *s, const uint8_t *levels, unsigned best) {
+// AUTO stays on the station whose call has been read until it is silent for 5 s, 30 s in a contact. Its tone is kept:
+// noise in the pauses neither moves the cursor nor counts as the station. After a turn of the VFO it is looked for again.
+static void lock_state(void) {
     Find *f = finder;
-    f->locked = ext->call[0] && s->pitch && f->away < (contact->worked && !contact->saved ? LOCK_WORKED : LOCK_ROWS);
-    if (!f->locked) { if (!ext->call[0]) f->away = 0; return best; }
-    unsigned at = pitch_bin(s->pitch);
-    if (at+1 < CW_SPECTRUM_BINS && levels[at+1] > levels[at] && (at+2 == CW_SPECTRUM_BINS || levels[at+2] <= levels[at+1])) return at+1;
-    if (at && levels[at-1] > levels[at] && (at < 2 || levels[at-2] <= levels[at-1])) return at-1;
-    return at;
+    uint32_t hz = U32(0x20380714);
+    if (f->locked && hz == f->hz) f->calls = ext->calls;    // a call read from the tone kept
+    if (f->calls != ext->calls || hz != f->hz) {
+        f->settle = hz != f->hz ? LOCK_SETTLE : 0;
+        f->calls = ext->calls;
+        f->hz = hz;
+        f->due = 1;
+        f->locked = f->home = 0;
+    } else if (f->settle) --f->settle;
+    if (!ext->call[0]) f->locked = f->home = 0;
+}
+static int lock_near(unsigned hz) { return finder->home && hz+LOCK_HZ >= finder->home && hz <= finder->home+LOCK_HZ; }
+static void lock_on(const Spectrum *s) {
+    Find *f = finder;
+    if (!ext->call[0] || f->settle) return;
+    if (f->due) { f->home = s->pitch; f->loud = s->strength; f->due = 0; }
+    else if (!lock_near(s->pitch) || s->strength+LOCK_FADE < f->loud) return;
+    f->locked = 1;
+    f->away = 0;
+}
+// A spectrum while locked: 1 when the station is in it.
+static int lock_track(Spectrum *s, const uint8_t *levels) {
+    Find *f = finder;
+    unsigned at = pitch_bin(f->home), best = at;
+    if (at && levels[at-1] > levels[best]) best = at-1;
+    if (at+1 < CW_SPECTRUM_BINS && levels[at+1] > levels[best]) best = at+1;
+    unsigned peak = levels[best], top = (!best || levels[best] >= levels[best-1]) && (best+1 == CW_SPECTRUM_BINS || levels[best] >= levels[best+1]);
+    unsigned hz = peak_pitch(levels, best);
+    if (peak < 78 || peak+LOCK_FADE < f->loud || (top && !lock_near(hz))) {
+        // Marks fill nearly half of the time: chance peaks of noise do not hold the lock.
+        if (++f->away >= (contact->worked && !contact->saved ? LOCK_WORKED : LOCK_ROWS)) f->locked = 0;
+        return 0;
+    }
+    f->away = f->away > 4 ? f->away-4 : 0;
+    if (peak > f->loud) f->loud = peak;
+    else if (peak < f->loud) --f->loud;
+    if (top) {  // The same station a little beside the cursor: follow it in steps of 10 Hz.
+        unsigned side = hz > s->pitch+5 ? 2 : hz+5 < s->pitch ? 1 : 0;
+        if (side && side == s->side) s->pitch += side == 2 ? 10 : -10;
+        s->side = side;
+    }
+    s->strength = peak;
+    return 1;
 }
 static void track_pitch(Spectrum *s, const uint8_t *levels) {
+    lock_state();
+    if (finder->locked) {
+        if (!s->pitch) s->pitch = finder->home;
+        if (lock_track(s, levels)) s->quiet = 0;
+        else if (s->quiet < 10) ++s->quiet;
+        s->candidate = 0;
+        return;
+    }
     unsigned best = 0, sum = 0;
     for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
         if (levels[i] > levels[best])
             best = i;
         sum += levels[i];
     }
-    best = lock_bin(s, levels, best);
     unsigned peak = levels[best];
     if (s->strength > 2)
         s->strength -= 2;
     if (peak < 78 || peak < sum/CW_SPECTRUM_BINS + 42) {
         if (s->quiet < 10)
             ++s->quiet;
-        if (finder->away < LOCK_WORKED) ++finder->away;
         s->candidate = 0;
         return;
     }
@@ -967,7 +1076,7 @@ static void track_pitch(Spectrum *s, const uint8_t *levels) {
         s->candidate = peak >= s->strength + 24 ? best+1 : 0;
     }
     s->quiet = 0;
-    finder->away = 0;
+    lock_on(s);
 }
 
 // C:\\IC-705\\CWQSO.TXT: NAME=, QTH=, AUTO=, RST599=, one per line. Runs on the worker thread.
@@ -1090,6 +1199,7 @@ unsigned cw_lab_work(unsigned budget) {
     }
     if (ext->ready)
         log_poll();
+    pick_poll();
     contact_poll();
     browse_poll();
     find_poll();

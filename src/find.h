@@ -1,11 +1,13 @@
 // Looking through the log a piece at a time, from the newest contact back, while the decoder goes on:
 // name and QTH of a station worked before, and the contacts of the FIND key. Also the copy CWLOG_old.txt.
-enum { FIND_AT = 0x29a00, FIND_PIECE = 4096, FIND_LAP = 64, LOCK_ROWS = 125, LOCK_WORKED = 750 };
+enum { FIND_AT = 0x29a00, FIND_PIECE = 4096, FIND_LAP = 64, LOCK_ROWS = 125, LOCK_WORKED = 750, LOCK_HZ = 40, LOCK_FADE = 24, LOCK_SETTLE = 40 };
 typedef struct {
     char own[CWQ_CALL+1], call[CWQ_CALL+1], name[CWQ_NAME+1], qth[CWQ_QTH+1];   // looked for; found
     char want[CWQ_CALL+1];                  // part of a call: the list shows only these contacts
     uint8_t own_on, own_new, count, more, stale, copied, locked, away_on;
-    uint16_t away;
+    uint16_t away, home;                    // Lock: spectra without its signal; its tone
+    uint8_t loud, calls, due, settle;       // its level; ext->calls then; lock at the next signal, but not yet
+    uint32_t hz;                            // the VFO then
     uint32_t own_at, at, copy_at;
     char data[FIND_PIECE];
 } Find;
