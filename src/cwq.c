@@ -25,7 +25,7 @@ static int vocab_at(const char *w) { /* 1-based word number, 0 = not in the list
     }
     return 0;
 }
-enum { V_DE = 1, V_CQ, V_NAME, V_OP, V_OPR, V_OPERATOR, V_QTH, V_RST, V_UR, V_URS, V_RPT, V_IS, V_FILL_END = V_IS + 10, V_DX = V_FILL_END, V_TEST, V_QRZ, V_TU, V_HI = V_TU + 10 };
+enum { V_DE = 1, V_CQ, V_NAME, V_OP, V_OPR, V_OPERATOR, V_QTH, V_RST, V_UR, V_URS, V_RPT, V_IS, V_FILL_END = V_IS + 10, V_DX = V_FILL_END, V_TEST, V_QRZ, V_TU, V_HI = V_TU + 10, V_NR = V_IS + 5, V_RIG = 51, V_PWR = 53 };
 
 static int base_call(const char *s, int n) { /* PFX digit(s) SUFFIX */
     int i, d;
@@ -212,6 +212,47 @@ static void put_name(Cwq *q, const char *w) {
     copy(q->name, w, CWQ_NAME); q->name_hits = 1; q->name_known = k; q->changed = 1;
 }
 
+/* 599, 5NN, 5N9 ... at the start of w; asked: after RST, UR ..., where E is 5 and A is 1 as well */
+static int report(const char *w, int asked, char r[4]) {
+    int digits = w[0] == 'E' && w[1] == 'N' && w[2] == 'N';    /* EEE, EAN are noise */
+    for (int i = 0; i < 3; i++) {
+        char c = w[i];
+        if (!c) return 0;
+        digits += digit(c);
+        r[i] = c == 'N' ? '9' : asked && c == 'E' ? '5' : asked && c == 'A' ? '1' : c;
+        if (r[i] < '1' || r[i] > '9') return 0;
+    }
+    r[3] = 0;
+    if (!digits) return 0;
+    return asked ? r[0] >= '3' && r[0] <= '5' : r[0] == '5' && r[2] == '9';
+}
+/* The report received. Without RST or UR before it only 5x9 counts, and it never replaces one that had them. */
+static void look_for_report(Cwq *q, const char *w, int asked) {
+    char t[2*CWQ_WORD+1], r[4];
+    const char *p = q->prev[0];
+    int n = len(w), ok = 0, pv = vocab_at(p);
+    if (n > 5 && w[0] == 'R' && w[1] == 'S' && w[2] == 'T') w += 3, n -= 3, asked = 1;      /* RST599 */
+    else if (n > 4 && w[0] == 'U' && w[1] == 'R') w += 2, n -= 2, asked = 1;                /* UR5NN */
+    if (!asked && ((pv == V_NR && !q->asked) || pv == V_PWR || pv == V_RIG)) return;                         /* a number of something else */
+    if (asked && same(w, "5C")) ok = report("5NN", 1, r);      /* the two N ran together */
+    else if (n == 3) ok = report(w, asked, r);
+    else if (n == 1 || n == 2) {                               /* 5 NN, 5 N N */
+        int l = len(p);
+        if (n + l < 3 && l) { copy(t, q->prev[1], CWQ_WORD); copy(t + len(t), p, CWQ_WORD); }
+        else copy(t, p, CWQ_WORD);
+        copy(t + len(t), w, CWQ_WORD);
+        ok = len(t) == 3 && report(t, q->asked, r);
+        asked = q->asked;
+    } else if (n <= 8 && report(w, asked, r)) {                /* 5NN5NN, 599/599, 5NNTU, 5NNK */
+        const char *e = w + 3;
+        char again[4];
+        if (*e == '/') e++;
+        ok = (report(e, asked, again) && !e[3]) || same(e, "TU") || same(e, "K") || same(e, "BK") || same(e, "NAME");
+    }
+    if (!ok || (!asked && q->rst[0]) || same(r, q->rst)) return;
+    copy(q->rst, r, 3); q->changed = 1;
+}
+
 static void word(Cwq *q) {
     char *w = q->word, whole[CWQ_CALL+1+CWQ_WORD];
     int n = q->len, bt = 0, tail = 0, head;
@@ -248,6 +289,8 @@ static void word(Cwq *q) {
         q->expect = x == X_QTH2 ? X_NONE : x;
         goto done;
     }
+    if (!v) look_for_report(q, w, x == X_RST);
+    q->asked = v ? v >= V_RST && v <= V_RPT ? 3 : v >= V_IS && v < V_FILL_END ? q->asked : 0 : q->asked ? q->asked - 1 : 0;
     look_for_call(q, w, v);
     if (v >= V_NAME && v <= V_OPERATOR) q->expect = X_NAME;
     else if (v == V_QTH) q->expect = X_QTH;
@@ -283,17 +326,7 @@ static void word(Cwq *q) {
         if (plain(w, 3, 15) && !close_to(w, q->prev[0]) && same(q->qth, q->prev[0]) && l + 1 + len(w) <= CWQ_QTH) {
             q->qth[l] = ' '; copy(q->qth + l + 1, w, 15); q->changed = 1;
         }
-    } else if (x == X_RST) {
-        char r[4];
-        q->expect = X_NONE;
-        if (n == 3) {
-            for (int i = 0; i < 3; i++) r[i] = w[i] == 'N' ? '9' : w[i] == 'E' ? '5' : w[i] == 'A' ? '1' : w[i];
-            r[3] = 0;
-            if (r[0] >= '3' && r[0] <= '5' && r[1] >= '1' && r[1] <= '9' && r[2] >= '1' && r[2] <= '9' && !same(r, q->rst)) {
-                copy(q->rst, r, 3); q->changed = 1;
-            }
-        }
-    }
+    } else if (x == X_RST) q->expect = X_NONE;
 done:
     copy(q->prev[2], q->prev[1], CWQ_WORD);
     copy(q->prev[1], q->prev[0], CWQ_WORD);

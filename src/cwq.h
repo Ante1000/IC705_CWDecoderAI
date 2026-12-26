@@ -8,7 +8,7 @@ typedef struct {
     char mycall[CWQ_CALL+1], myname[CWQ_NAME+1];           /* own call and name: never the other station's */
     char word[CWQ_WORD+1], prev[3][CWQ_WORD+1];
     struct { char c[CWQ_CALL+1]; uint8_t score; } cand[CWQ_CANDS];
-    uint8_t len, expect, name_hits, name_known, joined, join_add, changed, pieced;
+    uint8_t len, expect, name_hits, name_known, joined, join_add, changed, pieced, asked;
     int (*known_name)(const char *); /* optional dictionary from SD, may be 0 */
 } Cwq;
 void cwq_reset(Cwq *q);          /* new frequency / CLR: keeps mycall and dictionary */

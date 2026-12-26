@@ -211,10 +211,13 @@ cw_band_stock:
 @ BAND page: one more tile in the free cell below GENE. r5: whole page being drawn; r7, r8, r9: Icom's drawing constants.
 .global cw_tile_bridge
 cw_tile_bridge:
+    @ In place of Icom's last copy of the 1.8 tile, while that is still empty: the legends 1.8 and GENE come later.
+    mov r10, lr
+    ldr ip, =0x20147c58
+    blx ip
     cmp r5, #0
     beq 1f
-    mov r10, lr
-    @ The background, as for every other tile: Icom copies the 1.8 tile (its place is still at sp+0x3c, its size at sp+0x26).
+    @ One copy more, for 5.35 (the place of the 1.8 tile is still at sp+0x3c, its size at sp+0x26).
     movw r2, #0x610
     mov r1, #0
     add r0, sp, #0xc
@@ -252,9 +255,8 @@ cw_tile_bridge:
     mov r0, #7
     ldr ip, =0x2014277c
     blx ip
-    mov lr, r10
 1:
-    ldr pc, =0x2013009c
+    bx r10
 .global cw_tile_text
 cw_tile_text: .asciz "5.35"
 .balign 4

@@ -527,7 +527,7 @@ unsigned cw_lab_touch(void) {
             s->speed_picker = 0;
         } else if (y >= FALL_Y && y < FALL_Y+FALL_H && x >= FALL_X && x < FALL_X+FFT_W) {
             unsigned hz = 300 + ((x-FALL_X)*95 + (FFT_W-1)/2)/(FFT_W-1)*10;
-            if (ext->narrow) narrow_off(s, 1);
+            if (ext->narrow) width_auto(s);
             else decoder_setting(s, FILTER_FIX, hz, s->threshold, s->manual_threshold);
         } else if (s->speed_picker) {
             if (x >= PICK_X && x < PICK_X+3*PICK_W && y >= PICK_Y && y < PICK_Y+PICK_H) {
@@ -1450,7 +1450,7 @@ void cw_lab_draw(void) {
         draw_key("< 1 >", 5, 0, 15);
         draw_key("HOLD/CLR", 8, 1, 15);
         draw_key("TX MEM", 6, 3, 6);
-        static const char levels[] = "NO AI\0        Autofill\0     A-fill+Cor";
+        static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;
         draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, ext->ai > 1 ? 12 : 15, ext->ai ? 15 : 6);
     }

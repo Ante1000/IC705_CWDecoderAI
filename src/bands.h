@@ -83,6 +83,13 @@ static void narrow_off(Session *s, int radio) {
     decoder_setting(s, e->narrow_mode, e->narrow_hz, s->threshold, s->manual_threshold);
 }
 
+// Out of Narrow if it is on, and to Auto in any case.
+static void width_auto(Session *s) {
+    ext->narrow_mode = FILTER_AUTO;
+    if (ext->narrow) narrow_off(s, 1);
+    else decoder_setting(s, FILTER_AUTO, s->fix_hz, s->threshold, s->manual_threshold);
+}
+
 // Another filter came by itself (band change, FIL key): narrow reception is over.
 static void narrow_poll(Session *s, uint32_t now) {
     if (ext->fil_back && cw_mode()) {
@@ -180,6 +187,7 @@ unsigned cw_call_held(void) {
     if (U8(VFO_HZ+4) >> 4 != 2) cat(0x2001dbd0, &cw, 1);
     small_scope();
     nr_off();
+    if (cw_state_anchor) width_auto(session);
     if (cw_state_anchor && !session->active) ext->want_open = 2;
     return 4;
 }

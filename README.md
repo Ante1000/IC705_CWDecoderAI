@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL5** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -27,15 +27,16 @@ The key between `HOLD/CLR` and `TX MEM` steps through:
 | Key | What it does |
 |---|---|
 | `NO AI` | plain decoder text, fields stay empty |
-| `Autofill` | corrects the spacing and fills the fields; letters are not changed |
-| `A-fill+Cor` | also re-reads characters and words from the timing of dots, dashes and pauses, using the word lists |
+| `AIF` | corrects the spacing and fills the fields; letters are not changed |
+| `AIF+AC` | also re-reads characters and words from the timing of dots, dashes and pauses, using the word lists |
 
-The correction is a small statistical reader with word lists that runs entirely in the radio. In simulated signals the share of correctly read words rose from 63 % to 83 % (`Autofill`) and 91 % (`A-fill+Cor`). On the air it will be lower. With clean, even keying it brings nothing and may now and then spoil a rare word. **Check the call sign before you answer.**
+The correction is a small statistical reader with word lists that runs entirely in the radio. In simulated signals the share of correctly read words rose from 63 % to 83 % (`AIF`) and 91 % (`AIF+AC`). On the air it will be lower. With clean, even keying it brings nothing and may now and then spoil a rare word. **Check the call sign before you answer.**
 
 ### Filling in the fields
 - **Call sign:** after `DE`, `CQ` or when repeated. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
 - **Name:** after `NAME` or `OP`, and listed names after `TNX`, `DR`, `GE` ... Until a name is known the field shows `OM`.
 - **QTH:** place or locator; until then the country from the prefix, in grey.
+- **Report received:** `599`, `5NN`, `57N`, `5 N N`, `5NN5NN` ..., after `RST` or `UR` or on its own as in `5NN TU`; shown in figures.
 - **Report sent:** from the S-meter, averaged while the station is being received. The `RST` button sends `599` if there is no value yet.
 - **Regular stations:** name and QTH from your own list on the card.
 
@@ -54,7 +55,7 @@ MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` w
 
 ### BW key
 - **Short:** `Wide`, `Auto`, or a narrow filter at your `CW PITCH`.
-- **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. Touching `BW` or the audio waterfall, or leaving the decoder, returns to `FIL1` and the previous width.
+- **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. Touching `BW` or leaving the decoder returns to `FIL1` and the previous width; touching the audio waterfall returns to `FIL1` and `Auto`.
 
 ### Front keys
 
@@ -62,7 +63,7 @@ MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` w
 |---|---|---|
 | `MPAD` | band up, 1.8-50 MHz | writes to the memo pad (as before) |
 | `SCAN` | band down, 1.8-50 MHz | scan menu (as before) |
-| `CALL/DR` | next of the three band stacking registers | CW mode with the decoder, small spectrum scope above it, NR off |
+| `CALL/DR` | next of the three band stacking registers | CW mode with the decoder, small spectrum scope above it, `Auto` width, NR off |
 
 Holding `CALL/DR` replaces a full-screen scope by the small one and switches the small one on if there was none.
 
@@ -103,22 +104,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL5.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL5.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL5.dat`.
-5. The start screen shows `SLOT A CW-ONLY5` or `SLOT B CW-ONLY5`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.dat`.
+5. The start screen shows `SLOT A CW-ONLY6` or `SLOT B CW-ONLY6`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl5.patch`
+- `build/build.py` - compiles them into `patch/cwl6.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

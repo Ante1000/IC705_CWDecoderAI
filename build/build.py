@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl5.patch.
+"""Compile src/ and write patch/cwl6.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -12,7 +12,7 @@ ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S=ROOT+'/src'
 sys.path.insert(0,ROOT+'/patch')
 import ic705_cw_patch as P
-O=tempfile.mkdtemp(prefix='cwl5-')
+O=tempfile.mkdtemp(prefix='cwl6-')
 B=0x20005000
 C=('arm-none-eabi-gcc -Wall -Wno-unused-variable -mcpu=cortex-a9 -mfloat-abi=soft -mfpu=neon -mthumb -Oz -fno-inline-functions-called-once -ffreestanding -fno-builtin '
    '-ffunction-sections -fdata-sections -DCW_RTX -DCW_STOCK_CANVAS -DCW_STOCK_STATE -DCW_MERGED_ENTRY -c').split()
@@ -72,7 +72,7 @@ def image(stock):
     for t in(0x20301124,0x20301198):
         a=next(a for a in range(t,t+0x74,8) if stock[a-B:a-B+8]==struct.pack('<II',5255000,5405000))
         put(a,struct.pack('<I',5351500),struct.pack('<I',5255000));put(a+4,struct.pack('<I',5366500),struct.pack('<I',5405000))
-    hook(0x200845c0,'cw_band_bridge',h('f0472de9'));put(0x20130a24,bl(0x20130a24,sym['cw_tile_bridge']),bl(0x20130a24,0x2013009c))
+    hook(0x200845c0,'cw_band_bridge',h('f0472de9'));put(0x2013088c,bl(0x2013088c,sym['cw_tile_bridge']),bl(0x2013088c,0x20147c58))
     put(0x20085104,struct.pack('<I',sym['cw_tile_held']|1),struct.pack('<I',0x20084728))
     zones=stock[0x2030b818-B:0x2030b818-B+0x11*4]+struct.pack('<I',sym['cw_tile_zone'])
     put(0x2030a144,struct.pack('<I',B+len(m)),struct.pack('<I',0x2030b818));put(0x2030a148,struct.pack('<I',0x12),struct.pack('<I',0x11));m+=zones
@@ -101,7 +101,7 @@ def patch(s,m,code):
             else: i+=1
     fix.append((end-4,len(blob),4));blob+=m[-4:]
     pieces.append((end-4,4,len(blob)-4))
-    info=dict(name='705E140CWL5.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -116,4 +116,4 @@ if __name__=='__main__':
     m,code=image(stock);info,blob=patch(stock,m,code)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl5.patch');print('written: patch/cwl5.patch')
+    write(info,blob,ROOT+'/patch/cwl6.patch');print('written: patch/cwl6.patch')
