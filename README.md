@@ -87,10 +87,12 @@ Finished contacts go to `IC-705/CWLOG.ADI`, an ADIF file for any logging program
 
 - **By itself:** when your `73` button has been sent to the end, or when a station you have answered sends `73` (as in `73 TU E E`) and falls silent. Contacts you only listen to are not saved.
 - **`SAVE`** on the strip: saves at any time. Grey: no call sign yet; green: saved. Each contact is saved once.
-- UTC is worked out from the radio's clock and `SET > Time Set > UTC Offset`. Without a card up to two contacts wait until one is inserted, but not beyond power-off.
+- The times are those of the radio's clock, which runs in UTC (see below). Without a card up to two contacts wait until one is inserted, but not beyond power-off.
 
 ### Date and time from GPS
 Icom's `GPS Time Correct` is now also in `MENU > GPS > GPS Set`. With `Auto` the radio sets date and time from GPS whenever GPS is on and receiving.
+
+**The clock runs in UTC**, on the screen as well as in the log: `UTC Offset` is always kept at 0:00. When you set the clock by hand, enter UTC.
 
 ### Received text on the SD card
 `IC-705/RX_HHMMSS.txt`: the corrected text of each session, with the values that went into the fields in brackets, for example `CQ DE F5VTS (F5VTS) F5VTS PSE K`. Written after a few seconds of silence.

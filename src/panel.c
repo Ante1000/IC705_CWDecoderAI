@@ -575,6 +575,8 @@ static void qso_poll(Session *s) {
     Ext *e = ext;
     uint32_t now = hold_now();
     int cw = cw_mode();
+    // The clock is UTC, set from GPS, from NTP or by hand: Icom's UTC Offset stays at 0:00.
+    if (*(volatile int16_t *)0x203eae88) *(volatile int16_t *)0x203eae88 = 0;
     if (!e->ready) {
         e->ready = e->auto_on = e->ai = 1;
         e->io = IO_WORDS;

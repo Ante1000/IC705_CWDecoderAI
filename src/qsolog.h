@@ -53,34 +53,15 @@ static char *tag(char *p, const char *name, const char *value) {
     p = n > 9 ? two(p, n) : put(p, (char[]){'0'+n, 0});
     return put(put(put(p, ">"), value), " ");
 }
-// The radio's clock is local time; its UTC Offset setting makes it UTC.
-static void utc(const uint8_t bcd[7], char date[9], char time[7]) {
-    static const uint8_t days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    unsigned v[7];
+// The clock runs in UTC: the log says what the screen shows.
+static void stamp(const uint8_t bcd[7], char date[9], char time[7]) {
+    static const uint8_t mask[] = {0xff, 0x1f, 0x3f, 0, 0x3f, 0x7f, 0x7f};
+    char *p = put(date, "20");
     for (unsigned i = 0; i < 7; ++i) {
-        unsigned b = bcd[i] & (i == 1 ? 0x1f : i == 2 || i == 4 ? 0x3f : i > 4 ? 0x7f : 0xff);
-        v[i] = (b>>4)*10+(b&15);
+        unsigned b = bcd[i] & mask[i];
+        if (i == 3) { p = time; continue; }     // day of the week
+        *p++ = '0'+(b>>4); *p++ = '0'+(b&15); *p = 0;
     }
-    unsigned year = v[0], month = v[1]-1u < 12 ? v[1] : 1, day = v[2];
-    int minute = (int)(v[4]*60+v[5])-*(volatile int16_t *)0x203eae88;
-    unsigned last = days[month-1]+(month == 2 && !(year&3));
-    if (minute < 0) {
-        minute += 1440;
-        if (!--day) {
-            if (!--month) { month = 12; --year; }
-            day = days[month-1]+(month == 2 && !(year&3));
-        }
-    } else if (minute >= 1440) {
-        minute -= 1440;
-        if (++day > last) {
-            day = 1;
-            if (++month > 12) { month = 1; ++year; }
-        }
-    }
-    unsigned hour = 0;
-    while (minute >= 60) { minute -= 60; ++hour; }
-    two(two(two(put(date, "20"), year), month), day);
-    two(two(two(time, hour), minute), v[6]);
 }
 
 // Worker: the fields as they are now become a record.
@@ -104,8 +85,8 @@ static void contact_format(void) {
         for (unsigned i = 0; i < 7; ++i) c->start[i] = now[i];
     }
     put(c->call, call);
-    utc(c->start, date, time);
-    utc(now, off, end);
+    stamp(c->start, date, time);
+    stamp(now, off, end);
     unsigned hz = U32(0x20380714), mhz = 0, khz = 0, ten = 0;
     while (hz >= 1000000) { hz -= 1000000; ++mhz; }
     while (hz >= 10000) { hz -= 10000; ++khz; }
