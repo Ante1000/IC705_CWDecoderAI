@@ -195,16 +195,20 @@ static unsigned misfit(const uint16_t *e, unsigned n, unsigned dot) {
     }
     return over(sum, n-1);
 }
-unsigned sec_read(Second *s, SecWork *t, uint32_t from, uint32_t to, unsigned fixed, unsigned hint) {
+unsigned sec_read(Second *s, SecWork *t, uint32_t from, uint32_t to, unsigned fixed, unsigned hint, unsigned low, unsigned high, unsigned fit) {
     static const uint8_t start[] = { 51, 64, 80, 101, 128, 160, 202 };     /* 1/16 of 10 ms */
     unsigned n = load(s, t, from, to), best = 65535, dot = 0;
     s->edges = 0; s->fit = 65535;
     if (n < 40) return 0;
+    if (hint < low || hint > high) hint = 0;
     if (!fixed) for (unsigned i = 0; i < sizeof start; i++) {
+        if (start[i]*5 < low*2 || start[i]*8 > high*5) continue;     /* no speed of this step is allowed */
         marks(s, t, n, start[i]*2);
         if (s->edges < 16) continue;
         for (unsigned k = 16; k < 26; k++) {
-            unsigned d = over(start[i]*k, 10), v = misfit(t->edge, s->edges, d);
+            unsigned d = over(start[i]*k, 10), v;
+            if (d < low || d > high) continue;
+            v = misfit(t->edge, s->edges, d);
             if (v < best) best = v, dot = d;
         }
     }
@@ -217,7 +221,7 @@ unsigned sec_read(Second *s, SecWork *t, uint32_t from, uint32_t to, unsigned fi
     }
     s->fit = best;
     s->dot = dot;
-    if (best > (fixed ? 2*SEC_FIT : SEC_FIT)) return s->edges = 0;
+    if (best > (fixed ? 2*SEC_FIT : fit)) return s->edges = 0;
     marks(s, t, n, dot);
     return s->edges;
 }

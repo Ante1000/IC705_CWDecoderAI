@@ -97,12 +97,14 @@ static void line_letter(Line *l, char ch) {
     if (l->one.n >= LINE_FULL) l->fresh = 1;
 }
 
+static unsigned noise_reject(void);     // 0 low, 1 normal, 2 high
+static unsigned sec_fit(void) { return noise_reject() > 1 ? SEC_FIT_HIGH : SEC_FIT; }
 // Second reading of a piece; its marks that begin in from..to follow those of two.
 static void second_piece(Line *l, uint32_t from, uint32_t to, uint32_t last) {
     Marks *m = &l->two;
     SecWork *w = (SecWork *)l->lm.cell;
     uint32_t a = from-l->sec.start > SEC_SIDE ? from-SEC_SIDE : l->sec.start;
-    unsigned n = sec_read(&l->sec, w, a, last, 0, l->wpm_dot);
+    unsigned n = sec_read(&l->sec, w, a, last, 0, l->wpm_dot, dot_low(), dot_high(), sec_fit());
     l->good = n != 0;
     if (!n) return;
     for (unsigned i = 0; i < n; i += 2) {
@@ -163,30 +165,40 @@ static void line_feed(Cwq *q, const char *s, unsigned n) {
     cwq_char(q, ' ');
 }
 
-// Noise reads as E, T, I ...: such a run is not text.
-static int line_noise(const char *s, unsigned n) {
-    for (; n; --n, ++s) if (*s != 'E' && *s != 'T' && *s != 'I' && *s != '~') return 0;
-    return 1;
+// Noise reads as E, T, I ...: such a run is not text. NOISE REJECT HIGH: neither are long pieces of 1.65 marks
+// a letter or less (TENNESSEE has 1.67), nor, by more, three or four and more very short pieces with A, N, M, S too.
+static int line_noise(const char *s, unsigned n, unsigned more) {
+    static const char marks[] = "24431434243422344331343444";
+    unsigned sum = 0, only = 1;
+    for (unsigned i = 0; i < n; ++i) {
+        unsigned c = (unsigned char)s[i], m = c-'A' < 26 ? marks[c-'A']-'0' : c == '~' ? 1 : 5;
+        sum += m;
+        if (m > 1 && c != 'I' && !(more && (m == 2 || c == 'S'))) only = 0;
+    }
+    return only || (noise_reject() > 1 && n >= 8 && 20*sum <= 33*n);
 }
 static void line_quiet(Line *l) {
-    unsigned at = 0, to = 0, n = l->next_n;
-    char *t = l->next;
-    while (at < n) {
-        unsigned end = at, count = 0, next, words = 0;
-        for (next = at; next < n; ) {       // consecutive pieces of nothing but these letters
-            unsigned e = next;
-            while (e < n && t[e] != ' ') ++e;
-            if (e == next || !line_noise(t+next, e-next)) break;
-            count += e-next; ++words;
-            end = e;
-            next = e < n ? e+1 : e;
+    for (unsigned more = 0; more < noise_reject(); ++more) {
+        unsigned at = 0, to = 0, n = l->next_n;
+        char *t = l->next;
+        while (at < n) {
+            unsigned end = at, count = 0, next, words = 0;
+            for (next = at; next < n; ) {       // consecutive pieces of nothing but these letters
+                unsigned e = next;
+                while (e < n && t[e] != ' ') ++e;
+                if (e == next || !line_noise(t+next, e-next, more)) break;
+                count += e-next; ++words;
+                end = e;
+                next = e < n ? e+1 : e;
+            }
+            if (more ? (words >= 3 && 2*count <= 3*words) || (words >= 4 && count <= 2*words) : count >= 3 && (words >= 2 || count > 4)) { at = next; continue; }
+            if (more) for (end = at; end < n && t[end] != ' '; ) ++end;     // the run may begin at the next piece
+            if (end == at) while (end < n && t[end] != ' ') ++end;
+            while (at < end) t[to++] = t[at++];
+            if (at < n) t[to++] = t[at++];
         }
-        if (count >= 3 && (words >= 2 || count > 4)) { at = next; continue; }
-        if (end == at) while (end < n && t[end] != ' ') ++end;
-        while (at < end) t[to++] = t[at++];
-        if (at < n) t[to++] = t[at++];
+        l->next_n = to;
     }
-    l->next_n = to;
 }
 
 // Every 10 ms of reception. hz: the pitch the first reading uses, 0: none.

@@ -4,7 +4,7 @@
 #include "cwlists.h"
 enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x27700, LOG_END = 0x27a00, STATE_SIZE = 0x2ae00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
-       IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, MY_LINES,
+       IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, MY_LINES = 9,
        GRID_X = 6, GRID_Y = 166, GRID_W = 36, GRID_H = 24, GRID_N = 13,
        SLOTS = 4, SLOT_MS = 500, METER_MOST = 32, IDLE_MS = 1500, OVER_MS = 2200 };
 typedef struct {
@@ -19,10 +19,12 @@ typedef struct {
     uint8_t mean_n, words_seen, calls_seen;
     volatile uint8_t words, calls, ai;      // counted by the worker: words read, changes of the call field; ai: FIX_ level
     char lead;
-    char file[96];
+    char file[112];
     uint8_t narrow, narrow_mode, fil_back, m60_ready, m60_at, m60[3][0x24];
     uint32_t narrow_hz, retune_at, tried_at;
     volatile uint8_t unsaved, tries;       // own data and AI level changed but not on the card yet; tries to read them
+    uint8_t reject;                         // NOISE REJECT, 0: HIGH, 1: NORMAL, 2: LOW
+    uint8_t rx_min, rx_max, top;            // RX SPEED: places in rx_mins and rx_maxs; first line shown of page < 3 >
     uint8_t follow, fast;                   // send at the speed of the station; Icom's keyer runs at it now
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;
@@ -43,6 +45,19 @@ void *memcpy(void *to, const void *from, size_t n) {
     while (n--) *d++ = *s++;
     return to;
 }
+
+// RX SPEED: limits for both readings, with 10 % to spare. Dots in 1/32 of 10 ms.
+static const uint8_t rx_mins[] = {0, 10, 12, 15, 18, 20, 25}, rx_maxs[] = {0, 20, 25, 30, 35, 40};
+static unsigned dot_high(void) {
+    static const uint16_t dots[] = {65535, 427, 356, 284, 237, 213, 171};
+    return dots[ext->rx_min];
+}
+static unsigned dot_low(void) {
+    static const uint8_t dots[] = {0, 174, 139, 116, 99, 87};
+    return dots[ext->rx_max];
+}
+static unsigned noise_reject(void) { return 2-ext->reject; }
+static int rx_limits_fit(void) { return !ext->rx_min || !ext->rx_max || rx_mins[ext->rx_min] < rx_maxs[ext->rx_max]; }
 
 static unsigned size_of(const char *s) { unsigned n = 0; while (s[n]) ++n; return n; }
 static char *put(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }

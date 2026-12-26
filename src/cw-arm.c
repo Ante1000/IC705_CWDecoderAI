@@ -76,6 +76,14 @@ static void word_space(Decoder *d) {
     }
 }
 
+// RX SPEED: the shortest and longest dot allowed, in 1/32 of 10 ms.
+static unsigned dot_low(void);
+static unsigned dot_high(void);
+static uint32_t dot_allowed(uint32_t dot) {
+    uint32_t low = dot_low() >> 5, high = (dot_high()+31) >> 5;
+    return dot < low ? low : dot > high ? high : dot;
+}
+
 static void step(Decoder *d, uint32_t mark, uint32_t ticks, unsigned complete) {
     // An overfull pattern cannot become a valid letter. At the next pause,
     // let AUTO re-estimate rather than merging more letters at the stale rate.
@@ -100,7 +108,7 @@ static void step(Decoder *d, uint32_t mark, uint32_t ticks, unsigned complete) {
             // An ambiguous long dot inside a letter should not slow the next gap test.
             if (!dash && d->pattern && unit >= d->dot + 4)
                 unit = d->dot + 3;
-            d->dot = (7 * d->dot + unit + 4) / 8;
+            d->dot = dot_allowed((7 * d->dot + unit + 4) / 8);
         }
         d->pattern = d->pattern >= 64 ? 128 : (d->pattern ? d->pattern : 1) * 2 + dash;
     } else if (5 * ticks >= 9 * d->dot && d->pattern) {
@@ -160,6 +168,7 @@ static void train(Decoder *d, unsigned confirm_track) {
         if (short_gaps == 4)
             d->dot = (d->dot + 1) / 3;
     }
+    d->dot = dot_allowed(d->dot);
     d->trained = LIVE;
     replay_training(d);
 }
@@ -198,11 +207,11 @@ static uint32_t timing_loss(const Decoder *d, uint32_t dot, uint32_t *classes) {
 }
 
 static void reacquire(Decoder *d) {
-    uint32_t prior = d->dot;
+    uint32_t prior = dot_allowed(d->dot);
     uint32_t classes, best_loss = timing_loss(d, prior, &classes);
     uint32_t best = prior;
     // 10 ms ticks; keep the previous speed if the new window lacks both mark lengths.
-    for (uint32_t dot = 3; dot <= 15; ++dot) {
+    for (uint32_t dot = dot_allowed(3); dot <= dot_allowed(15); ++dot) {
         uint32_t loss = timing_loss(d, dot, &classes) + 3;
         if (classes == 3 && loss < best_loss) {
             best = dot;

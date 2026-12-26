@@ -332,7 +332,7 @@ static unsigned row_at(unsigned y) { return (y-BTN_Y+1)/14 < MY_ROWS ? (y-BTN_Y+
 
 static int my_touch(unsigned col, unsigned y) {
     Ext *e = ext;
-    if (col > 3) e->row = row_at(y)+(e->row == MY_ROWS);
+    if (col > 3) e->row = row_at(y)+e->top;
     else if (col > 1) e->row = col == 2 ? (e->row ? e->row-1 : MY_LINES-1) : e->row == MY_LINES-1 ? 0 : e->row+1;
     else if (e->row == 1 || e->row == 2) {
         e->editing = e->row;
@@ -340,9 +340,14 @@ static int my_touch(unsigned col, unsigned y) {
     } else if (e->row > 2) {
         if (e->row == 3) e->rst_fixed ^= 1;
         else if (e->row == 4) e->auto_on ^= 1;
-        else e->follow ^= 1;
+        else if (e->row == 5) e->follow ^= 1;
+        else if (e->row == 6) do e->rx_min = e->rx_min == sizeof rx_mins-1 ? 0 : e->rx_min+1; while (!rx_limits_fit());
+        else if (e->row == 8) e->reject = e->reject > 1 ? 0 : e->reject+1;
+        else do e->rx_max = e->rx_max == sizeof rx_maxs-1 ? 0 : e->rx_max+1; while (!rx_limits_fit());
         save_settings();
     } else return 0;
+    if (e->row < e->top) e->top = e->row;
+    if (e->row >= e->top+MY_ROWS) e->top = e->row-MY_ROWS+1;
     return 1;
 }
 
@@ -1015,7 +1020,14 @@ static void settings_file(void) {
         p = put(put(p, "\r\nAUTO="), e->auto_on ? "1" : "0");
         p = put(put(p, "\r\nRST599="), e->rst_fixed ? "1" : "0");
         p = put(put(p, "\r\nAI="), e->ai ? e->ai > 1 ? "2" : "1" : "0");
-        p = put(put(p, "\r\nFOLLOW="), e->follow ? "1\r\n" : "0\r\n");
+        p = put(put(p, "\r\nFOLLOW="), e->follow ? "1" : "0");
+        p = put(p, "\r\nMIN=");
+        *p++ = '0'+e->rx_min;
+        p = put(p, "\r\nMAX=");
+        *p++ = '0'+e->rx_max;
+        p = put(p, "\r\nREJ=");
+        *p++ = '0'+e->reject;
+        p = put(p, "\r\n");
     }
     if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(
             "C:\\IC-705\\CWQSO.TXT", saving ? 0x201 : 0, &fd)) {
@@ -1036,7 +1048,7 @@ static void settings_file(void) {
         return;
     e->file[count] = 0;
     p = e->file;
-    for (unsigned i = 0; i < 6; ++i) {
+    for (unsigned i = 0; i < 9; ++i) {
         while (*p && *p != '=') ++p;
         if (!*p++) break;
         char *to = i ? e->my_qth : e->my_name;
@@ -1044,7 +1056,13 @@ static void settings_file(void) {
         for (; (unsigned char)*p >= ' '; ++p) {
             char c = *p >= 'a' && *p <= 'z' ? *p-32 : *p;
             if (i == 4) e->ai = e->unsaved ? e->ai : c == '0' || c == '2' ? c-'0' : 1;
-            else if (i > 1) *(i == 2 ? &e->auto_on : i == 3 ? &e->rst_fixed : &e->follow) = c == '1';
+            else if (i > 5) {
+                unsigned v = c-'0';
+                if (i == 6) e->rx_min = v < sizeof rx_mins ? v : 0;
+                else if (i == 7) e->rx_max = v < sizeof rx_maxs ? v : 0;
+                else e->reject = v < 3 ? v : 0;
+                if (!rx_limits_fit()) e->rx_max = 0;
+            } else if (i > 1) *(i == 2 ? &e->auto_on : i == 3 ? &e->rst_fixed : &e->follow) = c == '1';
             else if (n < (i ? QTH_MAX : NAME_MAX) && c <= 'Z') to[n++] = c;
         }
         if (i < 2) to[n] = 0;
@@ -1345,15 +1363,19 @@ static void draw_buttons(void) {
 }
 
 static void draw_my_page(void) {
-    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED";
+    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0NOISE REJECT";
     const Ext *e = ext;
-    char mine[12], meter[] = "AUTO   now S0 (   )";
+    char mine[12], low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
     meter[12] = '0'+s_unit(e->level, 1);
     digits(meter+18, e->level);
+    digits(low+2, rx_mins[e->rx_min]);
+    digits(high+2, rx_maxs[e->rx_max]);
     const char *const values[] = {my_call(mine) ? mine : "- (SET > My Station)", e->my_name, e->my_qth,
                                   e->rst_fixed ? "599" : meter, e->auto_on ? "ON (CW)" : "OFF",
-                                  e->follow ? "AS RECEIVED" : "KEY SPEED"};
-    for (unsigned i = 0, first = e->row == MY_ROWS; i < MY_ROWS; ++i) {
+                                  e->follow ? "AS RECEIVED" : "KEY SPEED",
+                                  e->rx_min ? low : "Auto", e->rx_max ? high : "Auto",
+                                  e->reject ? e->reject > 1 ? "LOW" : "NORMAL" : "HIGH"};
+    for (unsigned i = 0, first = e->top; i < MY_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
         draw_line(label, size_of(label), 9, 178+14*i, 12);
         draw_line(value, size_of(value), 135, 178+14*i, 12);
@@ -1517,7 +1539,8 @@ void cw_lab_draw(void) {
         draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, 15, ext->ai ? 15 : 6);
     }
     if (own != PAGE_LOG) draw_key("BW", 2, 4, 15);
-    draw_center(speed + (speed[0] == ' '), speed[0] == ' ' ? 6 : 7, 449, TITLE_TOP+12, 11, 15);
+    if (ext->rx_min || ext->rx_max) draw_rgb_line(speed+1, 6, 426, TITLE_TOP+12, 11, RGB_TX);  // RX SPEED is limited
+    else draw_center(speed + (speed[0] == ' '), speed[0] == ' ' ? 6 : 7, 449, TITLE_TOP+12, 11, 15);
     draw_line_color("SAVE", 4, SAVE_X+7, TITLE_TOP+12, 11, !ext->call[0] ? 6 : contact->saved ? 53 : 15);
 }
 
@@ -1714,7 +1737,7 @@ void cw_rtx_draw(void) {
         fill_rect(edge, SAVE_X, TITLE_TOP+1, SAVE_W, 14);
         fill_rect(contact->n ? hot : tile, SAVE_X+1, TITLE_TOP+2, SAVE_W-2, 12);
     }
-    const unsigned lit_column = field_column(browse->field), lit_row = session->own_page == PAGE_LOG ? browse_line() : ext->row < MY_ROWS ? ext->row : MY_ROWS-1;
+    const unsigned lit_column = field_column(browse->field), lit_row = session->own_page == PAGE_LOG ? browse_line() : ext->row-ext->top < MY_ROWS ? ext->row-ext->top : MY_ROWS-1;
     if (!ext->editing && session->own_page && lit_row < MY_ROWS)
         fill_rect(browse->view == V_DELETE && session->own_page == PAGE_LOG ? warn : row, browse_wide() ? column_x[lit_column] : 4, BTN_Y+14*lit_row,
                   browse_wide() ? column_x[lit_column+1]-column_x[lit_column]-2 : 282, 14);

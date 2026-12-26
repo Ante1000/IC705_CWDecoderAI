@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.5** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.6** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -56,6 +56,10 @@ Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whet
 | `73` | `SP9ABC DE MYCALL TU 73 SK` |
 
 **`SEND SPEED`** on page `< 3 >`: `KEY SPEED` as set on the radio, or `AS RECEIVED`: the buttons then send at the speed of the station (8-40 WPM; `CQ` always at `KEY SPEED`). The radio's own `KEY SPEED` setting is not changed.
+
+**`RX SPEED MIN`** and **`RX SPEED MAX`** on page `< 3 >`: `Auto`, or limits (10-25 and 20-40 WPM) for the speed that the decoder accepts, with 10 % to spare. A station outside the limits is not read. While a limit is set, the speed in the strip is orange.
+
+**`NOISE REJECT`** on page `< 3 >`: how strictly text made of noise (`ME E E T T A EE TE T M`) is hidden in `AIF` and `AIF+AC`. `HIGH` (default), `NORMAL` (only runs of `E`, `T`, `I`) or `LOW` (such runs are shown).
 
 MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` (press key `< 1 >` twice) with a QWERTY keyboard.
 
@@ -147,22 +151,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.5.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.6.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.5.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.6.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.5.dat`.
-5. The start screen shows `SLOT A CW-ONLY6.5` or `SLOT B CW-ONLY6.5`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.6.dat`.
+5. The start screen shows `SLOT A CW-ONLY6.6` or `SLOT B CW-ONLY6.6`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.5.patch`
+- `build/build.py` - compiles them into `patch/cwl6.6.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS
