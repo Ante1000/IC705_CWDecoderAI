@@ -418,7 +418,7 @@ static int word_at(unsigned x, unsigned y, char *to) {
             w[k] = 0;
             if (dy > dx) dx = dy;
             if (dx > 10 || !differs(w, mine)) continue;
-            if (is_locator(w) || !cwq_is_call(w)) dx += 10;
+            if (dx && (is_locator(w) || !cwq_is_call(w))) dx += 10;     // beside the words a call is preferred
             if (dx < best) { best = dx; put(to, w); }
         }
     }
