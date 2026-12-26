@@ -1418,8 +1418,7 @@ void cw_lab_draw(void) {
         draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, 15, ext->ai ? 15 : 6);
     }
     draw_key("BW", 2, 4, 15);
-    if (held) draw_line_color("HOLD", 4, 434, TITLE_TOP+12, 11, 53);
-    else draw_center(speed + (speed[0] == ' '), speed[0] == ' ' ? 6 : 7, 449, TITLE_TOP+12, 11, 15);
+    draw_center(speed + (speed[0] == ' '), speed[0] == ' ' ? 6 : 7, 449, TITLE_TOP+12, 11, 15);
     draw_line_color("SAVE", 4, SAVE_X+7, TITLE_TOP+12, 11, !ext->call[0] ? 6 : contact->saved ? 53 : 15);
 }
 
