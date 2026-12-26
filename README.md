@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.6** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.7** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -22,7 +22,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
 
 ### Correction levels
-The key between `HOLD/CLR` and `TX MEM` steps through:
+The key between `HOLD/CLR` and `MORE` steps through:
 
 | Key | What it does |
 |---|---|
@@ -54,6 +54,15 @@ Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whet
 | `RST` | `SP9ABC DE MYCALL UR 579 579 K` |
 | `INFO` | `NAME ... QTH ... K` |
 | `73` | `SP9ABC DE MYCALL TU 73 SK` |
+
+**`MORE`** shows four further buttons, `BACK` returns to the ones above. They always start with the main set. Their labels and texts are in `IC-705/CWDICT/BUTTONS.TXT` on the card, one `LABEL=TEXT` in each line; `*` stands for the station's call, `@` for your own. As delivered:
+
+| Button | Sends |
+|---|---|
+| `AGN?` | `PSE AGN AGN K` |
+| `QRZ?` | `QRZ? DE MYCALL K` |
+| `QSL` | `SP9ABC DE MYCALL R R QSL TNX K` |
+| `RIG` | `RIG IC705 K` |
 
 **`SEND SPEED`** on page `< 3 >`: `KEY SPEED` as set on the radio, or `AS RECEIVED`: the buttons then send at the speed of the station (8-40 WPM; `CQ` always at `KEY SPEED`). The radio's own `KEY SPEED` setting is not changed.
 
@@ -130,6 +139,7 @@ Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in
 | File | Contents |
 |---|---|
 | `STATIONS.TXT` | your regular stations: `CALL;NAME;QTH` |
+| `BUTTONS.TXT` | the four buttons behind `MORE`: `LABEL=TEXT` |
 | `COUNTRY.TXT` | countries by prefix |
 | `PREFIX.TXT` | valid prefixes |
 | `ABBREV.TXT`, `WORDS.TXT` | abbreviations, equipment, words |
@@ -151,22 +161,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.6.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.7.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.6.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.7.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.6.dat`.
-5. The start screen shows `SLOT A CW-ONLY6.6` or `SLOT B CW-ONLY6.6`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.7.dat`.
+5. The start screen shows `SLOT A CW-ONLY6.7` or `SLOT B CW-ONLY6.7`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.6.patch`
+- `build/build.py` - compiles them into `patch/cwl6.7.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

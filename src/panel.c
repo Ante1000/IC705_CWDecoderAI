@@ -320,7 +320,7 @@ static unsigned send_key(unsigned x, unsigned y) {
         return K_CALL;
     if (browse_wide() || x < BTN_X-1 || x >= BTN_X+2*BTN_DX || y < BTN_Y || y >= BTN_Y+2*BTN_DY)
         return 0;
-    return K_CQ + (x >= BTN_X+BTN_DX-1) + 2*(y >= BTN_Y+BTN_DY-1);
+    return first_button() + (x >= BTN_X+BTN_DX-1) + 2*(y >= BTN_Y+BTN_DY-1);
 }
 
 static void save_settings(void) {
@@ -516,6 +516,8 @@ unsigned cw_lab_touch(void) {
         } else if (!s->own_page && col == 2) {  // NO AI > AIF > AIF+AC
             ext->ai = ext->ai > 1 ? 0 : ext->ai+1;
             ext->unsaved = 1;
+        } else if (!s->own_page && col == 3) {  // MORE / BACK
+            ext->more ^= 1;
         } else if (col == 0) {
             s->own_page = s->own_page == PAGE_OWN ? 0 : s->own_page+1;
             if (s->own_page == PAGE_LOG) browse_open();
@@ -698,6 +700,7 @@ void cw_lab_input(void) {
             session->touch = 0;
             session->blank_touch_polls = 0;
             session->held = session->held_length = session->own_page = 0;
+            ext->more = 0;
 #ifdef CW_RTX
             session->audio_refresh = 0;
             session->frame_at = 0;
@@ -970,12 +973,15 @@ static void track_pitch(Spectrum *s, const uint8_t *levels) {
 // C:\\IC-705\\CWQSO.TXT: NAME=, QTH=, AUTO=, RST599=, one per line. Runs on the worker thread.
 // The word lists of the card: IC-705\\CWDICT\\*.TXT, plain text. Without them only a few abbreviations are known.
 static void load_words(int card) {
-    static const char names[] = "ABBREV\0  PREFIX\0  WORDS\0   NAMES\0   PLACES\0  COUNTRY\0 STATIONS";
+    static const char names[] = "ABBREV\0  PREFIX\0  WORDS\0   NAMES\0   PLACES\0  COUNTRY\0 STATIONS\0BUTTONS";
     Line *l = window;
     fix_init(&l->fix);
     lists_init(lists);
     l->blind = 0;
-    for (unsigned i = 0; i < 7; ++i) {
+    extra_reset();
+    static const char buttons[] = "AGN?=PSE AGN AGN K\nQRZ?=QRZ? DE @ K\nQSL=* DE @ R R QSL TNX K\nRIG=RIG IC705 K\n";
+    extra_feed(buttons, sizeof buttons-1);
+    for (unsigned i = 0; i < 8; ++i) {
         char path[40], piece[128];
         unsigned count = 0;
         int fd;
@@ -985,16 +991,19 @@ static void load_words(int card) {
             if (i == 2) l->blind = 1;       // Without the words only the spacing can be judged.
             continue;
         }
+        if (i == 7) extra_reset();
         do {
             count = 0;
             if (((int (*)(int, void *, unsigned, unsigned *))0x2023ffe4)(fd, piece, sizeof piece, &count) || count > sizeof piece)
                 break;
             if (i < 5) fix_feed(&l->fix, piece, count);
             else if (i == 5) lists_country(lists, piece, count);
+            else if (i == 7) extra_feed(piece, count);
             else lists_station(lists, &l->fix, piece, count);
         } while (count == sizeof piece);
         if (i < 5) fix_feed(&l->fix, "\n", 1);
         else if (i == 5) lists_country(lists, "\n", 1);
+        else if (i == 7) extra_feed("\n", 1);
         else lists_station(lists, &l->fix, "\n", 1);
         ((int (*)(int))0x2023ffc8)(fd);
     }
@@ -1356,7 +1365,7 @@ static void draw_strip(const Session *s) {
 static void draw_buttons(void) {
     static const char names[] = "CQ\0\0\0RST\0\0INFO\0" "73";
     for (unsigned i = 0; i < 4; ++i) {
-        const char *name = names+5*i;
+        const char *name = ext->more ? ext->extra[i].label : names+5*i;
         unsigned x = BTN_X+BTN_W/2+(i&1)*BTN_DX, y = BTN_Y+22+(i>>1)*BTN_DY;
         draw_center(name, size_of(name), x, y, 14, 15);
     }
@@ -1533,7 +1542,7 @@ void cw_lab_draw(void) {
     } else {
         draw_key("< 1 >", 5, 0, 15);
         draw_key("HOLD/CLR", 8, 1, 15);
-        draw_key("TX MEM", 6, 3, 6);
+        draw_key(ext->more ? "BACK" : "MORE", 4, 3, 15);
         static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;
         draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, 15, ext->ai ? 15 : 6);
@@ -1723,7 +1732,7 @@ void cw_rtx_draw(void) {
     } else for (unsigned i = 0; i < 4; ++i) {
         unsigned x = BTN_X+(i&1)*BTN_DX, y = BTN_Y+(i>>1)*BTN_DY;
         fill_rect(edge, x, y, BTN_W, BTN_H);
-        fill_rect(lit == K_CQ+i ? hot : tile, x+1, y+1, BTN_W-2, BTN_H-2);
+        fill_rect(lit == first_button()+i ? hot : tile, x+1, y+1, BTN_W-2, BTN_H-2);
     }
     if (find_shown()) {
         fill_rect(edge, FALL_X, BTN_Y, FFT_W, 19);

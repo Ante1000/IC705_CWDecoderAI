@@ -2,7 +2,7 @@
 #define LINE_LOG
 #include "line.h"
 #include "cwlists.h"
-enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x27700, LOG_END = 0x27a00, STATE_SIZE = 0x2ae00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x27700, LOG_END = 0x27a00, STATE_SIZE = 0x2ae00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, SEND_MS = 200, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
        IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, MY_LINES = 9,
        GRID_X = 6, GRID_Y = 166, GRID_W = 36, GRID_H = 24, GRID_N = 13,
@@ -26,6 +26,8 @@ typedef struct {
     uint8_t reject;                         // NOISE REJECT, 0: HIGH, 1: NORMAL, 2: LOW
     uint8_t rx_min, rx_max, top;            // RX SPEED: places in rx_mins and rx_maxs; first line shown of page < 3 >
     uint8_t follow, fast;                   // send at the speed of the station; Icom's keyer runs at it now
+    uint8_t more, extra_n, extra_at, extra_text;    // more: the other four buttons are shown (until the panel closes)
+    struct { char label[6], text[58]; } extra[4];   // their texts, from BUTTONS.TXT
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;
 #define ext ((Ext *)(STATE_BASE+EXT_AT))
@@ -390,6 +392,32 @@ static void tx_stop(void) {
     tx_over();
 }
 
+// BUTTONS.TXT, any pieces: LABEL=TEXT, * the station's call, @ the own one. Lines that begin with # are comments.
+static void extra_reset(void) {
+    Ext *e = ext;
+    e->extra_n = e->extra_at = e->extra_text = 0;
+    for (unsigned i = 0; i < 4; ++i) e->extra[i].label[0] = e->extra[i].text[0] = 0;
+}
+static void extra_feed(const char *s, unsigned n) {
+    Ext *e = ext;
+    for (; n && e->extra_n < 4; --n, ++s) {
+        char c = *s >= 'a' && *s <= 'z' ? *s-32 : *s, *to = e->extra_text == 1 ? e->extra[e->extra_n].text : e->extra[e->extra_n].label;
+        if (c == '\n') {
+            if (e->extra_text == 1) ++e->extra_n; else to[0] = 0;
+            e->extra_at = e->extra_text = 0;
+        } else if (e->extra_text > 1 || (c == '#' && !(e->extra_at | e->extra_text))) {
+            e->extra_text = 2;      // a comment
+        } else if (c == '=' && !e->extra_text) {
+            e->extra_text = 1;
+            e->extra_at = 0;
+        } else if (((c >= '?' && c <= 'Z') || (c >= ',' && c <= '9') || c == ' ' || c == '*') && e->extra_at < (e->extra_text ? 57 : 5)) {
+            to[e->extra_at++] = c;
+            to[e->extra_at] = 0;
+        }
+    }
+}
+static unsigned first_button(void) { return ext->more ? K_MORE : K_CQ; }
+
 static void tx_start(Session *s, unsigned key) {
     Ext *e = ext;
     char mine[12], report[4], *p = e->tx;
@@ -398,7 +426,8 @@ static void tx_start(Session *s, unsigned key) {
         return;
     }
     // A text memory (M1-M8) being keyed shares Icom's Morse generator.
-    if ((key == K_CALL && !e->call[0]) || (KEYER_FLAGS & 0x80) || (U8(0x20380237) & 0x80)) return;
+    const char *text = key >= K_MORE ? e->extra[key-K_MORE].text : "-";
+    if (!*text || (key == K_CALL && !e->call[0]) || (KEYER_FLAGS & 0x80) || (U8(0x20380237) & 0x80)) return;
     sent_report(report);
     if (!report[0]) put(report, "599");
     if (key == K_CQ) {  // A new contact: forget the last station and its strength.
@@ -406,7 +435,14 @@ static void tx_start(Session *s, unsigned key) {
         clear_fields();
         unlock(status);
     }
-    if (key == K_INFO) {
+    if (key >= K_MORE) {
+        for (; *text && p < e->tx+sizeof e->tx-13; ++text) {
+            if (*text == '*') p = put(p, e->call);
+            else if (*text == '@') p = put(p, mine);
+            else if (*text != ' ' || (p != e->tx && p[-1] != ' ')) *p++ = *text;    // no blank for a missing call
+        }
+        *p = 0;
+    } else if (key == K_INFO) {
         if (e->my_name[0]) p = put(put(put(p, "NAME "), e->my_name), " ");
         if (e->my_qth[0]) p = put(put(put(p, "QTH "), e->my_qth), " ");
         p = put(p, "K");

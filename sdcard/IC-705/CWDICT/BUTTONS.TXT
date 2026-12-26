@@ -1,0 +1,8 @@
+# GUZIKI POD KLAWISZEM MORE: NAPIS=TEKST  (4 wiersze, kolejno: gora lewy, gora prawy, dol lewy, dol prawy)
+# Napis do 5 znakow, tekst do 57 znakow: litery bez polskich, cyfry, spacja oraz / ? . , -
+# Gwiazdka * wstawia znak korespondenta (gdy pole jest puste, nic), malpa @ wstawia Twoj znak.
+# Zmiany dzialaja po ponownym wlaczeniu radia.
+AGN?=PSE AGN AGN K
+QRZ?=QRZ? DE @ K
+QSL=* DE @ R R QSL TNX K
+RIG=RIG IC705 K
