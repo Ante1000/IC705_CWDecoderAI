@@ -55,9 +55,13 @@ Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whet
 | `INFO` | `NAME ... QTH ... K` |
 | `73` | `SP9ABC DE MYCALL TU 73 SK` |
 
+**`SEND SPEED`** on page `< 3 >`: `KEY SPEED` as set on the radio, or `AS RECEIVED`: the buttons then send at the speed of the station (8-40 WPM; `CQ` always at `KEY SPEED`). The radio's own `KEY SPEED` setting is not changed.
+
 MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` (press key `< 1 >` twice) with a QWERTY keyboard.
 
 ### BW key
+In `Auto` the decoder follows the tone of the station. Once a call has been read it stays there and shows `Lock`: a stronger station beside it is ignored. The lock ends after 5 s of silence (30 s during a contact), after tuning more than 100 Hz and with `CQ`.
+
 - **Short:** `Wide`, `Auto`, or a narrow filter at your `CW PITCH`.
 - **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. Touching `BW` or leaving the decoder returns to `FIL1` and the previous width; touching the audio waterfall returns to `FIL1` and `Auto`.
 
@@ -100,9 +104,13 @@ Finished contacts go to `IC-705/CWLOG.ADI`, an ADIF file for logging programs: f
 | `UP` / `DOWN` | previous / next contact, further ones are read from the card | previous / next field |
 | first key | next page | `BACK` to the list |
 
+- **`FIND`** at the top right: type a call or a part of it, and the list shows only these contacts, also `DL/SP9ABC/P` for `SP9ABC`. `UP`/`DOWN` go on through them. Touch the key again for all contacts.
+- Before the first change since power-on the log is copied to `IC-705/CWLOG_old.txt`. The copy of the last time is replaced.
 - Changing the frequency also sets the band. Dates have 8 digits, times 4 or 6; other input is not accepted.
 - Changes are written into the file at once. Fields the browser does not show, for example from another program, are kept.
 - Deleted contacts leave blanks in the file, which logging programs skip.
+
+**Stations worked before:** when a call is read that is in the log, name and QTH come from its last contact that has them. What the station sends now, and `STATIONS.TXT`, go first.
 
 ### Date and time from GPS
 Icom's `GPS Time Correct` is now also in `MENU > GPS > GPS Set`. With `Auto` the radio sets date and time from GPS whenever GPS is on and receiving.

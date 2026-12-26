@@ -2,9 +2,9 @@
 #define LINE_LOG
 #include "line.h"
 #include "cwlists.h"
-enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x27700, LOG_END = 0x27a00, STATE_SIZE = 0x29a00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x27700, LOG_END = 0x27a00, STATE_SIZE = 0x2ae00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
-       IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5,
+       IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, MY_LINES,
        GRID_X = 6, GRID_Y = 166, GRID_W = 36, GRID_H = 24, GRID_N = 13,
        SLOTS = 4, SLOT_MS = 500, METER_MOST = 32, IDLE_MS = 1500, OVER_MS = 2200 };
 typedef struct {
@@ -23,6 +23,7 @@ typedef struct {
     uint8_t narrow, narrow_mode, fil_back, m60_ready, m60_at, m60[3][0x24];
     uint32_t narrow_hz, retune_at, tried_at;
     volatile uint8_t unsaved, tries;       // own data and AI level changed but not on the card yet; tries to read them
+    uint8_t follow, fast;                   // send at the speed of the station; Icom's keyer runs at it now
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;
 #define ext ((Ext *)(STATE_BASE+EXT_AT))
@@ -131,6 +132,7 @@ static void clear_fields(void) {
 static void wake_worker(void);
 static int differs(const char *a, const char *b) { while (*a && *a == *b) ++a, ++b; return *a != *b; }
 
+static int found_station(const char *call, const char **name, const char **qth);
 static void fields_of(const Cwq *q, const char **name, const char **qth) {
     const char *own = q->call[0] ? lists_find(lists, q->call) : 0;
     *name = q->name; *qth = q->qth;
@@ -139,17 +141,27 @@ static void fields_of(const Cwq *q, const char **name, const char **qth) {
         own += size_of(own)+1;
         if (*own) *qth = own;
     }
+    const char *old_name, *old_qth;
+    if (found_station(q->call, &old_name, &old_qth)) {  // Worked before: what the log knows and has not been heard now.
+        if (!**name) *name = old_name;
+        if (!**qth) *qth = old_qth;
+    }
 }
 
 #include "rxlog.h"
 #include "qsolog.h"
 #include "browse.h"
+static int found_station(const char *call, const char **name, const char **qth) {
+    *name = finder->name; *qth = finder->qth;
+    return call[0] && !differs(finder->call, call);
+}
 
 // Worker: put what was recognised into the fields.
 static void publish(void) {
     Ext *e = ext;
     const Cwq *q = &window->view;
     const char *name, *qth, *land = q->call[0] ? lists_country_of(lists, q->call) : 0;
+    if (!ext->clear_fields) find_station(q->call);
     fields_of(q, &name, &qth);
     uint32_t status = lock();
     if (!e->clear_fields) {
@@ -314,9 +326,42 @@ static unsigned keyer_send(const char *text, unsigned n) {
     return ((unsigned (*)(unsigned))0x2001fa18)(n);
 }
 
+// The buttons at the speed of the station. KEY SPEED is not touched: Icom's own three functions work out the keyer
+// times from it, here once from another value, and again when the text is over.
+#define KEY_SPEED (*(volatile uint8_t *)0x203eb126)
+static void keyer_times(void) {
+    ((void (*)(void))0x20060330)();
+    ((void (*)(void))0x2006037c)();
+    ((void (*)(void))0x200603a4)();
+}
+static void keyer_follow(void) {
+    unsigned dot = window->pair && window->good ? window->wpm_dot : session->auto_dot*32;   // 1/32 of 10 ms
+    if (!ext->follow || !dot) return;
+    if (dot < 96) dot = 96;                 // 40 WPM
+    if (dot > 480) dot = 480;               // 8 WPM
+    unsigned sum = 0, raw = 0;              // 6 WPM and 42/255 of a WPM a step: 7 raw + 255 = 163200/dot
+    for (unsigned n = 0; sum+dot <= 163200; sum += dot) ++n, raw = n;
+    raw = raw > 255 ? raw-255 : 0;
+    unsigned step = 0;
+    for (; raw >= 7; raw -= 7) ++step;
+    uint32_t status = lock();
+    uint8_t own = KEY_SPEED;
+    KEY_SPEED = step+(raw > 3);
+    keyer_times();
+    KEY_SPEED = own;
+    unlock(status);
+    ext->fast = 1;
+}
+static void keyer_own(void) {
+    if (!ext->fast) return;
+    ext->fast = 0;
+    keyer_times();
+}
+
 static void tx_over(void) {
     Ext *e = ext;
     e->tx_on = 0;
+    keyer_own();
     e->tx_log = e->tx_echo;
     if (e->tx_key == K_73 && e->tx_echo >= e->tx_len) contact_ask();
     e->rx_newline = 1;
@@ -359,6 +404,7 @@ static void tx_start(Session *s, unsigned key) {
         else p = put(p, " TU 73 SK");
     }
     e->tx_len = p - e->tx;
+    if (key != K_CQ && e->call[0]) keyer_follow();
     if (key != K_CQ) contact_begin();
     if (key == K_RST) put(contact->sent, report);
     e->tx_put = e->tx_echo = e->tx_left = 0;

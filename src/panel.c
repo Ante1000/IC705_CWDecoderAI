@@ -332,14 +332,15 @@ static unsigned row_at(unsigned y) { return (y-BTN_Y+1)/14 < MY_ROWS ? (y-BTN_Y+
 
 static int my_touch(unsigned col, unsigned y) {
     Ext *e = ext;
-    if (col > 3) e->row = row_at(y);
-    else if (col > 1) e->row = col == 2 ? (e->row ? e->row-1 : MY_ROWS-1) : e->row == MY_ROWS-1 ? 0 : e->row+1;
+    if (col > 3) e->row = row_at(y)+(e->row == MY_ROWS);
+    else if (col > 1) e->row = col == 2 ? (e->row ? e->row-1 : MY_LINES-1) : e->row == MY_LINES-1 ? 0 : e->row+1;
     else if (e->row == 1 || e->row == 2) {
         e->editing = e->row;
         put(e->edit, e->row == EDIT_NAME ? e->my_name : e->my_qth);
     } else if (e->row > 2) {
         if (e->row == 3) e->rst_fixed ^= 1;
-        else e->auto_on ^= 1;
+        else if (e->row == 4) e->auto_on ^= 1;
+        else e->follow ^= 1;
         save_settings();
     } else return 0;
     return 1;
@@ -354,7 +355,7 @@ static int edit_touch(unsigned col, unsigned x, unsigned y) {
         if (col == 2) e->edit[0] = 0;
         if (col == 4) {
             while (n && e->edit[n-1] == ' ') e->edit[--n] = 0;
-            if (e->editing == EDIT_LOG) {
+            if (e->editing >= EDIT_LOG) {
                 if (!browse_edited(e->edit)) return 0;
             } else {
                 put(e->editing == EDIT_NAME ? e->my_name : e->my_qth, e->edit);
@@ -365,7 +366,7 @@ static int edit_touch(unsigned col, unsigned x, unsigned y) {
     } else if (x >= GRID_X && x < GRID_X+GRID_N*GRID_W && y >= GRID_Y && y < GRID_Y+3*GRID_H) {
         c = grid_keys[(x-GRID_X)/GRID_W + GRID_N*((y-GRID_Y)/GRID_H)];
     } else return 0;
-    if (c && n < (e->editing == EDIT_LOG ? field_most[browse->field] : e->editing == EDIT_NAME ? NAME_MAX : QTH_MAX) && (n || c != ' ')) {
+    if (c && n < (e->editing == EDIT_FIND ? CWQ_CALL : e->editing == EDIT_LOG ? field_most[browse->field] : e->editing == EDIT_NAME ? NAME_MAX : QTH_MAX) && (n || c != ' ')) {
         e->edit[n] = c;
         e->edit[n+1] = 0;
     }
@@ -493,6 +494,8 @@ unsigned cw_lab_touch(void) {
         } else if (x >= SAVE_X-3 && x < SAVE_X+SAVE_W+6 && y >= TITLE_TOP && y < TITLE_TOP+22) {
             accepted = ext->call[0] != 0;
             contact_ask();
+        } else if (s->own_page == PAGE_LOG && browse->view == V_LIST && x >= FALL_X-2 && y >= BTN_Y-1 && y < BTN_Y+22) {
+            accepted = browse_touch(6, 0, x);
         } else if (s->own_page == PAGE_LOG && (col < 5 ? col || browse->view : (x < 287 || browse_wide()) && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1)) {
             accepted = browse_touch(col, row_at(y), x);
         } else if (s->own_page && ((col > 0 && col < 4) || (x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1))) {
@@ -907,6 +910,16 @@ static unsigned pitch_bin(unsigned pitch) {
     return (pitch-300+25)/50;
 }
 
+// AUTO stays on the station whose call has been read until it is silent for 5 s, 30 s in a contact.
+static unsigned lock_bin(const Spectrum *s, const uint8_t *levels, unsigned best) {
+    Find *f = finder;
+    f->locked = ext->call[0] && s->pitch && f->away < (contact->worked && !contact->saved ? LOCK_WORKED : LOCK_ROWS);
+    if (!f->locked) { if (!ext->call[0]) f->away = 0; return best; }
+    unsigned at = pitch_bin(s->pitch);
+    if (at+1 < CW_SPECTRUM_BINS && levels[at+1] > levels[at] && (at+2 == CW_SPECTRUM_BINS || levels[at+2] <= levels[at+1])) return at+1;
+    if (at && levels[at-1] > levels[at] && (at < 2 || levels[at-2] <= levels[at-1])) return at-1;
+    return at;
+}
 static void track_pitch(Spectrum *s, const uint8_t *levels) {
     unsigned best = 0, sum = 0;
     for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
@@ -914,12 +927,14 @@ static void track_pitch(Spectrum *s, const uint8_t *levels) {
             best = i;
         sum += levels[i];
     }
+    best = lock_bin(s, levels, best);
     unsigned peak = levels[best];
     if (s->strength > 2)
         s->strength -= 2;
     if (peak < 78 || peak < sum/CW_SPECTRUM_BINS + 42) {
         if (s->quiet < 10)
             ++s->quiet;
+        if (finder->away < LOCK_WORKED) ++finder->away;
         s->candidate = 0;
         return;
     }
@@ -944,6 +959,7 @@ static void track_pitch(Spectrum *s, const uint8_t *levels) {
         s->candidate = peak >= s->strength + 24 ? best+1 : 0;
     }
     s->quiet = 0;
+    finder->away = 0;
 }
 
 // C:\\IC-705\\CWQSO.TXT: NAME=, QTH=, AUTO=, RST599=, one per line. Runs on the worker thread.
@@ -998,7 +1014,8 @@ static void settings_file(void) {
         p = put(put(p, "\r\nQTH="), e->my_qth);
         p = put(put(p, "\r\nAUTO="), e->auto_on ? "1" : "0");
         p = put(put(p, "\r\nRST599="), e->rst_fixed ? "1" : "0");
-        p = put(put(p, "\r\nAI="), e->ai ? e->ai > 1 ? "2\r\n" : "1\r\n" : "0\r\n");
+        p = put(put(p, "\r\nAI="), e->ai ? e->ai > 1 ? "2" : "1" : "0");
+        p = put(put(p, "\r\nFOLLOW="), e->follow ? "1\r\n" : "0\r\n");
     }
     if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(
             "C:\\IC-705\\CWQSO.TXT", saving ? 0x201 : 0, &fd)) {
@@ -1019,7 +1036,7 @@ static void settings_file(void) {
         return;
     e->file[count] = 0;
     p = e->file;
-    for (unsigned i = 0; i < 5; ++i) {
+    for (unsigned i = 0; i < 6; ++i) {
         while (*p && *p != '=') ++p;
         if (!*p++) break;
         char *to = i ? e->my_qth : e->my_name;
@@ -1027,7 +1044,7 @@ static void settings_file(void) {
         for (; (unsigned char)*p >= ' '; ++p) {
             char c = *p >= 'a' && *p <= 'z' ? *p-32 : *p;
             if (i == 4) e->ai = e->unsaved ? e->ai : c == '0' || c == '2' ? c-'0' : 1;
-            else if (i > 1) *(i == 2 ? &e->auto_on : &e->rst_fixed) = c == '1';
+            else if (i > 1) *(i == 2 ? &e->auto_on : i == 3 ? &e->rst_fixed : &e->follow) = c == '1';
             else if (n < (i ? QTH_MAX : NAME_MAX) && c <= 'Z') to[n++] = c;
         }
         if (i < 2) to[n] = 0;
@@ -1048,6 +1065,7 @@ unsigned cw_lab_work(unsigned budget) {
         log_poll();
     contact_poll();
     browse_poll();
+    find_poll();
     for (; done < budget; ++done) {
         int16_t samples[6];
         uint32_t status = lock();
@@ -1327,15 +1345,16 @@ static void draw_buttons(void) {
 }
 
 static void draw_my_page(void) {
-    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER";
+    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED";
     const Ext *e = ext;
     char mine[12], meter[] = "AUTO   now S0 (   )";
     meter[12] = '0'+s_unit(e->level, 1);
     digits(meter+18, e->level);
     const char *const values[] = {my_call(mine) ? mine : "- (SET > My Station)", e->my_name, e->my_qth,
-                                  e->rst_fixed ? "599" : meter, e->auto_on ? "ON (CW)" : "OFF"};
-    for (unsigned i = 0; i < MY_ROWS; ++i) {
-        const char *label = labels+13*i, *value = *values[i] ? values[i] : "-";
+                                  e->rst_fixed ? "599" : meter, e->auto_on ? "ON (CW)" : "OFF",
+                                  e->follow ? "AS RECEIVED" : "KEY SPEED"};
+    for (unsigned i = 0, first = e->row == MY_ROWS; i < MY_ROWS; ++i) {
+        const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
         draw_line(label, size_of(label), 9, 178+14*i, 12);
         draw_line(value, size_of(value), 135, 178+14*i, 12);
     }
@@ -1354,8 +1373,9 @@ static char *pairs(char *p, const char *from, char between) {   // 1432 > 14:32
     *p = 0;
     return p;
 }
+static int find_shown(void) { return session->own_page == PAGE_LOG && browse->view != V_RECORD && !ext->editing; }
 static void draw_log(void) {
-    static const char notes[] = "NO CONTACTS\0NO SD CARD\0 CARD ERROR";
+    static const char notes[] = "NO CONTACTS\0NO SD CARD\0 CARD ERROR\0 NOT FOUND";
     const Browse *b = browse;
     if (b->note || !b->rows) {
         if (b->note) draw_line(notes+12*(b->note-1), size_of(notes+12*(b->note-1)), 9, 178, 12);
@@ -1405,10 +1425,11 @@ static void draw_log_keys(void) {
 static void draw_edit(void) {
     const Ext *e = ext;
     unsigned name = e->editing == EDIT_NAME, n = size_of(e->edit);
-    const char *title = e->editing == EDIT_LOG ? field_name[browse->field] : name ? "MY NAME" : "MY QTH";
+    const char *title = e->editing == EDIT_FIND ? "FIND CALL" : e->editing == EDIT_LOG ? field_name[browse->field] : name ? "MY NAME" : "MY QTH";
     draw_line(title, size_of(title), 9, TITLE_TOP+12, 14);
-    draw_line(e->edit, n, 90, TITLE_TOP+12, 14);
-    for (unsigned i = 0, x = 90*64; i <= n; ++i) {
+    const unsigned left = e->editing == EDIT_FIND ? 120 : 90;
+    draw_line(e->edit, n, left, TITLE_TOP+12, 14);
+    for (unsigned i = 0, x = left*64; i <= n; ++i) {
         if (i == n) draw_line("|", 1, x>>6, TITLE_TOP+12, 14);
         x += receive_advance(e->edit[i])*15 >> 4;  // 14/15 of the size-15 advance
     }
@@ -1443,7 +1464,10 @@ void cw_lab_draw(void) {
     if (!wide) draw_buttons();
     char width[] = "    ";
     digits(width+4, hz);
-    if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 177, 12);
+    if (find_shown()) {
+        const char *text = browse->ask == B_FIND ? "..." : finder->want[0] ? finder->want : "FIND";
+        draw_center(text, size_of(text), FALL_X+FFT_W/2, BTN_Y+14, 13, 15);
+    } else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 177, 12);
     draw_strip(s);
     if (own) {
         if (own == PAGE_LOG) draw_log(); else draw_my_page();
@@ -1678,6 +1702,10 @@ void cw_rtx_draw(void) {
         fill_rect(edge, x, y, BTN_W, BTN_H);
         fill_rect(lit == K_CQ+i ? hot : tile, x+1, y+1, BTN_W-2, BTN_H-2);
     }
+    if (find_shown()) {
+        fill_rect(edge, FALL_X, BTN_Y, FFT_W, 19);
+        fill_rect(finder->want[0] ? hot : tile, FALL_X+1, BTN_Y+1, FFT_W-2, 17);
+    }
     if (!ext->editing) {
         if (lit == K_CALL)
             fill_rect(hot, 2, TITLE_TOP, field_x[1]-3, 16);
@@ -1686,13 +1714,13 @@ void cw_rtx_draw(void) {
         fill_rect(edge, SAVE_X, TITLE_TOP+1, SAVE_W, 14);
         fill_rect(contact->n ? hot : tile, SAVE_X+1, TITLE_TOP+2, SAVE_W-2, 12);
     }
-    const unsigned lit_column = field_column(browse->field), lit_row = session->own_page == PAGE_LOG ? browse_line() : ext->row;
+    const unsigned lit_column = field_column(browse->field), lit_row = session->own_page == PAGE_LOG ? browse_line() : ext->row < MY_ROWS ? ext->row : MY_ROWS-1;
     if (!ext->editing && session->own_page && lit_row < MY_ROWS)
         fill_rect(browse->view == V_DELETE && session->own_page == PAGE_LOG ? warn : row, browse_wide() ? column_x[lit_column] : 4, BTN_Y+14*lit_row,
                   browse_wide() ? column_x[lit_column+1]-column_x[lit_column]-2 : 282, 14);
     ((void (*)(unsigned, unsigned, const float *))0x202632d7)(0x1121, 4, saved);
     if (!ext->editing && !browse_wide())
-        blit(canvas[FALL_H-1], -FALL_W*2, 3, FALL_X, 272-FALL_Y-FALL_H, FFT_W, FALL_H);
+        blit(canvas[FALL_H-1], -FALL_W*2, 3, FALL_X, 272-FALL_Y-FALL_H, FFT_W, find_shown() ? FALL_H-12 : FALL_H);
     cw_lab_softkeys();
     cw_lab_draw();
     // Finish the producer while its offscreen context is current. The display

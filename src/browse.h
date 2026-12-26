@@ -1,8 +1,8 @@
 // Page < 2 >: the contacts of IC-705\CWLOG.ADI, newest first. The worker reads only the few records shown,
 // and changes a record where it is in the file: nothing else is written.
 enum { BROWSE_AT = 0x28600, LOG_ROWS = 5, REC_MAX = 1000,
-       B_NEWEST = 1, B_OLDER, B_NEWER, B_RECORD, B_CHANGE, B_DELETE,
-       V_LIST = 0, V_RECORD, V_DELETE, N_EMPTY = 1, N_CARD, N_FAILED, F_CALL = 0, F_FREQ = 5, F_BAND, F_MODE, F_DATE = 10, F_TIME, F_DATE_OFF, F_TIME_OFF, F_COUNT };
+       B_NEWEST = 1, B_OLDER, B_NEWER, B_RECORD, B_CHANGE, B_DELETE, B_FIND,
+       V_LIST = 0, V_RECORD, V_DELETE, N_EMPTY = 1, N_CARD, N_FAILED, N_NONE, F_CALL = 0, F_FREQ = 5, F_BAND, F_MODE, F_DATE = 10, F_TIME, F_DATE_OFF, F_TIME_OFF, F_COUNT };
 typedef struct {
     uint32_t from, to;
     uint8_t locked;                         // longer than can be changed here
@@ -53,7 +53,8 @@ static void bytes(char *to, const char *from, unsigned n) { while (n--) *to++ = 
 static void put_blank(char *to, unsigned n) { while (n--) *to++ = ' '; }
 // fldigi reads nothing without <EOH>. A file without header, by its first character, gets one: header and records go
 // to the end, then blanks replace the old records. What stands before <EOH> is not read, so a break does no harm.
-static int log_header(int fd) {
+// 2: it needs one, but CWLOG_old.txt comes first.
+static int log_header(int fd, int go) {
     static const char head[] = "IC-705 CW log\r\n<ADIF_VER:5>2.2.7\r\n<PROGRAMID:9>IC-705 CW\r\n<EOH>\r\n";
     Browse *b = browse;
     unsigned size, n = 0, to;
@@ -61,6 +62,7 @@ static int log_header(int fd) {
     if (size && !(n = card_read(fd, 0, b->piece, sizeof b->piece))) return 0;
     if (n && b->piece[0] != '<') return 1;
     for (unsigned i = 0; i+4 < n; ++i) if (b->piece[i] == '<' && upper(b->piece[i+1]) == 'E' && upper(b->piece[i+2]) == 'O' && upper(b->piece[i+3]) == 'H') return 1;
+    if (size && !go) return 2;
     to = size;
     if (!card_write(fd, to, head, sizeof head-1)) return 0;
     to += sizeof head-1;
@@ -288,19 +290,25 @@ static void values_read(void) {
     }
 }
 
+static void browse_ask(unsigned what);
+#include "find.h"
+
 // Worker.
 static void browse_poll(void) {
     Browse *b = browse;
     unsigned ask = b->ask, n = b->rows, row = b->row, found = 0, size;
     uint32_t to = b->list[0].to, status;
-    int fd, ok = 1;
+    int fd, ok = 1, copy = 1;
     if (!ask) return;
+    if (ask == B_FIND) { find_list(); return; }
     b->bad = 0;
+    if (ask >= B_CHANGE && U8(0x20380172)-3u < 2 && !(copy = log_copy())) return;
     if (ask == B_NEWEST && U8(0x20380172)-3u < 2 && card_open(2, &fd)) {
-        log_header(fd);
+        int head = log_header(fd, finder->copied);
         card_close(fd);
+        if (head == 2 && log_copy() >= 0) { wake_worker(); return; }    // copied: once more
     }
-    if (U8(0x20380172)-3u >= 2 || !card_open(ask >= B_CHANGE ? 2 : 0, &fd)) {
+    if (copy < 0 || U8(0x20380172)-3u >= 2 || !card_open(ask >= B_CHANGE ? 2 : 0, &fd)) {
         b->note = U8(0x20380172)-3u >= 2 ? N_CARD : ask == B_NEWEST ? N_EMPTY : N_FAILED;
         b->rows = b->view = 0;
         b->ask = 0;
@@ -323,9 +331,15 @@ static void browse_poll(void) {
     } else if (ask == B_CHANGE) {
         uint32_t moved = 0;
         ok = record_store(fd, &moved);
+        if (finder->want[0]) { to = b->list[row].to; row = 0; finder->stale = 1; }
         if (moved) { to = moved; row = 0; }
     } else if (ask == B_DELETE) {
         ok = record_delete(fd, b->list+row);
+        if (ok && finder->want[0]) {
+            card_close(fd);
+            find_begin(0);
+            return;
+        }
         if (ok && !row) {                   // its neighbours: a newer one and the older ones, or the older ones
             uint32_t next = mark_after(fd, to, 1, &row);
             to = row ? next : mark_before(fd, to);
@@ -348,6 +362,7 @@ static void browse_poll(void) {
         values_read();
     }
     card_close(fd);
+    if (ask >= B_CHANGE) finder->own[0] = 0;    // names may have changed
     ok = ok && !b->bad;
     status = lock();
     if (ok && ask != B_RECORD) for (unsigned i = 0; i < n; ++i) b->list[i] = b->next[i];
@@ -365,7 +380,7 @@ static void browse_ask(unsigned what) {
     wake_worker();
 }
 static void browse_open(void) {
-    browse->view = browse->row = 0;
+    browse->view = browse->row = finder->want[0] = 0;
     browse_ask(B_NEWEST);
 }
 // A record takes the full width of the panel.
@@ -381,7 +396,16 @@ static int browse_touch(unsigned col, unsigned line, unsigned x) {
         else return 0;
         return 1;
     }
-    if (col == 0) { b->view = V_LIST; return 1; }
+    if (col == 0) {
+        b->view = V_LIST;
+        if (finder->want[0] && finder->stale) find_begin(0);
+        return 1;
+    }
+    if (col == 6) {                         // FIND; the call found again: all contacts
+        if (finder->want[0]) browse_open();
+        else { ext->editing = EDIT_FIND; ext->edit[0] = 0; }
+        return 1;
+    }
     if (b->note) { browse_open(); return 1; }       // try the card again
     if (!b->rows) return 0;
     if (record) {
@@ -401,10 +425,12 @@ static int browse_touch(unsigned col, unsigned line, unsigned x) {
     } else if (col == 3) {
         if (b->row) --b->row;
         else if (b->newest) return 0;
+        else if (finder->want[0]) find_begin(0);
         else browse_ask(B_NEWER);
     } else if (col == 4) {
         if (b->row+1u < b->rows) ++b->row;
         else if (b->rows < LOG_ROWS) return 0;
+        else if (finder->want[0]) find_begin(1);
         else browse_ask(B_OLDER);
     } else if (col == 1) {
         b->field = 0;
@@ -417,6 +443,12 @@ static int browse_touch(unsigned col, unsigned line, unsigned x) {
 // OK in the editor. Returns 0 if this cannot be a value of the field.
 static int browse_edited(const char *text) {
     Browse *b = browse;
+    if (ext->editing == EDIT_FIND) {
+        if (b->ask) return 0;
+        put(finder->want, text);
+        if (text[0]) find_begin(0);
+        return 1;
+    }
     unsigned n = size_of(text), digits_only = 1, f = b->field;
     if (b->ask) return 0;
     for (unsigned i = 0; i < n; ++i) if ((text[i] < '0' || text[i] > '9') && (f != F_FREQ || text[i] != '.')) digits_only = 0;
@@ -434,6 +466,6 @@ static int browse_edited(const char *text) {
 static void browse_new(void) {
     Browse *b = browse;
     uint32_t status = lock();
-    if (session->own_page == PAGE_LOG && !b->ask && b->view == V_LIST && b->newest) b->ask = B_NEWEST;
+    if (session->own_page == PAGE_LOG && !b->ask && b->view == V_LIST && b->newest && !finder->want[0]) b->ask = B_NEWEST;
     unlock(status);
 }

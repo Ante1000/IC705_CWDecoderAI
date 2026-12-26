@@ -126,7 +126,8 @@ static void contact_format(void) {
     request_refresh();
 }
 static void browse_new(void);
-static int log_header(int fd);
+static int log_header(int fd, int go);
+static int log_copy(void);
 // Worker.
 static void contact_poll(void) {
     Contact *c = contact;
@@ -135,10 +136,11 @@ static void contact_poll(void) {
     int fd, ok;
     if (c->ask) { c->ask = 0; contact_format(); }
     if (!c->n || U8(0x20380172)-3u >= 2 || (c->failed && now-c->retry_at < QSO_PAUSE)) return;
+    if (!log_copy()) return;                // without a copy the contact is still saved
     c->failed = 1;
     c->retry_at = now;
     if (((int (*)(const char *, unsigned, int *))0x2023ffac)("C:\\IC-705\\CWLOG.ADI", 0x202, &fd)) return;
-    ok = log_header(fd) && !((int (*)(int, int, unsigned, unsigned *))0x20240048)(fd, 0, 2, &got)
+    ok = log_header(fd, 1) && !((int (*)(int, int, unsigned, unsigned *))0x20240048)(fd, 0, 2, &got)
          && !((int (*)(int, void *, unsigned, unsigned *))0x2023fffc)(fd, c->buf, c->n, &got) && got == c->n;
     ((int (*)(int))0x2023ffc8)(fd);
     if (!ok) return;
