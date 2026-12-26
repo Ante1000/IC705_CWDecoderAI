@@ -1,0 +1,1707 @@
+// Emulator-only session. These addresses are tied to the verified Japanese 1.40 image.
+#define CW_SESSION
+static void beat_in(unsigned mark, unsigned ticks, unsigned dot);
+static void letter_in(char ch);
+#define CW_SEGMENT(mark, ticks, dot) beat_in(mark, ticks, dot)
+#define CW_LETTER(ch) letter_in(ch)
+#include "cw-arm.c"
+#include "cw-audio-spectrum.h"
+
+#define U8(a) (*(volatile const uint8_t *)(a))
+#define U16(a) (*(volatile const uint16_t *)(a))
+#define U32(a) (*(volatile const uint32_t *)(a))
+
+enum { TEXT = 128, QUEUE = 1024, QUEUE_AT = 0x21000, LOG_AT = 0x24000, TITLE_TOP = 149, BODY_BOTTOM = 238, PANEL_BOTTOM = 272,
+       SPEED_X = 368, SET_Y = 241, KEY_STEP = 96, KEY_W = 93, KEY_H = 29, HOLD_X = 98,
+       FALL_X = 387, FALL_Y = 176, FALL_W = 88, FALL_H = 60,  // audio spectrum with its waterfall below
+       FFT_W = 87, FFT_H = 27, HISTORY = FALL_H-FFT_H,
+       PICK_X = 12, PICK_W = 86, PICK_Y = 217, PICK_H = 21, MULTI_LEFT = 361,
+       AF_RIGHT = 118, AF_TOP = 157,
+       TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
+       FALL_INTERVAL_MS = 80 };
+enum { AUTO, LOCK, MANUAL };
+enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW };
+enum { SETUP_NONE, SETUP_THRESH = 2, MIN_LEVEL = 350, LEVEL_STEP = 250,
+       MAX_LEVEL = 9850 };
+enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
+enum { RGB_FFT = 0x5ae7ffff, RGB_TX = (int)0xffaa28ff, RGB_RX = 0x00dc00ff };
+typedef struct { uint32_t generation, fed, hz, live; } FallStamp;
+typedef struct {
+    uint32_t active, blocked, fed, pending, text_length;
+    char text[TEXT];
+    Decoder decoder;
+    int16_t pcm[80];
+    uint32_t separate, generation, worker_generation, read, write, drops;
+    uint32_t auto_dot, locked_dot, touch, speed_picker, speed_mode;
+    uint32_t held, held_length, hold_started;
+    char held_text[TEXT];
+    uint32_t menu_two;
+    uint32_t adjust, setup, fix_hz, threshold, manual_threshold;
+    uint32_t filter_mode, tracked_hz;
+#ifdef CW_RTX
+    uint32_t audio_refresh;
+#endif
+    uint32_t blank_touch_polls;
+    uint32_t frame_at;
+    FallStamp fall_stamp;
+    uint32_t fall_at;
+} Session;
+
+#ifdef CW_STOCK_STATE
+extern const uintptr_t cw_state_anchor;
+#define STATE_BASE cw_state_anchor
+#else
+#define STATE_BASE 0x21001000u
+#endif
+#define session ((Session *)STATE_BASE)
+#define audio_queue ((int16_t (*)[6])(STATE_BASE+QUEUE_AT))  // 768 ms: a long correction or a slow card must not lose sound
+typedef struct {
+    uint32_t next, count;
+    uint8_t row[HISTORY][CW_SPECTRUM_BINS];
+    CwAudioSpectrum work;
+    int16_t delay[TRACK_DELAY][80];
+    unsigned head, pitch, strength, candidate, quiet;
+} Spectrum;
+#define spectrum ((Spectrum *)(STATE_BASE+0x780))
+#define rx_filter ((FixedFilter *)(STATE_BASE+0xe00))
+
+// Additional display history follows the unchanged 4 KiB capture/decoder ABI.
+// The one startup allocation owns it for the whole session; no UI-owned frees.
+enum { RX_TEXT = 384, RX_ROWS = 4, RX_WIDTH = (287-8-2)*64, RX_MAGIC = 0x43575235 };
+typedef struct {
+    uint32_t length, rows;
+    uint16_t start[RX_ROWS], length_at[RX_ROWS];
+    char text[RX_TEXT];
+} RxPage;
+typedef struct { uint32_t magic, revision; RxPage live, held; } RxText;
+#define rx_text ((RxText *)(STATE_BASE+0x1000))
+_Static_assert(sizeof(RxText) <= 1024 && 4*(RX_WIDTH/215)+16 < RX_TEXT,
+               "four narrow-glyph rows and decoder output fit the extra state KiB");
+static unsigned receive_advance(unsigned char ch);
+typedef uint16_t FallCanvas[FALL_H][FALL_W];
+#ifdef CW_STOCK_CANVAS
+#define canvas (**(FallCanvas **)(STATE_BASE+0x714))
+#define canvas_allocation (*(void **)(STATE_BASE+0x718))
+enum { FALL_ALIGN_EXTRA = 24 };
+_Static_assert((FALL_W*sizeof(uint16_t)) % 16 == 0 &&
+               ((FALL_H-1)*FALL_W*sizeof(uint16_t)) % 32 == 16,
+               "RGB565 pitch and last-row alignment");
+#else
+#define canvas (*(FallCanvas *)0x2100d000)
+#endif
+_Static_assert(sizeof(Session) <= 0x700, "state block");
+_Static_assert(sizeof(Spectrum) <= 0x680 && sizeof(FixedFilter) <= 0x200, "separate capture buffers");
+
+// The offline profile runs ARM System mode on a single core. Guard sharing
+// against interrupt-driven preemption; never run the detector with IRQ masked.
+static inline uint32_t lock(void) {
+    uint32_t status;
+    __asm__ volatile ("mrs %0,cpsr\n\tcpsid i" : "=r"(status) :: "memory");
+    return status;
+}
+
+static inline void unlock(uint32_t status) {
+    __asm__ volatile ("msr cpsr_c,%0" :: "r"(status) : "memory");
+}
+
+static int cw_mode(void) {
+    return U8(0x203e2128) >> 5 == 1;  // mode nibble 2 or 3 (CW, CW-R on VFO A)
+}
+
+#ifdef CW_RTX
+static int stock_popup(void) {
+    return U8(0x204bd0f4) != 0;  // Stock compositor's popup flag; M.SCOPE uses a different field.
+}
+
+static int live_popup(void) {
+    return ((int (*)(void))0x200f10c0)();
+}
+
+static int stock_multi_drawn(void) {
+    return U8(0x204bd028) != 0;  // Original committed MULTI side panel on target 4.
+}
+
+static int stock_af_drawn(void) {
+    return U8(0x204bd19e) && U8(0x204bd19f) == 2;  // Original AF side panel on target 3.
+}
+
+static int stock_twin_drawn(void) {
+    return U8(0x204bd0bc) && U8(0x204bd0bd) == 1;  // Timed TWIN PBT tip, target 9.
+}
+
+static void request_refresh(void) {
+    // The normal main-loop display dispatcher consumes this stock dirty bit.
+    volatile uint8_t *dirty = (volatile uint8_t *)0x203806f7;
+    uint32_t status = lock();
+    *dirty |= 0x40;
+    unlock(status);
+}
+#else
+static inline void request_refresh(void) {}
+#endif
+
+static void clear(void *ptr, size_t len) {
+    for (uint8_t *p = ptr; len; --len)
+        *p++ = 0;
+}
+
+enum { RX_CLEAR, RX_MODE, RX_UI, RX_PTT, RX_REQ, RX_WAIT, RX_DSP, RX_KEY };
+
+#ifdef CW_RX_DIAGNOSTICS
+enum { DIAG_RAW_SIGNAL = 1, DIAG_TAP_SIGNAL = 2, DIAG_DROP = 4, DIAG_MS = 500 };
+typedef struct { unsigned raw, tap, queued, processed, flags, guard; } RxWindow;
+typedef struct { RxWindow live, shown; uint32_t since; } RxDiagnostics;
+#define rx_diag ((RxDiagnostics *)(STATE_BASE+0x71c))
+_Static_assert(sizeof(RxDiagnostics) <= 0x780-0x71c, "diagnostics must not overlap the FFT workspace");
+
+static unsigned has_signal(const int16_t *samples, unsigned count) {
+    while (count--)
+        if (*samples++)
+            return 1;
+    return 0;
+}
+
+void cw_diag_raw(const int16_t *raw) {
+    if (!session->active)
+        return;
+    unsigned signal = has_signal(raw, 36);
+    uint32_t status = lock();
+    if (session->active) {
+        ++rx_diag->live.raw;
+        rx_diag->live.flags |= signal ? DIAG_RAW_SIGNAL : 0;
+    }
+    unlock(status);
+}
+
+static int diag_tick(void) {
+    uint32_t status = lock();
+    uint32_t now = U32(0x20381e08);
+    int changed = 0;
+    if (now - rx_diag->since >= DIAG_MS) {
+        const RxWindow *a = &rx_diag->live, *b = &rx_diag->shown;
+        changed = a->raw != b->raw || a->tap != b->tap || a->queued != b->queued ||
+                  a->processed != b->processed || a->flags != b->flags || a->guard != b->guard;
+        rx_diag->shown = *a;
+        clear(&rx_diag->live, sizeof rx_diag->live);
+        rx_diag->since = now;
+    }
+    unlock(status);
+    return changed;
+}
+#endif
+
+#include "qso.h"
+
+static void rx_page_copy(RxPage *to, const RxPage *from) {
+    to->length = from->length;
+    to->rows = from->rows;
+    for (unsigned i = 0; i < RX_ROWS; ++i) {
+        to->start[i] = from->start[i];
+        to->length_at[i] = from->length_at[i];
+    }
+    for (unsigned i = 0; i < from->length; ++i)
+        to->text[i] = from->text[i];
+}
+
+// Caller holds the lock. Invalidate an in-flight worker snapshot after CLR/EXIT.
+static void rx_text_reset(void) {
+    ++rx_text->revision;
+    rx_text->magic = RX_MAGIC;
+    rx_text->live.length = rx_text->live.rows = 0;
+    rx_text->held.length = rx_text->held.rows = 0;
+}
+
+// Use the same proportional advances and word breaks as the stock text painter.
+// This pure layout work is called outside the capture/worker critical sections.
+__attribute__((noinline))
+static void rx_page_layout(RxPage *p) {
+    for (;;) {
+        unsigned start = 0, row = 0, first_next = 0;
+        for (unsigned i = 0; i < RX_ROWS; ++i)
+            p->start[i] = p->length_at[i] = 0;
+        while (start < p->length && row < RX_ROWS) {
+            unsigned remaining = p->length-start, n = 0, width = 0;
+#define CH(i) (p->text[start+(i)] & 0x7f)  // The top bit marks our own transmission.
+            while (n < remaining && CH(n) != '\n') {
+                width += receive_advance(CH(n));
+                if (width > RX_WIDTH)
+                    break;
+                ++n;
+            }
+            if (remaining > n && CH(n) > ' ') {
+                unsigned split = n;
+                while (split && CH(split) != ' ')
+                    --split;
+                // All supported glyphs are narrower than a row; still ensure progress.
+                n = split ? split : n ? n : 1;
+            }
+            if (n) {
+                p->start[row] = start;
+                p->length_at[row++] = n;
+            }
+            start += n;
+            if (start < p->length && CH(0) <= ' ')
+                ++start;
+            if (row == 1)
+                first_next = start;
+        }
+        p->rows = row;
+        if (start == p->length)
+            return;
+        // The fifth line starts a new bottom row: discard a whole first row.
+        for (unsigned i = first_next; i < p->length; ++i)
+            p->text[i-first_next] = p->text[i];
+        p->length -= first_next;
+    }
+}
+
+__attribute__((noinline))
+static void rx_page_append(RxPage *p, char ch) {
+    // Layout keeps at most 328 narrowest supported glyphs in four rows.
+    if (p->length < RX_TEXT)
+        p->text[p->length++] = ch;
+    rx_page_layout(p);
+}
+
+// Caller holds the lock. Logical reset is constant time even with a full queue.
+static void discontinuity(Session *s) {
+    ++s->generation;
+    s->read = s->write;
+    spectrum->next = spectrum->count = 0;
+    s->tracked_hz = 0;
+    s->auto_dot = 0;
+    s->separate = s->text_length != 0;
+}
+
+// Original KEY SPEED is a read-only input here. Use the stock WPM getter;
+// the decoder uses its own 10 ms ticks and never changes KEYER timing.
+static unsigned key_half_ms(void) {
+    unsigned half = U16(0x2038024a);
+    return half >= 50 && half <= 400 ? half : 0;
+}
+
+// Original OSTM0 IRQ 134 adds one to the RTX tick each 32,000 P0 clocks (1 ms).
+static uint32_t hold_now(void) {
+    return U32(0x20381e08);
+}
+
+static int hold_elapsed(uint32_t start) {
+    return hold_now() - start >= 1000u;
+}
+
+static void end_hold_touch(Session *s, int clear_text) {
+    uint32_t status = lock();
+    if (clear_text) {
+        s->text_length = s->held = s->held_length = s->separate = 0;
+        rx_text_reset();
+        clear_fields();
+    } else if ((s->held ^= 1)) {
+        rx_page_copy(&rx_text->held, &rx_text->live);
+    }
+    unlock(status);
+    request_refresh();
+}
+
+static void decoder_setting(Session *s, unsigned mode, unsigned hz, unsigned threshold, unsigned manual) {
+    uint32_t status = lock();
+    if (mode != s->filter_mode || hz != s->fix_hz ||
+        (mode != FILTER_WIDE && (threshold != s->threshold || manual != s->manual_threshold))) {
+        // Do not publish buffered marks identified using a previous channel or floor.
+        ++s->generation;
+        s->read = s->write;
+        s->auto_dot = 0;
+        s->tracked_hz = 0;
+        s->separate = s->text_length != 0;
+    }
+    s->fix_hz = hz;
+    s->filter_mode = mode;
+    s->threshold = threshold;
+    s->manual_threshold = manual;
+    unlock(status);
+}
+
+static unsigned peak_pitch(const uint8_t *levels, unsigned bin);
+static unsigned pitch_bin(unsigned pitch);
+#include "bands.h"
+
+static const char grid_keys[] = "QWERTYUIOP789ASDFGHJKL-456ZXCVBNM./0123";
+
+static unsigned send_key(unsigned x, unsigned y) {
+    if (ext->editing)
+        return 0;
+    if (y >= TITLE_TOP && y < TITLE_TOP+21 && x < 125)
+        return K_CALL;
+    if (x < BTN_X-1 || x >= BTN_X+2*BTN_DX || y < BTN_Y || y >= BTN_Y+2*BTN_DY)
+        return 0;
+    return K_CQ + (x >= BTN_X+BTN_DX-1) + 2*(y >= BTN_Y+BTN_DY-1);
+}
+
+static void save_settings(void) {
+    ext->loaded = 1;
+    ext->io = IO_SAVE;
+}
+
+static int my_touch(unsigned col, unsigned y) {
+    Ext *e = ext;
+    if (col > 3) e->row = (y-BTN_Y+1)/14 < MY_ROWS ? (y-BTN_Y+1)/14 : MY_ROWS-1;
+    else if (col > 1) e->row = col == 2 ? (e->row ? e->row-1 : MY_ROWS-1) : e->row == MY_ROWS-1 ? 0 : e->row+1;
+    else if (e->row == 1 || e->row == 2) {
+        e->editing = e->row;
+        put(e->edit, e->row == EDIT_NAME ? e->my_name : e->my_qth);
+    } else if (e->row > 2) {
+        if (e->row == 3) e->rst_fixed ^= 1;
+        else e->auto_on ^= 1;
+        save_settings();
+    } else return 0;
+    return 1;
+}
+
+static int edit_touch(unsigned col, unsigned x, unsigned y) {
+    Ext *e = ext;
+    unsigned n = size_of(e->edit), c = 0;
+    if (col < 5) {
+        if (col == 0 && n) e->edit[n-1] = 0;
+        if (col == 1) c = ' ';
+        if (col == 2) e->edit[0] = 0;
+        if (col == 4) {
+            while (n && e->edit[n-1] == ' ') e->edit[--n] = 0;
+            put(e->editing == EDIT_NAME ? e->my_name : e->my_qth, e->edit);
+            save_settings();
+        }
+        if (col > 2) e->editing = 0;
+    } else if (x >= GRID_X && x < GRID_X+GRID_N*GRID_W && y >= GRID_Y && y < GRID_Y+3*GRID_H) {
+        c = grid_keys[(x-GRID_X)/GRID_W + GRID_N*((y-GRID_Y)/GRID_H)];
+    } else return 0;
+    if (c && n < (e->editing == EDIT_NAME ? NAME_MAX : QTH_MAX) && (n || c != ' ')) {
+        e->edit[n] = c;
+        e->edit[n+1] = 0;
+    }
+    return 1;
+}
+
+static void touch_done(void) {
+#ifdef CW_RTX
+    ((void (*)(unsigned))0x2007d3e0)(1);  // Same tone as a stock MENU tile; respects Beep and level settings.
+#endif
+    request_refresh();
+}
+
+static void next_width(Session *s) {  // Wide > Auto > narrow at the CW PITCH setting
+    unsigned next = s->filter_mode == FILTER_FIX ? FILTER_WIDE : s->filter_mode+1;
+    decoder_setting(s, next, next == FILTER_FIX ? cw_pitch() : 0, s->threshold, s->manual_threshold);
+    touch_done();
+}
+
+unsigned cw_lab_touch(void) {
+    Session *s = session;
+#ifdef CW_RTX
+    if (live_popup() || U8(0x203807dd) != 0)
+        return 0;
+#endif
+    if (!s->active) {
+        s->touch = TOUCH_IDLE;
+        s->blank_touch_polls = 0;
+        return 0;
+    }
+    // Snapshot the mailbox together, as the stock touch reader does.
+    uint32_t saved = lock();
+    unsigned up = U8(0x203e1f23);
+    unsigned x = U8(0x203e1f24) * 256u + U8(0x203e1f25);
+    unsigned y = U8(0x203e1f26) * 256u + U8(0x203e1f27);
+    unlock(saved);
+    int no_position = x == 9999 && y == 9999;  // Stock panel's released coordinates.
+    if (up || no_position || !(x | y)) {
+        // One missing report during a press is not necessarily a release.
+        int blank = !up && !no_position;
+        if (blank && s->touch != TOUCH_IDLE && ++s->blank_touch_polls < 2)
+            return 1;
+        if (s->touch == TOUCH_HOLD)
+            end_hold_touch(s, hold_elapsed(s->hold_started));
+        if (s->touch == TOUCH_BW) next_width(s);
+        if (ext->press) {
+            ext->press = 0;
+            request_refresh();
+        }
+        s->touch = TOUCH_IDLE;
+        s->blank_touch_polls = 0;
+        return blank;  // Let the stock reader see its own release, never the raw (0,0) report.
+    }
+    if (x >= 480 || y >= 272)
+        return 1;
+    s->blank_touch_polls = 0;
+#ifdef CW_RTX
+    // Stock input wakes the display before dispatching a button; consume that gesture.
+    if (s->touch == TOUCH_IDLE &&
+        (((int (*)(void))0x20090598)() || ((int (*)(unsigned))0x200909e8)(0) || U8(0x20380721))) {
+        s->touch = TOUCH_OTHER;
+        return 1;
+    }
+#endif
+    int stock_touch = y < TITLE_TOP;
+#ifdef CW_RTX
+    unsigned side = U8(0x20380569);  // Stock side-panel ID, before the next LCD frame.
+    stock_touch |= side == 18 ? x < AF_RIGHT && y >= AF_TOP : side && x >= MULTI_LEFT;
+    stock_touch |= U8(0x203804a6) && U8(0x203804a7) == 1 && x >= TWIN_LEFT && x < TWIN_RIGHT &&
+                   y >= TWIN_TOP && y < TWIN_BOTTOM;
+#endif
+    // A gesture starting in the stock UI stays there until release.
+    if (s->touch == TOUCH_STOCK || (s->touch == TOUCH_IDLE && stock_touch)) {
+        s->touch = TOUCH_STOCK;
+        return 0;
+    }
+    int hold_key = x >= HOLD_X && x < HOLD_X+KEY_W && y >= SET_Y && y < SET_Y+KEY_H;
+    unsigned key = send_key(x, y);
+    if (s->touch == TOUCH_SEND) {
+        if (key != ext->press || hold_now()-ext->press_at >= SEND_MS) {
+            if (key == ext->press)
+                tx_start(s, key);
+            ext->press = 0;
+            s->touch = TOUCH_OTHER;
+            request_refresh();
+        }
+    } else if (s->touch == TOUCH_BW) {
+        if (x < 2+4*KEY_STEP || y < SET_Y || y >= SET_Y+KEY_H) {
+            s->touch = TOUCH_OTHER;
+        } else if (hold_now()-s->hold_started >= NARROW_MS) {
+            s->touch = TOUCH_OTHER;
+            if (!ext->tx_on && !(U8(0x203809a1) & 0x30)) {
+                narrow_on(s);
+                touch_done();
+            }
+        }
+    } else if (s->touch == TOUCH_HOLD) {
+        if (!hold_key) {
+            s->touch = TOUCH_OTHER;
+        } else if (hold_elapsed(s->hold_started)) {
+            end_hold_touch(s, 1);
+            s->touch = TOUCH_OTHER;
+        }
+    } else if (s->touch == TOUCH_IDLE) {
+        s->touch = TOUCH_OTHER;
+        int accepted = 1;
+        int bottom = y >= SET_Y && y < SET_Y+KEY_H;
+        unsigned col = 5;
+        if (bottom)
+            for (unsigned k = 0; k < 5; ++k)
+                if (x >= 2+k*KEY_STEP && x < 2+k*KEY_STEP+KEY_W)
+                    col = k;
+        if (ext->editing) {
+            accepted = edit_touch(col, x, y);
+        } else if (key) {
+            if (ext->tx_on) {
+                tx_stop();  // Second touch: silence.
+            } else {
+                ext->press = key;
+                ext->press_at = hold_now();
+                s->touch = TOUCH_SEND;
+                accepted = 0;
+                request_refresh();
+            }
+        } else if (s->menu_two == 2 && !s->setup && !s->speed_picker &&
+                   ((col > 0 && col < 4) || (x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1))) {
+            accepted = my_touch(col, y);
+        } else if (col == 4) {  // BW: short = next width, 500 ms = narrow; from narrow any press goes back
+            if (ext->narrow) {
+                narrow_off(s, 1);
+            } else {
+                s->hold_started = hold_now();
+                s->touch = TOUCH_BW;
+                accepted = 0;
+            }
+        } else if ((x >= SPEED_X && x < 480 && y >= TITLE_TOP && y < TITLE_TOP+16) || (s->adjust && col == 2)) {
+            s->speed_picker ^= 1;
+            s->setup = SETUP_NONE;
+        } else if ((s->menu_two == 1 || s->adjust) && col == 3) {
+            s->adjust ^= 1;
+            s->setup = SETUP_NONE;
+            s->speed_picker = 0;
+        } else if (!s->adjust && !s->menu_two && col == 2) {  // NO AI > Autofill > A-fill+AI cor
+            ext->ai = ext->ai > 1 ? 0 : ext->ai+1;
+            ext->io = IO_SAVE;
+        } else if (!s->adjust && col == 0) {
+            s->menu_two = s->menu_two == 2 ? 0 : s->menu_two+1;
+            s->setup = SETUP_NONE;
+            s->speed_picker = 0;
+        } else if (s->adjust && col == 0) {
+            s->setup ^= SETUP_THRESH;
+            s->speed_picker = 0;
+        } else if (y >= FALL_Y && y < FALL_Y+FALL_H && x >= FALL_X && x < FALL_X+FFT_W) {
+            unsigned hz = 300 + ((x-FALL_X)*95 + (FFT_W-1)/2)/(FFT_W-1)*10;
+            decoder_setting(s, FILTER_FIX, hz, s->threshold, s->manual_threshold);
+        } else if (s->speed_picker) {
+            if (x >= PICK_X && x < PICK_X+3*PICK_W && y >= PICK_Y && y < PICK_Y+PICK_H) {
+                unsigned mode = x < PICK_X+PICK_W ? AUTO : x < PICK_X+2*PICK_W ? LOCK : MANUAL;
+                uint32_t status = lock();
+                if (mode == AUTO || (mode == LOCK && (s->speed_mode == LOCK || s->auto_dot)) ||
+                    (mode == MANUAL && key_half_ms())) {
+                    if (mode == LOCK && s->speed_mode != LOCK)
+                        s->locked_dot = s->auto_dot;
+                    s->speed_mode = mode;
+                }
+                unlock(status);
+            }
+            s->speed_picker = 0;
+        } else if (s->setup && x >= PICK_X && x < PICK_X+3*PICK_W && y >= PICK_Y && y < PICK_Y+PICK_H) {
+            unsigned choice = (x-PICK_X)/PICK_W;
+            if (s->filter_mode != FILTER_WIDE) {
+                unsigned level = s->threshold;
+                if (choice == 1 && level > MIN_LEVEL)
+                    level -= LEVEL_STEP;
+                if (choice == 2 && level < MAX_LEVEL)
+                    level += LEVEL_STEP;
+                decoder_setting(s, s->filter_mode, s->fix_hz, level,
+                                choice == 0 ? !s->manual_threshold : s->manual_threshold);
+            }
+        } else if (s->setup) {
+            s->setup = SETUP_NONE;
+        } else if (hold_key && !s->menu_two) {
+            s->hold_started = hold_now();
+            s->touch = TOUCH_HOLD;
+        } else {
+            accepted = 0;
+        }
+        if (accepted) {
+#ifdef CW_RTX
+            // Same confirmation tone as a stock MENU tile; respects Beep and level settings.
+            ((void (*)(unsigned))0x2007d3e0)(1);
+#endif
+            request_refresh();
+        }
+    }
+    return 1;
+}
+
+static int page_put(Session *, RxPage *, const char *, unsigned, unsigned, unsigned, unsigned);
+
+static void wake_worker(void) {
+    const unsigned thread = U32(STATE_BASE+0x700);
+    if (thread)
+        ((unsigned (*)(unsigned, unsigned))0x202d4931)(thread, 1);
+}
+
+// Feed the keyer ring and show each character when its Morse starts.
+static void tx_poll(Session *s) {
+    Ext *e = ext;
+    if (!e->tx_on)
+        return;
+    unsigned waiting = 64-KEYER_FREE;
+    int running = KEYER_FLAGS & 0x80;
+    uint32_t now = hold_now();
+    if (running || waiting != e->tx_left)
+        e->tx_seen = now;
+    if (now-e->tx_seen > 3000)  // Nothing is being keyed any more, whatever is left.
+        waiting = 0, e->tx_put = e->tx_len;
+    if (!running && e->tx_left > 1) {  // Key touched or Icom stopped it: the rest was never sent.
+        tx_over();
+        return;
+    }
+    unsigned sent = e->tx_put > waiting ? e->tx_put-waiting : 0;
+    if (sent > e->tx_echo && page_put(s, &e->page, e->tx+e->tx_echo, sent-e->tx_echo, TX_MARK, 0, rx_text->revision)) {
+        e->tx_echo = sent;
+        request_refresh();
+    }
+    if (e->tx_put < e->tx_len) {
+        unsigned n = e->tx_len-e->tx_put;
+        if (n > 30) n = 30;  // Limit of one CAT command.
+        if (n <= KEYER_FREE) {
+            if (keyer_send(e->tx+e->tx_put, n)) {
+                tx_stop();
+                return;
+            }
+            e->tx_put += n;
+        }
+    } else if (!waiting && !running) {
+        tx_over();
+    }
+    e->tx_left = 64-KEYER_FREE;
+}
+
+static void cw_open_panel(void);
+
+// Every main-loop pass, panel open or not.
+static void qso_poll(Session *s) {
+    Ext *e = ext;
+    uint32_t now = hold_now();
+    int cw = cw_mode();
+    if (!e->ready) {
+        e->ready = e->auto_on = e->ai = 1;
+        e->io = IO_WORDS;
+        e->want_open = 2;
+        e->born = now;
+        s->threshold = MIN_LEVEL;
+        s->filter_mode = FILTER_AUTO;  // Reads weak signals that WIDE misses.
+    }
+    if (!e->loaded && now-e->born > 5000 && U8(0x20380172)-3u < 2) {
+        e->loaded = 1;
+        e->io = IO_LOAD;
+    }
+    if (e->io || e->log_close)
+        wake_worker();
+    if (s->active) {
+        tx_poll(s);
+        uint32_t hz = U32(0x20380714);
+        narrow_poll(s, now);
+        if (e->retune_at && now-e->retune_at < RETUNE_MS) {
+            e->hz = hz;  // Narrow moved the dial onto the same station.
+        } else if (hz-e->hz+100 > 200) {  // Tuned away by more than 100 Hz: another station.
+            e->hz = hz;
+            uint32_t status = lock();
+            clear_fields();
+            e->rx_newline = 1;
+            unlock(status);
+        }
+        meter_poll(now);
+        return;
+    }
+    uint32_t hz = U32(0x20380714);
+    if (!cw || hz-e->cw_hz+1000000 > 2000000) {  // Not CW, or another band: EXIT no longer counts.
+        e->want_open = 2;
+        e->cw_hz = hz;
+    }
+    // 2: CW was just entered, then the decoder also replaces an open KEYER (13). 1: back from a menu.
+    unsigned below = U8(0x203e84c9);
+    if (!cw || !e->want_open || U8(0x203807dd) || (below && (below != 13 || e->want_open < 2 || !e->auto_on)) || U8(0x203e84ca) || U8(0x204bab5d) != 1 ||
+        live_popup() || (e->loaded ? e->io : now-e->born < 9000)) {
+        e->cw_at = now;
+    } else if (now-e->cw_at >= 300) {
+        e->want_open = 0;
+        if (e->auto_on)
+            cw_open_panel();
+    }
+}
+
+void cw_lab_input(void) {
+    qso_poll(session);
+    unsigned page = U8(0x203807dd);
+    int submenu = U8(0x203e84c9) | U8(0x203e84ca);
+#ifndef CW_MERGED_ENTRY
+    unsigned up = U8(0x203e1f23);
+    unsigned x = U8(0x203e1f24) * 256u + U8(0x203e1f25);
+    unsigned y = U8(0x203e1f26) * 256u + U8(0x203e1f27);
+    int empty_touch = !up && U8(0x204021b6) == 0x60 && !U16(0x204021b8);
+#endif
+    if (session->active) {
+        unsigned key = U8(0x20380431);
+        // The stock scanner has already dispatched the navigation key.
+        int exit = key == 9;
+#ifdef CW_RTX
+        // The last composed state identifies the stock side panel that received EXIT.
+        exit &= !stock_multi_drawn() && !stock_af_drawn();
+#endif
+        int leave = exit || (page != 0 && page != 5) || submenu || !cw_mode();
+#ifdef CW_RTX
+        // Use the stock live query that feeds the compositor. Its previous frame
+        // can still show KEYER/DECODE after the selection callback has closed it.
+        leave |= key == 5 || key == 6 || key == 8 || live_popup();
+        if (!leave && !page) {
+#ifdef CW_RX_DIAGNOSTICS
+            int diag_refresh = diag_tick();
+#else
+            int diag_refresh = 0;
+#endif
+            uint32_t now = hold_now();
+            // Keep new PCM at full rate; coalesce only unsolicited LCD redraws.
+            // Physical controls still request an immediate original UI update.
+            if (diag_refresh || (session->fed - session->audio_refresh >= 8 &&
+                                 now - session->frame_at >= FALL_INTERVAL_MS)) {
+                session->audio_refresh = session->fed;
+                session->frame_at = now;
+                request_refresh();
+            }
+        }
+#endif
+        if (leave) {
+            tx_stop();
+            if (exit) narrow_off(session, 1);
+            ext->editing = ext->press = 0;
+            ext->want_open = !exit;
+            ext->log_close = 1;
+            ext->cw_hz = U32(0x20380714);
+            uint32_t status = lock();
+            session->active = session->blocked = session->fed = session->text_length = session->drops = 0;
+            session->locked_dot = session->touch = session->speed_picker = session->speed_mode = 0;
+            session->blank_touch_polls = 0;
+            session->held = session->held_length = session->menu_two = 0;
+            session->adjust = session->setup = 0;
+#ifdef CW_RTX
+            session->audio_refresh = 0;
+            session->frame_at = 0;
+#endif
+            discontinuity(session);
+            rx_text_reset();
+            unlock(status);
+#ifdef CW_RTX
+            // EXIT at HOME can change only the overlay, not the stock page ID.
+            if (!page)
+                request_refresh();
+#endif
+        }
+        return;
+    }
+#ifndef CW_MERGED_ENTRY
+    if (page != 5 || submenu || !cw_mode() || U8(0x204bab5d) != 2 || U8(0x204bd24b) != 1 ||
+        !empty_touch)
+        return;
+    if (x >= 9 && x <= 149 && y >= 229 && y <= 265) {
+        uint32_t status = lock();
+        // Do not let the opening press also hit the first softkey.
+        session->touch = TOUCH_OTHER;
+        session->blocked = 1;
+        session->threshold = MIN_LEVEL;
+        session->active = 1;
+        unlock(status);
+#ifdef CW_RTX
+        // Close the grid like the stock RTTY overlay; leave the VFO backing frame live.
+        ((void (*)(unsigned))0x200eff48)(0);
+#endif
+    }
+#endif
+}
+
+#ifdef CW_MERGED_ENTRY
+extern volatile uint8_t cw_picker_choice;
+
+static void cw_picker_to_keyer(void) {
+    ((void (*)(void))0x200cd90c)();  // Original selector close.
+    if (cw_mode())
+        ((void (*)(unsigned))0x2008014c)(13);
+}
+
+static void cw_picker_to_decode(void) {
+    ((void (*)(void))0x200cd90c)();
+    if (cw_mode() && STATE_BASE)
+        cw_open_panel();
+}
+
+static void cw_open_panel(void) {
+    // Close the original lower-screen application through its own teardown.
+    ((void (*)(void))0x200f1a10)();
+    uint32_t status = lock();
+    session->touch = TOUCH_OTHER;
+    session->blocked = 1;
+#ifdef CW_RX_DIAGNOSTICS
+    clear(rx_diag, sizeof *rx_diag);
+    rx_diag->since = hold_now();
+#endif
+    session->active = 1;
+    unlock(status);
+    ((void (*)(unsigned))0x200eff48)(0);
+}
+
+int cw_picker_select(void) {
+    ((void (*)(void (*)(void)))0x200cd8c0)(cw_picker_choice ? cw_picker_to_decode : cw_picker_to_keyer);
+    return 2;
+}
+
+void cw_picker_open(void) {
+    if (!cw_mode() || !STATE_BASE) {
+        ((void (*)(unsigned))0x2008014c)(13);
+        return;
+    }
+    ((void (*)(unsigned))0x200eff48)(0);
+    // IDs above 47 do not have their close policy copied by the stock opener.
+    *(volatile uint16_t *)0x203e1b1a = 0x0202;
+    ((void (*)(unsigned, unsigned))0x200cd70c)(277, 0xffff);
+}
+#endif
+
+// Caller holds the lock. Both capture and the worker see a TX request even
+// if the other task has not yet reached the next audio callback.
+static int receiving(Session *s) {
+    if (!s->active)
+        return 0;
+    // DSP TX feedback is the same upstream bit used to draw the solid TX icon.
+    // Stock requests and key activity can precede it. Raw PTT can stay asserted
+    // while stock is still receiving (D1 field trace); it isn't a TX request.
+    unsigned guard = !cw_mode() ? RX_MODE : (U8(0x203806f4) & 0xa0) ? RX_UI :
+                     U32(0x203809ac) ? RX_REQ :
+                     U32(0x203809b0) ? RX_WAIT : (U8(0x203809a1) & 0x10) ? RX_DSP :
+                     U8(0x203e1e68) ? RX_KEY : RX_CLEAR;
+    if (guard) {
+#ifdef CW_RX_DIAGNOSTICS
+        rx_diag->live.guard = guard;
+#endif
+        if (!s->blocked) {
+            discontinuity(s);
+            s->blocked = 1;
+        }
+        return 0;
+    }
+    // Use the same ungated PCM source as stock AUDIO SCOPE. The recording
+    // gate is not a TX indication; the real TX checks above still apply.
+    s->blocked = 0;
+    return 1;
+}
+
+// Lay out new text outside the lock, publish it if nobody else did meanwhile. mark: our own transmission.
+static int page_put(Session *s, RxPage *page, const char *out, unsigned count, unsigned mark,
+                    unsigned epoch, unsigned revision) {
+    for (;;) {
+        uint32_t status = lock();
+        if (rx_text->revision != revision || (!mark && (!receiving(s) || s->generation != epoch))) {
+            unlock(status);
+            return 0;
+        }
+        uint32_t commits = ext->commits;
+        unsigned lead = mark ? (ext->tx_echo ? 0 : '\n') : ext->rx_newline ? '\n' : s->separate ? ' ' : 0;
+        rx_page_copy(page, &rx_text->live);
+        if (!mark)
+            ext->lead = lead == ' ' && !page->length ? 0 : lead;
+        unlock(status);
+        rx_page_layout(page);
+        if (count && lead && page->length)
+            rx_page_append(page, lead);
+        for (unsigned i = count && lead == '\n' && out[0] == ' '; i < count; ++i)
+            if (page->length || out[i] != ' ')
+                rx_page_append(page, out[i] | mark);
+        status = lock();
+        if (rx_text->revision == revision && ext->commits == commits) {
+            ++ext->commits;
+            rx_page_copy(&rx_text->live, page);
+            s->text_length = page->length;
+            if (count && !mark)
+                s->separate = ext->rx_newline = 0;
+            unlock(status);
+            return 1;
+        }
+        unlock(status);
+    }
+}
+
+static void append_received(Session *s, const char *out, unsigned count, unsigned epoch,
+                            unsigned revision) {
+    RxPage page;
+    if (page_put(s, &page, out, count, 0, epoch, revision))
+        recognise(&page, out, count, revision);
+}
+
+#ifndef CW_RTX
+void cw_lab_refresh_rx(void) {
+    uint32_t status = lock();
+    receiving(session);
+    unlock(status);
+}
+#endif
+
+void cw_lab_pcm(const int16_t *block) {
+    Session *s = session;
+    uint32_t status = lock();
+#ifdef CW_RX_DIAGNOSTICS
+    if (s->active) {
+        ++rx_diag->live.tap;
+        if (has_signal(block, 6))
+            rx_diag->live.flags |= DIAG_TAP_SIGNAL;
+    }
+#endif
+    if (!receiving(s)) {
+        unlock(status);
+        return;
+    }
+    if (s->write - s->read == QUEUE) {
+        s->drops += QUEUE;
+#ifdef CW_RX_DIAGNOSTICS
+        rx_diag->live.flags |= DIAG_DROP;
+#endif
+        discontinuity(s);
+    }
+#ifdef CW_RTX
+    int wake = s->read == s->write;
+#endif
+    int16_t *slot = audio_queue[s->write & (QUEUE-1)];
+    for (unsigned i = 0; i < 6; ++i)
+        slot[i] = block[i];
+    ++s->write;
+#ifdef CW_RX_DIAGNOSTICS
+    ++rx_diag->live.queued;
+#endif
+    unlock(status);
+#ifdef CW_RTX
+    // Only notify on empty -> nonempty, and never issue an SVC in the critical section.
+    if (wake) {
+        const unsigned thread = U32(STATE_BASE+0x700);
+        if (thread)
+            ((unsigned (*)(unsigned, unsigned))0x202d4931)(thread, 1);
+    }
+#endif
+}
+
+static unsigned peak_pitch(const uint8_t *levels, unsigned bin) {
+    unsigned center = 300 + 50*bin;
+    if (!bin || bin+1 == CW_SPECTRUM_BINS)
+        return center;
+    int left = levels[bin-1], right = levels[bin+1];
+    int slope = right-left, curve = 2*levels[bin]-left-right;
+    // Round the three-bin parabolic estimate to 10 Hz without a division helper.
+    int magnitude = slope < 0 ? -slope : slope;
+    unsigned step = 5*magnitude > 3*curve ? 20 : 5*magnitude > curve ? 10 : 0;
+    return slope < 0 ? center-step : center+step;
+}
+
+static unsigned pitch_bin(unsigned pitch) {
+    return (pitch-300+25)/50;
+}
+
+static void track_pitch(Spectrum *s, const uint8_t *levels) {
+    unsigned best = 0, sum = 0;
+    for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
+        if (levels[i] > levels[best])
+            best = i;
+        sum += levels[i];
+    }
+    unsigned peak = levels[best];
+    if (s->strength > 2)
+        s->strength -= 2;
+    if (peak < 78 || peak < sum/CW_SPECTRUM_BINS + 42) {
+        if (s->quiet < 10)
+            ++s->quiet;
+        s->candidate = 0;
+        return;
+    }
+    unsigned previous = s->pitch ? pitch_bin(s->pitch) : 0;
+    // Hold the incumbent through Morse gaps; do not chase weaker marks between its elements.
+    if (!s->pitch || s->quiet == 10 ||
+        (peak >= s->strength + 24 && s->candidate == best+1)) {
+        s->pitch = peak_pitch(levels, best);
+        s->strength = peak;
+        s->candidate = 0;
+    } else {
+        if (levels[previous] > s->strength)
+            s->strength = levels[previous];
+        s->candidate = peak >= s->strength + 24 ? best+1 : 0;
+    }
+    s->quiet = 0;
+}
+
+// C:\\IC-705\\CWQSO.TXT: NAME=, QTH=, AUTO=, RST599=, one per line. Runs on the worker thread.
+// The word lists of the card: IC-705\\CWDICT\\*.TXT, plain text. Without them only a few abbreviations are known.
+static void load_words(int card) {
+    static const char names[] = "ABBREV\0  PREFIX\0  WORDS\0   NAMES\0   PLACES\0  COUNTRY\0 STATIONS";
+    Line *l = window;
+    fix_init(&l->fix);
+    lists_init(lists);
+    l->blind = 0;
+    for (unsigned i = 0; i < 7; ++i) {
+        char path[40], piece[128];
+        unsigned count = 0;
+        int fd;
+        put(put(put(path, "C:\\IC-705\\CWDICT\\"), names+9*i), ".TXT");
+        if (!card || U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(path, 0, &fd)) {
+            if (!i) fix_builtin(&l->fix);
+            if (i == 2) l->blind = 1;       // Without the words only the spacing can be judged.
+            continue;
+        }
+        do {
+            count = 0;
+            if (((int (*)(int, void *, unsigned, unsigned *))0x2023ffe4)(fd, piece, sizeof piece, &count) || count > sizeof piece)
+                break;
+            if (i < 5) fix_feed(&l->fix, piece, count);
+            else if (i == 5) lists_country(lists, piece, count);
+            else lists_station(lists, &l->fix, piece, count);
+        } while (count == sizeof piece);
+        if (i < 5) fix_feed(&l->fix, "\n", 1);
+        else if (i == 5) lists_country(lists, "\n", 1);
+        else lists_station(lists, &l->fix, "\n", 1);
+        ((int (*)(int))0x2023ffc8)(fd);
+    }
+    lm_words(&l->lm, &l->fix);
+    l->base.known_name = l->view.known_name = known_name;
+}
+
+static void settings_file(void) {
+    Ext *e = ext;
+    unsigned saving = e->io == IO_SAVE, count = 0;
+    char *p = e->file;
+    int fd;
+    if (!saving) {
+        load_words(e->io == IO_LOAD);
+        if (e->io == IO_WORDS) { e->io = 0; return; }
+    }
+    e->io = 0;
+    if (saving) {
+        p = put(put(p, "NAME="), e->my_name);
+        p = put(put(p, "\r\nQTH="), e->my_qth);
+        p = put(put(p, "\r\nAUTO="), e->auto_on ? "1" : "0");
+        p = put(put(p, "\r\nRST599="), e->rst_fixed ? "1" : "0");
+        p = put(put(p, "\r\nAI="), e->ai ? e->ai > 1 ? "2\r\n" : "1\r\n" : "0\r\n");
+    }
+    if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(
+            "C:\\IC-705\\CWQSO.TXT", saving ? 0x201 : 0, &fd))
+        return;
+    ((int (*)(int, void *, unsigned, unsigned *))(saving ? 0x2023fffc : 0x2023ffe4))(
+        fd, e->file, saving ? p-e->file : sizeof e->file-1, &count);
+    ((int (*)(int))0x2023ffc8)(fd);
+    if (saving || count >= sizeof e->file)
+        return;
+    e->file[count] = 0;
+    p = e->file;
+    for (unsigned i = 0; i < 5; ++i) {
+        while (*p && *p != '=') ++p;
+        if (!*p++) break;
+        char *to = i ? e->my_qth : e->my_name;
+        unsigned n = 0;
+        for (; (unsigned char)*p >= ' '; ++p) {
+            char c = *p >= 'a' && *p <= 'z' ? *p-32 : *p;
+            if (i == 4) e->ai = c == '0' || c == '2' ? c-'0' : 1;
+            else if (i > 1) *(i == 2 ? &e->auto_on : &e->rst_fixed) = c == '1';
+            else if (n < (i ? QTH_MAX : NAME_MAX) && c <= 'Z') to[n++] = c;
+        }
+        if (i < 2) to[n] = 0;
+    }
+}
+
+// Single, non-reentrant decoder worker. It may be preempted by capture or EXIT.
+unsigned cw_lab_work(unsigned budget) {
+    Session *s = session;
+    unsigned done = 0;
+    if (ext->io)
+        settings_file();
+    if (s->active && ext->ready && window->fix.words) {
+        RxPage page;
+        recognise_idle(&page);
+    }
+    if (ext->ready)
+        log_poll();
+    for (; done < budget; ++done) {
+        int16_t samples[6];
+        uint32_t status = lock();
+        if (!receiving(s) || s->read == s->write) {
+            unlock(status);
+            break;
+        }
+        unsigned epoch = s->generation;
+        unsigned text_revision = rx_text->revision;
+        unsigned half = s->speed_mode == MANUAL ? key_half_ms() : 0;
+        unsigned fixed_dot = s->speed_mode == LOCK ? s->locked_dot : half ? (half+10)/20 : 0;
+        unsigned filter_mode = s->filter_mode;
+        unsigned setting = (s->manual_threshold ? 0 : FIXED_AUTO_LEVEL) | s->threshold << 16;
+        unsigned pitch = s->fix_hz;
+        const int16_t *slot = audio_queue[s->read++ & (QUEUE-1)];
+#ifdef CW_RX_DIAGNOSTICS
+        ++rx_diag->live.processed;
+#endif
+        for (unsigned i = 0; i < 6; ++i) {
+            samples[i] = slot[i];
+        }
+        unlock(status);
+        if (s->worker_generation != epoch) {
+            { clear(&s->decoder, sizeof s->decoder); window->lm.n = window->first; }
+            if (filter_mode != FILTER_WIDE)
+                clear(rx_filter, sizeof *rx_filter);
+            if (filter_mode == FILTER_AUTO) {
+                clear(spectrum->delay, sizeof spectrum->delay);
+                spectrum->head = spectrum->pitch = spectrum->strength = spectrum->candidate = spectrum->quiet = 0;
+            }
+            cw_spectrum_reset(&spectrum->work);
+            s->pending = 0;
+            s->worker_generation = epoch;
+        }
+        for (unsigned i = 0; i < 6; ++i) {
+            s->pcm[s->pending++] = samples[i];
+            if (s->pending == 80) {
+                s->pending = 0;
+                uint8_t levels[CW_SPECTRUM_BINS];
+                int new_row = cw_spectrum_feed(&spectrum->work, s->pcm, levels);
+                unsigned n;
+                int changed_station = 0;
+                if (filter_mode == FILTER_AUTO) {
+                    unsigned previous = spectrum->pitch;
+                    if (new_row)
+                        track_pitch(spectrum, levels);
+                    pitch = spectrum->pitch;
+                    changed_station = previous && distance(pitch_bin(pitch), pitch_bin(previous)) > 1;
+                    if (changed_station) {
+                        { clear(&s->decoder, sizeof s->decoder); window->lm.n = window->first; }
+                        rx_filter->peak = 0;
+                        rx_filter->noise = 0;
+                        rx_filter->marks = 0;
+                    }
+                    // Wait for the spectrum before deciding whether the first mark was present.
+                    int16_t *delayed = spectrum->delay[spectrum->head];
+                    unsigned verify = !fixed_dot && (setting & FIXED_AUTO_LEVEL) ? FIXED_AUTO_TRACK : 0;
+                    n = pitch ? cw_feed_fixed(&s->decoder, delayed, rx_filter, setting | pitch | verify, fixed_dot) : 0;
+                    for (unsigned j = 0; j < 80; ++j)
+                        delayed[j] = s->pcm[j];
+                    spectrum->head = (spectrum->head+1) % TRACK_DELAY;
+                } else if (pitch) {
+                    n = cw_feed_fixed(&s->decoder, s->pcm, rx_filter, setting | pitch, fixed_dot);
+                } else {
+                    n = cw_feed(&s->decoder, s->pcm, fixed_dot);
+                }
+                status = lock();
+                if (receiving(s) && s->generation == epoch) {
+                    s->tracked_hz = filter_mode == FILTER_AUTO ? pitch : 0;
+                    if (changed_station && s->text_length)
+                        s->separate = 1;
+                    if (new_row) {
+                        unsigned at = spectrum->next, fresh = ext->half ^= 1;  // Two spectra per line: half speed.
+                        if (!fresh)
+                            at = at ? at-1 : HISTORY-1;
+                        for (unsigned bin = 0; bin < CW_SPECTRUM_BINS; ++bin)
+                            if (fresh || levels[bin] > spectrum->row[at][bin])
+                                spectrum->row[at][bin] = levels[bin];
+                        if (fresh) {
+                            spectrum->next = at == HISTORY-1 ? 0 : at+1;
+                            if (spectrum->count < HISTORY)
+                                ++spectrum->count;
+                        }
+                    }
+                    ++s->fed;
+                    if (!fixed_dot && s->speed_mode == AUTO)
+                        s->auto_dot = s->decoder.dot;
+                }
+                unlock(status);
+                if (n)
+                    append_received(s, s->decoder.output, n, epoch, text_revision);
+            }
+        }
+    }
+    return done;
+}
+
+// Reuse the original text painter without touching the RTTY queues or page state.
+// The test panel supplies the background on the emulator's LCD surface.
+typedef void (*StockText)(unsigned, unsigned, const char *, unsigned, unsigned,
+                          unsigned, unsigned, const uint16_t *, unsigned, unsigned);
+static const StockText draw_text = (StockText)0x2014277c;
+
+static void draw_line_color(const char *text, unsigned length, unsigned x, unsigned y, unsigned size, unsigned color) {
+    const uint16_t point[2] = {x, y};
+    draw_text(18, 0, text, length, 1, size, color, point, 0, 0);
+}
+
+static void draw_line(const char *text, unsigned length, unsigned x, unsigned y, unsigned size) {
+    draw_line_color(text, length, x, y, size, 15);
+}
+
+static void draw_center(const char *text, unsigned length, unsigned x, unsigned y, unsigned size, unsigned color) {
+    const uint16_t point[2] = {x, y};
+    draw_text(18, 0, text, length, 1, size, color, point, 1, 0); // Stock text alignment: centered.
+}
+
+static void draw_key(const char *text, unsigned length, unsigned column, unsigned color) {
+    draw_center(text, length, 48+column*KEY_STEP, SET_Y+20, length > 7 ? 15 : 17, color);
+}
+
+static void draw_painted(const char *text, unsigned length, unsigned x, unsigned y, unsigned size, const uint32_t *rgb) {
+    typedef void (*PaintedText)(unsigned, unsigned, const char *, unsigned, unsigned,
+                               unsigned, const uint32_t *, const uint16_t *, unsigned, unsigned);
+    const uint16_t point[] = {x, y};
+    ((PaintedText)0x20142980)(18, 0, text, length, 1, size, rgb, point, 0, 0);
+}
+
+__attribute__((noinline))
+static void draw_rgb_line(const char *text, unsigned length, unsigned x, unsigned y, unsigned size, unsigned rgb) {
+    uint32_t colors[length];
+    for (unsigned i = 0; i < length; ++i)
+        colors[i] = rgb;
+    draw_painted(text, length, x, y, size, colors);
+}
+
+void cw_lab_title_strip(void) {
+    const uint16_t heading[2] = {2, TITLE_TOP};
+    ((void (*)(unsigned, unsigned, const uint16_t *))0x20145538)(18, 0x9a, heading);
+}
+
+void cw_lab_softkeys(void) {
+    typedef void (*Tile)(unsigned, unsigned, const uint16_t *, unsigned, unsigned);
+    typedef void (*Repeat)(unsigned, unsigned, const uint16_t *, unsigned, unsigned, unsigned);
+    const Tile tile = (Tile)0x2014831c;
+    const Repeat repeat = (Repeat)0x20148514;
+    // Same three stock RTTY sprites, with full-screen coordinates on target 18.
+    for (unsigned x = 0; x < 5*KEY_STEP; x += KEY_STEP) {
+        if (x == KEY_STEP && session->adjust)
+            continue;
+        uint16_t point[2] = {x+12, SET_Y};
+        repeat(18, 0xbd, point, 17, 4, KEY_H);
+        point[0] = x+80;
+        repeat(18, 0xbd, point, 1, 5, KEY_H);
+        point[0] = x+2;
+        tile(18, 0xbe, point, 10, KEY_H);
+        point[0] = x+85;
+        tile(18, 0xbc, point, 10, KEY_H);
+    }
+}
+
+static void digits(char *end, unsigned number) {
+    for (; number; ) {
+        unsigned next = number/10;
+        *--end = '0'+number-10*next;
+        number = next;
+    }
+}
+
+#ifdef CW_RX_DIAGNOSTICS
+static void draw_diagnostics(const RxWindow *d) {
+    static const char *const guard[] = {"", "MODE", "UI", "PTT", "REQ", "WAIT", "DSP", "KEY"};
+    const char *status = !d->raw && !d->tap ? "D4 RX: NO PCM" :
+                         !d->tap || ((d->flags & DIAG_RAW_SIGNAL) && !(d->flags & DIAG_TAP_SIGNAL)) ? "D4 RX: NO TAP SIGNAL" :
+                         d->guard && !d->processed ? "D4 RX: TX BLOCK" :
+                         d->queued && !d->processed ? "D4 RX: QUEUE STALL" :
+                         d->flags & DIAG_DROP ? "D4 RX: QUEUE DROP" :
+                         !(d->flags & DIAG_TAP_SIGNAL) ? "D4 RX: PCM ZERO" :
+                         d->guard ? "D4 RX: INTERMITTENT" : d->processed ? "D4 RX: AUDIO OK" : "D4 RX: WAITING";
+    unsigned n = 0;
+    while (status[n]) ++n;
+    draw_line(status, n, 8, 220, 11);
+    if (d->guard) {
+        const char *reason = guard[d->guard];
+        for (n = 0; reason[n]; ++n) {}
+        draw_line(reason, n, 154, 220, 11);
+    }
+    char counters[] = "RAW 000 TAP 000 IN 000 OUT 000";
+    digits(counters+7, d->raw > 999 ? 999 : d->raw);
+    digits(counters+15, d->tap > 999 ? 999 : d->tap);
+    digits(counters+22, d->queued > 999 ? 999 : d->queued);
+    digits(counters+sizeof counters-1, d->processed > 999 ? 999 : d->processed);
+    draw_line(counters, sizeof counters-1, 8, 233, 11);
+}
+#endif
+
+static unsigned receive_advance(unsigned char ch) {
+    // J140's stock size-15 typeface advances in 1/64 pixels, measured at the text renderer.
+    static const uint16_t letters[] = {
+        800,710,681,808,618,564,804,802,328,431,738,562,1060,826,868,654,868,715,574,619,806,741,1118,743,736,626
+    };
+    if (ch >= 'A' && ch <= 'Z')
+        return letters[ch-'A'];
+    if (ch >= '0' && ch <= '9')
+        return 629;
+    switch (ch) {
+    case ' ': return 293;
+    case '.': case ',': case ':': return 313;
+    case '?': return 596;
+    case '/': return 480;
+    case '=': return 629;
+    case '-': return 319;
+    case '\'': return 215;
+    case '"': return 380;
+    default: return 780;  // ~ (unrecognized pattern)
+    }
+}
+
+// One field of the title strip, shrunk until it fits.
+static void draw_field(const char *text, unsigned x, unsigned width, unsigned rgb) {
+    unsigned n = size_of(text), size = 14, sum = 0;
+    if (!n) {
+        draw_line_color("-", 1, x, TITLE_TOP+12, size, 6);
+        return;
+    }
+    for (unsigned i = 0; i < n; ++i)
+        sum += receive_advance(text[i]);
+    while (size > 7 && sum*size > width*64*15)
+        --size;
+    draw_rgb_line(text, n, x, TITLE_TOP+12, size, rgb);
+}
+
+static const uint16_t field_x[] = {2, 125, 193, 287, 325, 363};
+enum { WHITE = 0xffffffff };
+
+// Call signs in the received text: orange like the report.
+static void mark_calls(const char *line, unsigned n, uint32_t *rgb) {
+    for (unsigned at = 0; at < n; ) {
+        char w[14];
+        unsigned end = at, k = 0;
+        while (end < n && line[end] != ' ' && line[end] != '=' && line[end] != '?') {
+            if (k < 13) w[k++] = line[end];
+            ++end;
+        }
+        w[k] = 0;
+        if (k > 2 && end-at == k && !is_locator(w) && cwq_is_call(w) && fix_prefix(&window->fix, w) != 1)
+            for (; at < end; ++at) rgb[at] = RGB_TX;
+        at = end+1;
+    }
+}
+
+static void draw_strip(const Session *s) {
+    char field[5][CWQ_QTH+8], report[4];
+    uint32_t status = lock();
+    put(field[0], ext->call); put(field[1], ext->name); char *place = put(field[2], ext->qth);
+    unsigned land = !ext->qth[0] && !ext->loc[0];
+    if (land) put(place, ext->land);
+    else if (ext->loc[0]) put(ext->qth[0] ? put(place, " ") : place, ext->loc);
+    put(field[3], ext->rst);
+    unlock(status);
+    sent_report(field[4]);
+    if (!field[1][0]) put(field[1], "OM");
+    for (unsigned i = 0; i < 5; ++i)
+        draw_field(field[i], field_x[i]+4, field_x[i+1]-field_x[i]-8,
+                   i == 2 && land ? 0x909090ff : i < 3 ? WHITE : i == 3 ? RGB_RX : RGB_TX);  // grey: the country
+}
+
+static void draw_buttons(void) {
+    static const char names[] = "CQ\0\0\0RST\0\0INFO\0" "73";
+    for (unsigned i = 0; i < 4; ++i) {
+        const char *name = names+5*i;
+        unsigned x = BTN_X+BTN_W/2+(i&1)*BTN_DX, y = BTN_Y+22+(i>>1)*BTN_DY;
+        draw_center(name, size_of(name), x, y, 14, 15);
+    }
+}
+
+static void draw_my_page(void) {
+    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER";
+    const Ext *e = ext;
+    char mine[12], meter[] = "AUTO   now S0 (   )";
+    meter[12] = '0'+s_unit(e->level, 1);
+    digits(meter+18, e->level);
+    const char *const values[] = {my_call(mine) ? mine : "- (SET > My Station)", e->my_name, e->my_qth,
+                                  e->rst_fixed ? "599" : meter, e->auto_on ? "ON (CW)" : "OFF"};
+    for (unsigned i = 0; i < MY_ROWS; ++i) {
+        const char *label = labels+13*i, *value = *values[i] ? values[i] : "-";
+        draw_line(label, size_of(label), 9, 178+14*i, 12);
+        draw_line(value, size_of(value), 135, 178+14*i, 12);
+    }
+}
+
+static void draw_edit(void) {
+    const Ext *e = ext;
+    unsigned name = e->editing == EDIT_NAME, n = size_of(e->edit);
+    draw_line(name ? "MY NAME" : "MY QTH", name ? 7 : 6, 9, TITLE_TOP+12, 14);
+    draw_line(e->edit, n, 90, TITLE_TOP+12, 14);
+    for (unsigned i = 0, x = 90*64; i <= n; ++i) {
+        if (i == n) draw_line("|", 1, x>>6, TITLE_TOP+12, 14);
+        x += receive_advance(e->edit[i])*15 >> 4;  // 14/15 of the size-15 advance
+    }
+    const char *key = grid_keys;
+    for (unsigned y = 0; y < 3; ++y)
+        for (unsigned x = 0; x < GRID_N; ++x)
+            draw_center(key++, 1, GRID_X+GRID_W/2+x*GRID_W, GRID_Y+17+y*GRID_H, 15, 15);
+    draw_key("DEL", 3, 0, 15);
+    draw_key("SPACE", 5, 1, 15);
+    draw_key("CLEAR", 5, 2, 15);
+    draw_key("CANCEL", 6, 3, 15);
+    draw_key("OK", 2, 4, 15);
+}
+
+void cw_lab_draw(void) {
+    const Session *s = session;
+    RxPage page;
+    uint32_t status = lock();
+    unsigned active = s->active, held = s->held;
+    unsigned mode = s->speed_mode, picker = s->speed_picker, setup = s->setup;
+    unsigned adjust = s->adjust, menu_two = s->menu_two, filter_mode = s->filter_mode;
+    unsigned hz = s->fix_hz;
+    unsigned threshold = s->threshold, manual = s->manual_threshold;
+    unsigned dot = mode == LOCK ? s->locked_dot : s->auto_dot;
+    rx_page_copy(&page, held ? &rx_text->held : &rx_text->live);
+    unlock(status);
+    if (!active)
+        return;
+    if (ext->editing) {
+        draw_edit();
+        return;
+    }
+    draw_buttons();
+    char width[] = "    ";
+    digits(width+4, hz);
+    draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 177, 12);
+    draw_strip(s);
+    if (menu_two == 2 && !picker && !setup) {
+        draw_my_page();
+        page.rows = 0;
+    }
+    const unsigned visible_rows = picker || setup ? 2u : 4u;
+    const unsigned first_row = 182, row_step = 16;
+    for (unsigned row = 0; row < page.rows && row < visible_rows; ++row) {
+        unsigned n = page.length_at[row];
+        char *line = page.text+page.start[row];
+        uint32_t rgb[n];
+        for (unsigned i = 0; i < n; ++i) {
+            rgb[i] = line[i] & TX_MARK ? RGB_TX : RGB_RX;
+            line[i] &= 0x7f;
+        }
+        mark_calls(line, n, rgb);
+        draw_painted(line, n, 8, first_row+row_step*row, 15, rgb);
+    }
+    char speed[] = " -- WPM";
+    if ((mode == MANUAL && key_half_ms()) || (mode != MANUAL && dot)) {
+        // The detector has 10 ms resolution. Avoid a division routine in the lab ELF.
+        unsigned wpm;
+        if (mode == MANUAL) {
+            wpm = ((unsigned (*)(void))0x20060358)();
+        } else {
+            wpm = 0;
+            for (unsigned ticks = 120 + dot/2; ticks >= dot; ticks -= dot)
+                ++wpm;
+        }
+        if (wpm >= 100) {
+            speed[0] = '1';
+            wpm -= 100;
+        }
+        speed[1] = wpm >= 10 || speed[0] != ' ' ? '0' : ' ';
+        for (; wpm >= 10; wpm -= 10)
+            ++speed[1];
+        speed[2] = '0' + wpm;
+    }
+    // Disabled labels preserve the reference positions without implying a function.
+    if (adjust) {
+        draw_key("THRESH", 6, 0, 15);
+        draw_key("SPEED", 5, 2, 15);
+        draw_key("ADJ", 3, 3, 15);
+    } else if (menu_two == 2) {
+        draw_key("< 3 >", 5, 0, 15);
+        draw_key("EDIT", 4, 1, 15);
+        draw_key("UP", 2, 2, 15);
+        draw_key("DOWN", 4, 3, 15);
+    } else if (menu_two) {
+        draw_key("< 2 >", 5, 0, 15);
+        draw_key("ADJ", 3, 3, 15);
+    } else {
+        draw_key("< 1 >", 5, 0, 15);
+        draw_key("HOLD/CLR", 8, 1, 15);
+        draw_key("TX MEM", 6, 3, 6);
+        static const char levels[] = "NO AI\0        Autofill\0     A-fill+Cor";
+        const char *name = levels+14*ext->ai;
+        draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, ext->ai > 1 ? 12 : 15, ext->ai ? 15 : 6);
+    }
+    draw_key("BW", 2, 4, 15);
+    draw_center(speed + (speed[0] == ' '), speed[0] == ' ' ? 6 : 7, 449, TITLE_TOP+12, 11, 15);
+    const char *const modes[] = {"AUTO", "LOCK", "MANUAL"};
+    // Next to the speed; HOLD takes the place of the mode while the text is frozen.
+    if (held)
+        draw_line_color("HOLD", 4, 389, TITLE_TOP+12, 11, 53);
+    else
+        draw_line(modes[mode], mode == MANUAL ? 6 : 4, mode == MANUAL ? 366 : 384, TITLE_TOP+12, 11);
+    if (picker) {
+        draw_line("SPEED", 5, PICK_X+7, PICK_Y-4, 11);
+        for (unsigned i = 0; i < 3; ++i)
+            draw_center(modes[i], i == MANUAL ? 6 : 4, PICK_X+PICK_W/2+i*PICK_W, PICK_Y+14, 11, 15);
+    } else if (setup == SETUP_THRESH) {
+        char label[] = "THRESH     ";
+        digits(label+11, threshold);
+        if (filter_mode != FILTER_WIDE) {
+            draw_line(label, sizeof label-1, PICK_X+7, PICK_Y-4, 11);
+            draw_line(manual ? "MANUAL" : "AUTO", manual ? 6 : 4, 24, 231, 11);
+            draw_line("-", 1, 147, 231, 11);
+            draw_line("+", 1, 233, 231, 11);
+        } else {
+            draw_line("THRESH: NOT IN WIDE", 19, PICK_X+7, PICK_Y-4, 11);
+        }
+    }
+}
+
+#include "cw-fall-pixels.h"
+
+static unsigned power_at(const uint8_t *levels, unsigned scaled) {
+    unsigned bin = scaled >> 8, frac = scaled & 255;
+    return bin == CW_SPECTRUM_BINS-1 ? levels[bin] :
+           (levels[bin]*(256-frac) + levels[bin+1]*frac) >> 8;
+}
+
+static uint16_t rgb565(unsigned rgba) {
+    return ((rgba >> 16) & 0xf800) | ((rgba >> 13) & 0x7e0) | ((rgba >> 11) & 0x1f);
+}
+
+// Spectrum line and waterfall, on the original redraw thread.
+static void fall_draw(void) {
+    uint8_t rows[HISTORY][CW_SPECTRUM_BINS];
+    uint32_t status = lock();
+    int live = receiving(session);
+    unsigned hz = live ? session->fix_hz | session->tracked_hz : 0;
+    unsigned history = live ? spectrum->count : 0;
+    uint16_t fft_color = rgb565(RGB_FFT);
+    FallStamp stamp = {session->generation, session->fed, hz, live ? 2u : 1u};
+    const FallStamp *old = &session->fall_stamp;
+    uint32_t now = hold_now();
+    if (stamp.generation == old->generation && stamp.hz == old->hz &&
+        stamp.live == old->live) {
+        // RF frames also call us. Cap actual raster work, not just dirty requests.
+#ifdef CW_RTX
+        if (stamp.fed == old->fed || now - session->fall_at < FALL_INTERVAL_MS) {
+#else
+        if (stamp.fed == old->fed) {
+#endif
+            unlock(status);
+            return;
+        }
+    }
+    unsigned at = spectrum->next;
+    for (unsigned y = 0; y < history; ++y) {
+        at = at ? at-1 : HISTORY-1;
+        for (unsigned bin = 0; bin < CW_SPECTRUM_BINS; ++bin)
+            rows[y][bin] = spectrum->row[at][bin];
+    }
+    unlock(status);
+
+    // Both canvas bases are 32-bit aligned. Clear two RGB565 pixels at once;
+    // may_alias keeps the halfword/word views explicit to the compiler.
+    typedef uint32_t CanvasPair __attribute__((may_alias));
+    CanvasPair *pairs = (CanvasPair *)canvas;
+    for (unsigned i = 0; i < sizeof(FallCanvas)/sizeof(CanvasPair); ++i)
+        pairs[i] = 0;
+    unsigned fft_previous = FFT_H-1;
+    for (unsigned x = 0; x < FFT_W; ++x) {
+        unsigned position = fft_positions[x];
+        unsigned level = history ? power_at(rows[0], position) : 0;
+        unsigned fft_next = FFT_H-1 - ((level*(FFT_H-2)*257 + 257) >> 16);
+        if (!x)
+            fft_previous = fft_next;
+        for (unsigned y = fft_next < fft_previous ? fft_next : fft_previous;
+             y <= (fft_next > fft_previous ? fft_next : fft_previous); ++y)
+            canvas[y][x] = fft_color;
+        fft_previous = fft_next;
+        for (unsigned y = 0; y < history; ++y)
+            canvas[FFT_H+y][x] = waterfall_palette[power_at(rows[y], position)];
+    }
+    if (hz) {
+        unsigned marker = ((hz-300)*(FFT_W-1)+475)/950;
+        for (unsigned y = 6; y < FALL_H; y += 4)
+            canvas[y][marker] = 0xffff;
+    }
+#if defined(CW_RTX) && defined(CW_STOCK_CANVAS)
+    // Stock 0x20148164 cleans CPU pixels before vgWritePixels consumes them.
+    uintptr_t end = (uintptr_t)canvas + sizeof(FallCanvas);
+    for (uintptr_t line = (uintptr_t)canvas & ~(uintptr_t)31; line < end; line += 32)
+        __asm__ volatile ("mcr p15, 0, %0, c7, c10, 1\n\tdmb sy" :: "r"(line) : "memory");
+    __asm__ volatile ("dsb sy" ::: "memory");
+#endif
+    // These keys describe the snapshot, even if the worker advanced while drawing.
+    session->fall_stamp = stamp;
+    session->fall_at = now;
+}
+
+#ifdef CW_RTX
+// Only the waterfall needs RGB565 scratch; the graphics backend fills the rest.
+static void fill_rect(const float *rgba, int x, int y, int w, int h) {
+    ((void (*)(unsigned, unsigned, const float *))0x202632d7)(0x1121, 4, rgba);
+    ((void (*)(int, int, int, int))0x20263713)(x, 272-y-h, w, h);
+}
+
+static void blit_cw_rect(const uint16_t *target, int left, int top, int right, int bottom) {
+    enum { WIDTH = 480 };
+    typedef void (*Blit)(const uint16_t *, int, unsigned, int, int, int, int);
+    ((Blit)0x20263bf7)(target + (bottom-1)*WIDTH + left, -WIDTH*2, 3,
+                      left, PANEL_BOTTOM-bottom, right-left, bottom-top);
+}
+
+void cw_rtx_draw(void) {
+    enum { WIDTH = 480 };
+    typedef unsigned (*Select)(unsigned, unsigned);
+    typedef void (*Blit)(const uint16_t *, int, unsigned, int, int, int, int);
+    const Blit blit = (Blit)0x20263bf7;
+    const unsigned offscreen = ((unsigned (*)(void))0x2019526c)();
+    const unsigned display = ((unsigned (*)(void))0x20194cf4)();
+    if (!offscreen || !display)
+        return;
+#ifdef CW_STOCK_CANVAS
+    FallCanvas **fall = (FallCanvas **)(STATE_BASE+0x714);
+    if (!session->active && *fall) {
+        ((void (*)(void *))0x20127b5c)(canvas_allocation);
+        canvas_allocation = 0;
+        *fall = 0;
+        session->fall_stamp.live = 0;
+    }
+#endif
+    if (!session->active) {
+#ifndef CW_MERGED_ENTRY
+        if (!cw_mode() || U8(0x203807dd) != 5 || U8(0x204bab5d) != 2 || U8(0x204bd24b) != 1 ||
+            U8(0x203e84c9) || U8(0x203e84ca) || !((Select)0x20195290)(offscreen, 18))
+            return;
+        float saved[4];
+        const float border[] = {77/255.0f, 77/255.0f, 77/255.0f, 1};
+        const float background[] = {26/255.0f, 26/255.0f, 26/255.0f, 1};
+        ((void (*)(unsigned, unsigned, float *))0x20263385)(0x1121, 4, saved);
+        fill_rect(border, 9, 229, 141, 37);
+        fill_rect(background, 10, 230, 139, 35);
+        ((void (*)(unsigned, unsigned, const float *))0x202632d7)(0x1121, 4, saved);
+        draw_line("CW DECODE", 9, 32, 252, 15);
+        if (((Select)0x20194cfc)(display, U8(0x20380cbc))) {
+            const uint16_t *target = *(const uint16_t **)((unsigned (*)(unsigned))0x20195274)(18);
+            blit(target + 265*WIDTH + 9, -WIDTH*2, 3, 9, 272-266, 141, 37);
+        }
+#endif
+        return;
+    }
+
+    // A stock screen can take over before the next input poll closes CW.
+    if (U8(0x204bab5d) != 1 || stock_popup())
+        return;
+
+#ifdef CW_STOCK_CANVAS
+    if (!*fall) {
+        void *raw = ((void *(*)(unsigned))0x20127b0c)(sizeof(FallCanvas) + FALL_ALIGN_EXTRA);
+        if (raw) {
+            canvas_allocation = raw;
+            // Heap guarantees 8-byte alignment; the last RGB565 row is the original blitter's source.
+            *fall = (FallCanvas *)((((uintptr_t)raw + 15u) & ~31u) + 16u);
+        }
+    }
+    if (!*fall)
+        return;
+#endif
+    fall_draw();
+    if (!((Select)0x20195290)(offscreen, 18))
+        return;
+    float saved[4];
+    const float background[] = {0, 0, 0, 1};
+    const float title[] = {41/255.0f, 40/255.0f, 41/255.0f, 1};
+    const float border[] = {74/255.0f, 73/255.0f, 74/255.0f, 1};
+    ((void (*)(unsigned, unsigned, float *))0x20263385)(0x1121, 4, saved);
+    fill_rect(background, 0, TITLE_TOP, WIDTH, 16);
+    fill_rect(background, 0, TITLE_TOP+16, WIDTH, PANEL_BOTTOM-TITLE_TOP-16);
+    cw_lab_title_strip();  // Stock RTTY title strip.
+    const unsigned dividers[] = {2, 287, 382, 478};
+    for (unsigned i = 0; i < 4; ++i)
+        fill_rect(border, dividers[i], TITLE_TOP+16, 1, BODY_BOTTOM-TITLE_TOP-16);
+    fill_rect(border, 2, BODY_BOTTOM-1, WIDTH-3, 1);
+    static const float edge[] = {.35f, .51f, .71f, 1}, tile[] = {.15f, .227f, .33f, 1}, hot[] = {.59f, .314f, 0, 1},
+                       row[] = {.157f, .275f, .43f, 1};
+    const unsigned lit = ext->tx_on ? ext->tx_key : ext->press;
+    if (ext->editing) {
+        fill_rect(background, 0, TITLE_TOP+16, WIDTH, PANEL_BOTTOM-TITLE_TOP-16);
+        fill_rect(border, GRID_X-1, GRID_Y-1, GRID_N*GRID_W+1, 3*GRID_H+1);
+        for (unsigned y = 0; y < 3; ++y)
+            for (unsigned x = 0; x < GRID_N; ++x)
+                fill_rect(title, GRID_X+x*GRID_W, GRID_Y+y*GRID_H, GRID_W-1, GRID_H-1);
+    } else for (unsigned i = 0; i < 4; ++i) {
+        unsigned x = BTN_X+(i&1)*BTN_DX, y = BTN_Y+(i>>1)*BTN_DY;
+        fill_rect(edge, x, y, BTN_W, BTN_H);
+        fill_rect(lit == K_CQ+i ? hot : tile, x+1, y+1, BTN_W-2, BTN_H-2);
+    }
+    if (!ext->editing) {
+        if (lit == K_CALL)
+            fill_rect(hot, 2, TITLE_TOP, field_x[1]-3, 16);
+        for (unsigned i = 1; i < 6; ++i)
+            fill_rect(border, field_x[i], TITLE_TOP+1, 1, 14);
+    }
+    if (ext->editing) {
+    } else if (session->speed_picker || session->setup) {
+        unsigned selected = session->speed_picker ? session->speed_mode : 0;
+        fill_rect(title, PICK_X, PICK_Y-15, 3*PICK_W, 15);
+        for (unsigned i = 0; i < 3; ++i) {
+            fill_rect(border, PICK_X+i*PICK_W, PICK_Y, PICK_W, PICK_H);
+            fill_rect(i == selected ? border : title,
+                      PICK_X+i*PICK_W+1, PICK_Y+1, PICK_W-2, PICK_H-2);
+        }
+    }
+    else if (session->menu_two == 2)
+        fill_rect(row, 4, BTN_Y+14*ext->row, 282, 14);
+    ((void (*)(unsigned, unsigned, const float *))0x202632d7)(0x1121, 4, saved);
+    if (!ext->editing)
+        blit(canvas[FALL_H-1], -FALL_W*2, 3, FALL_X, 272-FALL_Y-FALL_H, FFT_W, FALL_H);
+    cw_lab_softkeys();
+    cw_lab_draw();
+    // Finish the producer while its offscreen context is current. The display
+    // copy must not sample a surface with outstanding GPU writes.
+    ((void (*)(void))0x20263275)();
+    if (!((Select)0x20194cfc)(display, U8(0x20380cbc)))
+        return;
+    const uint16_t *target = *(const uint16_t **)((unsigned (*)(unsigned))0x20195274)(18);
+    int right = stock_multi_drawn() ? MULTI_LEFT : WIDTH;
+    int left = stock_af_drawn() ? AF_RIGHT : 0;
+    if (stock_twin_drawn()) {
+        blit_cw_rect(target, left, TITLE_TOP, right, TWIN_TOP);
+        blit_cw_rect(target, left, TWIN_TOP, TWIN_LEFT, TWIN_BOTTOM);
+        blit_cw_rect(target, TWIN_RIGHT, TWIN_TOP, right, TWIN_BOTTOM);
+        blit_cw_rect(target, left, TWIN_BOTTOM, right, PANEL_BOTTOM);
+    } else {
+        blit_cw_rect(target, left, TITLE_TOP, right, PANEL_BOTTOM);
+    }
+    if (left)
+        blit_cw_rect(target, 0, TITLE_TOP, left, AF_TOP);
+    // Match stock copy/restore ordering; the original final finish precedes VDC submit.
+#ifdef CW_MERGED_ENTRY
+    // The next original frame creates its text objects in the offscreen context.
+    ((Select)0x20195290)(offscreen, 18);
+#endif
+}
+#endif

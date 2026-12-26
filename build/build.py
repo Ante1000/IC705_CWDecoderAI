@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Compile src/ and write patch/cwl4.patch.
+
+    python3 build.py 705E140.dat 705E140V1-10-0.dat
+
+Needs arm-none-eabi-gcc and binutils (Debian/Ubuntu: apt install gcc-arm-none-eabi).
+The two .dat files are the same as for patch/ic705_cw_patch.py.
+A different compiler version gives a different, untested program.
+"""
+import hashlib,json,os,struct,subprocess,sys,tempfile,zlib
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+S=ROOT+'/src'
+sys.path.insert(0,ROOT+'/patch')
+import ic705_cw_patch as P
+O=tempfile.mkdtemp(prefix='cwl4-')
+B=0x20005000
+C=('arm-none-eabi-gcc -Wall -Wno-unused-variable -mcpu=cortex-a9 -mfloat-abi=soft -mfpu=neon -mthumb -Oz -fno-inline-functions-called-once -ffreestanding -fno-builtin '
+   '-ffunction-sections -fdata-sections -DCW_RTX -DCW_STOCK_CANVAS -DCW_STOCK_STATE -DCW_MERGED_ENTRY -c').split()
+A='arm-none-eabi-gcc -mcpu=cortex-a9 -mfpu=neon -c -Wa,--defsym,CW_RTX_DRAW=1 -Wa,--defsym,CW_RTX_ALLOC_STATE=1 -Wa,--defsym,CW_SIM_BOOT=1 -Wa,--defsym,CW_MERGED_ENTRY=1'.split()
+def sh(*a): subprocess.run(a,check=True)
+def sections(path):
+    d=open(path,'rb').read();sho,=struct.unpack_from('<I',d,32);n,sx=struct.unpack_from('<HH',d,48)
+    h=[struct.unpack_from('<10I',d,sho+40*i) for i in range(n)];st=h[sx][4]
+    return [(d[st+x[0]:d.index(b'\0',st+x[0])].decode(),x[1],x[2],x[3],d[x[4]:x[4]+x[5]] if x[1]!=8 else b'',x[5],x[8]) for x in h]
+LO,HI=0x2036a000,0x2037f000
+TABLE,STRIDE,COUNT=0x202e66b0,72,277
+REFS=(0x200cde6c,0x200cfc64,0x200d1a6c,0x200d35c0,0x20140c04)
+OB=('bridge','worker','label','keys','panel','cwq','cwfix','cwlm','cwlists')
+def bl(site,to): return struct.pack('<I',0xeb000000|((to-site-8)>>2)&0xffffff)
+def image(stock):
+    for f in('keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwlists.c'): sh(*C,*(['-O2'] if f=='cwlm.c' else []),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
+    for f in('bridge','worker','label'): sh(*A,'-Wa,--defsym,LEAN=1',S+f'/{f}.s','-o',O+f'/{f}.o')
+    items=[]
+    for o in OB:
+        for nm,ty,fl,_,dat,sz,al in sections(O+f'/{o}.o'):
+            if not(fl&2) or not sz or nm in('.fix.2036cbe0','.fix.2036cdc8'): continue
+            assert not(fl&1),('writable data',o,nm)
+            items.append((o,nm))
+    ld=f'SECTIONS {{ .cw {LO:#x} : {{\n'+''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items)+' . = ALIGN(4); }\n /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
+    ld=ld.replace('*(.fix.*) ','')
+    open(O+'/p.ld','w').write(ld)
+    sh('arm-none-eabi-ld','-T',O+'/p.ld','--build-id=none','-o',O+'/p.elf',*[O+f'/{o}.o' for o in OB])
+    sym={l.split()[2]:int(l.split()[0],16) for l in subprocess.run(['arm-none-eabi-nm',O+'/p.elf'],capture_output=True,text=True).stdout.splitlines() if len(l.split())==3}
+    code=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.cw')
+    # The original 277 selector records + one KEYER / CW DECODE selector and its two rows (BI1BIF's recipe).
+    at=LO+len(code);t=TABLE-B;tab=bytearray(stock[t:t+STRIDE*COUNT]);rec=lambda i:bytearray(tab[i*STRIDE:(i+1)*STRIDE])
+    assert tab[-28:-24]==b'\1\1\0\0' and stock[t+len(tab)+44:t+len(tab)+48]!=b'\1\1\0\0'
+    par,key,dec=(rec(i) for i in(12,0x5d,0x5e));assert par[:2]==b'\0\2'
+    after=at+len(tab)+3*STRIDE;data=bytearray();st=[]
+    for l in(b'KEYER/DECODE',b'KEYER',b'CW DECODE'): st.append(after+len(data));data+=l+b'\0'
+    data+=bytes(len(data)%2);rows=after+len(data);data+=struct.pack('<HH',COUNT+1,COUNT+2)
+    par[1]=1;par[28]|=1
+    for d,p in((par,{12:sym['cw_picker_select']|1,32:sym['cw_picker_choice'],48:st[0],56:st[0],68:rows}),(key,{8:0,52:st[1],60:st[1]}),(dec,{8:0,52:st[2],60:st[2]})):
+        for o,v in p.items(): d[o:o+4]=struct.pack('<I',v)
+        tab+=d
+    m=bytearray(stock);assert B+len(m)<=LO
+    m+=bytes(LO-B-len(m))+code+tab+data;m+=bytes(-len(m)%4);assert B+len(m)<=HI,hex(B+len(m))
+    changed=[]
+    def put(a,new,was):
+        assert stock[a-B:a-B+4]==was,(hex(a),stock[a-B:a-B+4].hex(),was.hex());m[a-B:a-B+4]=new;changed.append(a)
+    def hook(a,name,was):
+        to=sym[name];assert to%4==0,name;put(a,struct.pack('<I',0xea000000|((to-a-8)>>2)&0xffffff),was)
+    h=bytes.fromhex
+    hook(0x2007f074,'cw_touch_bridge',bl(0x2007f074,0x201086e0));hook(0x2007f10c,'cw_input_bridge',bl(0x2007f10c,0x2007d45c))
+    hook(0x2010ff90,'cw_pcm_bridge',h('0040a0e3'));hook(0x2013d58c,'cw_rtx_draw_bridge',stock[0x2013d58c-B:0x2013d590-B])
+    w,=struct.unpack('<I',stock[0x2013d58c-B:0x2013d590-B]);assert w&0xfffff000==0xe59f0000 and stock[0x2013d594+(w&0xfff)-B:][:4]==struct.pack('<I',0x20380c98)
+    hook(0x200d4fd4,'cw_sim_boot',bl(0x200d4fd4,0x2011e024));hook(0x200878f8,'cw_open_entry',h('0d00a0e3'));hook(0x200cddec,'cw_picker_empty_row',h('470055e3'))
+    for a in REFS: put(a,struct.pack('<I',at),struct.pack('<I',TABLE))
+    put(0x200cdd94,struct.pack('<I',0xe1d520b0),struct.pack('<I',0xe5d52000))
+    for a,name,was in((0x202e2bc4,'cw_key_call',0x20083f14),(0x202e2c14,'cw_key_mpad',0x20084a00),(0x202e2c1c,'cw_key_scan',0x200e8114)): put(a,struct.pack('<I',sym[name]|1),struct.pack('<I',was))
+    # 60 m: Icom's European tables hold 5.255-5.405 MHz but the code skips a range that starts at 5255000. Only the amateur part.
+    for t in(0x20301124,0x20301198):
+        a=next(a for a in range(t,t+0x74,8) if stock[a-B:a-B+8]==struct.pack('<II',5255000,5405000))
+        put(a,struct.pack('<I',5351500),struct.pack('<I',5255000));put(a+4,struct.pack('<I',5366500),struct.pack('<I',5405000))
+    hook(0x200845c0,'cw_band_bridge',h('f0472de9'));put(0x20130a24,bl(0x20130a24,sym['cw_tile_bridge']),bl(0x20130a24,0x2013009c))
+    put(0x20085104,struct.pack('<I',sym['cw_tile_held']|1),struct.pack('<I',0x20084728))
+    zones=stock[0x2030b818-B:0x2030b818-B+0x11*4]+struct.pack('<I',sym['cw_tile_zone'])
+    put(0x2030a144,struct.pack('<I',B+len(m)),struct.pack('<I',0x2030b818));put(0x2030a148,struct.pack('<I',0x12),struct.pack('<I',0x11));m+=zones
+    put(0x2030a22c+4*12,struct.pack('<I',0xf0069),bytes(4))  # touch code 12 is used by nothing
+    hook(0x20164750,'slot_label_boot',stock[0x20164750-B:0x20164754-B]);hook(0x20180f44,'slot_label_page',bl(0x20180f44,0x2014277c))
+    n=[a for a in range(0,len(stock),4) if stock[a:a+4]!=m[a:a+4]];assert sorted(B+a for a in n)==sorted(changed)
+    print('our code',len(code),'selector table',len(tab)+len(data),'| changed Icom instructions/pointers:',len(changed),'| end',hex(B+len(m)))
+    return bytes(m),len(code)
+def patch(s,m,code):
+    """Our code and the changed words; the moved tables are only described, not stored."""
+    T=TABLE;tab=STRIDE*COUNT;t0=LO+code
+    words=[(B+a,*struct.unpack('<I',s[a:a+4]),*struct.unpack('<I',m[a:a+4])) for a in range(0,len(s),4) if s[a:a+4]!=m[a:a+4]]
+    end=B+len(m);zo=0x2030b818;zn=0x11*4;z=end-zn-4
+    assert m[z-B:z-B+zn]==s[zo-B:zo-B+zn]
+    copies=[(t0,T,tab),(t0+tab,T+72*12,72),(t0+tab+72,T+72*0x5d,72),(t0+tab+144,T+72*0x5e,72),(z,zo,zn)]
+    blob=bytearray(m[LO-B:LO-B+code]);pieces=[(LO,code,0)]
+    rest=(t0+tab+216,z);pieces.append((rest[0],rest[1]-rest[0],len(blob)));blob+=m[rest[0]-B:rest[1]-B]
+    g=bytearray(len(m));fix=[]
+    for to,fr,n in copies:
+        a=s[fr-B:fr-B+n];b=m[to-B:to-B+n];i=0
+        while i<n:
+            if a[i]!=b[i]:
+                j=i
+                while j<n and a[j]!=b[j]: j+=1
+                fix.append((to+i,len(blob),j-i));blob+=b[i:j];i=j
+            else: i+=1
+    fix.append((end-4,len(blob),4));blob+=m[-4:]
+    pieces.append((end-4,4,len(blob)-4))
+    info=dict(name='705E140CWL4.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    return info,bytes(blob)
+def write(info,blob,to):
+    j=json.dumps(info).encode()
+    data=struct.pack('<I',len(j))+j+zlib.compress(blob,9)
+    if to: open(to,'wb').write(data)
+    return data
+if __name__=='__main__':
+    if len(sys.argv)!=3: sys.exit(__doc__)
+    icom,base=(open(f,'rb').read() for f in sys.argv[1:])
+    if P.sha(icom)!=P.STOCK or P.sha(base)!=P.BI1BIF: sys.exit('Not the expected .dat files; see patch/ic705_cw_patch.py.')
+    f=P.plain(icom);n,full=struct.unpack_from('<II',f,P.BOOT);stock=P.unpack(f[P.BOOT+8:P.BOOT+8+n],full)
+    m,code=image(stock);info,blob=patch(stock,m,code)
+    assert P.program(stock,info,blob)==m
+    info['dat']=P.finish(base,m)[1]
+    write(info,blob,ROOT+'/patch/cwl4.patch');print('written: patch/cwl4.patch')

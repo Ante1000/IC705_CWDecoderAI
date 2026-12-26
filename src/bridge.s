@@ -1,0 +1,244 @@
+.syntax unified
+.arm
+.text
+
+.ifdef CW_MERGED_ENTRY
+.balign 4
+.global cw_picker_choice
+cw_picker_choice:
+    .word 0
+
+.global cw_picker_empty_row
+cw_picker_empty_row:
+    movw r0, #65535
+    cmp r5, r0
+    ldreq pc, =0x200ce31c @ Preserve the blank marker without indexing the table at 0xffff.
+    cmp r5, #71         @ Reissue the stock comparison for real rows.
+    ldr pc, =0x200cddf0
+.endif
+
+.macro save
+    push {r0-r4, lr}
+    mrs r4, cpsr
+    push {r4, r5}
+.endm
+
+.macro restore
+    pop {r4, r5}
+    msr APSR_nzcvqg, r4
+    pop {r0-r4, lr}
+.endm
+
+.macro skip_before_cw_init label
+    .ifdef CW_SIM_BOOT
+    ldr r4, =cw_state_anchor
+    ldr r4, [r4]
+    cmp r4, #0
+    beq \label
+    .endif
+.endm
+
+.global cw_touch_bridge
+cw_touch_bridge:
+    save
+    skip_before_cw_init 1f
+    bl cw_lab_touch
+    cmp r0, #0
+    beq 1f
+    restore
+    mov r0, #0
+    ldr pc, =0x2007f078
+1:
+    restore
+    @ Reissue the stock BL at 0x2007f074 for all other samples.
+    ldr lr, =0x2007f078
+    ldr pc, =0x201086e0
+
+.global cw_input_bridge
+cw_input_bridge:
+    save
+    skip_before_cw_init 1f
+    bl cw_lab_input
+1:
+    restore
+    @ Reissue the stock BL at 0x2007f10c.
+    ldr lr, =0x2007f110
+    ldr pc, =0x2007d45c
+
+.global cw_pcm_bridge
+cw_pcm_bridge:
+    save
+    skip_before_cw_init 1f
+    add r0, sp, #40
+    bl cw_lab_pcm
+1:
+    restore
+    @ Reissue the stock MOV at 0x2010ff90, then resume.
+    mov r4, #0
+    ldr pc, =0x2010ff94
+
+.ifdef CW_RX_DIAGNOSTICS
+.global cw_diag_raw_bridge
+cw_diag_raw_bridge:
+    save
+    skip_before_cw_init 1f
+    add r0, sp, #64             @ Original SP + 32, before the stock 6:1 copy.
+    bl cw_diag_raw
+1:
+    restore
+    ldr r0, [sp, #4]           @ Original AUDIO SCOPE flag load.
+    ldr pc, =0x2010ff1c
+.endif
+
+.ifdef CW_RTX_DRAW
+.global cw_rtx_draw_bridge
+cw_rtx_draw_bridge:
+    save
+    skip_before_cw_init 1f
+    push {r5, r12}
+    vpush {d0-d7}
+    vpush {d16-d31}
+    vmrs r4, fpscr
+    push {r4, r5}
+    bl cw_rtx_draw
+    pop {r4, r5}
+    vmsr fpscr, r4
+    vpop {d16-d31}
+    vpop {d0-d7}
+    pop {r5, r12}
+1:
+    restore
+    @ Reissue the load immediately after stock frame composition.
+    ldr r0, =0x20380c98
+    ldr pc, =0x2013d590
+.endif
+
+.ifdef CW_SIM_BOOT
+.global cw_sim_boot
+cw_sim_boot:
+    save
+    and r0, r4, #0xbf
+    cmp r0, #0x1f
+    bne 2f
+    skip_before_cw_init 1f
+    b 2f
+1:
+    ldr r0, =0x20381e90
+    ldr r0, [r0]                @ Current RTX thread
+    cmp r0, #0
+    beq 2f
+    ldrb r0, [r0, #2]
+    cmp r0, #0xf4               @ Original main task
+    bne 2f
+    ldr r0, =0x20380cc4
+    ldr r0, [r0]                @ UI thread created by stock startup
+    cmp r0, #0
+    beq 2f
+    ldrb r0, [r0, #2]
+    cmp r0, #0xee
+    bne 2f
+
+    ldr r0, =0x25000            @ panel state 6400, then Line (dictionary, text window) and the audio queue
+    ldr ip, =0x20127b0c
+    blx ip
+    cmp r0, #0
+    beq 2f
+    mov r5, r0
+    mov r1, #0
+    ldr r2, =0x25000
+3:
+    subs r2, r2, #4
+    str r1, [r5, r2]
+    bne 3b
+    add r0, r5, #0x700
+    ldr r2, =cw_rtx_worker
+    str r2, [r0, #4]           @ State + 0x704: original RTX thread descriptor.
+    mov r2, #0xe8
+    str r2, [r0, #8]
+    mov r2, #1
+    str r2, [r0, #12]
+    mov r2, #4096
+    str r2, [r0, #16]
+    add r0, r0, #4
+    ldr ip, =0x202d49a1
+    blx ip
+    cmp r0, #0
+    beq 4f
+    str r0, [r5, #0x700]
+    ldr r4, =cw_state_anchor
+    str r5, [r4]
+    b 2f
+4:
+    mov r0, r5
+    ldr ip, =0x20127b5c
+    blx ip
+2:
+    restore
+    @ Resume the displaced original BL at 0x200d4fd4.
+    ldr lr, =0x200d4fd8
+    ldr pc, =0x2011e024
+.endif
+
+@ Stock ARM branches cannot reach Thumb code directly.
+.ltorg
+.global cw_open_entry
+cw_open_entry:
+    ldr pc, =cw_picker_open
+.global cw_work_entry
+cw_work_entry:
+    ldr pc, =cw_lab_work
+.ltorg
+.section .fix.2036cbe0,"ax"
+    ldr pc, [pc, #-4]
+    .word cw_picker_select
+.section .fix.2036cdc8,"ax"
+    ldr pc, [pc, #-4]
+    .word cw_lab_work
+
+.text
+@ 0x200845c0, Icom's change of band: ours first.
+.balign 4
+.global cw_band_bridge
+cw_band_bridge:
+    ldr ip, =cw_band
+    bx ip
+.global cw_band_stock
+.type cw_band_stock, %function
+cw_band_stock:
+    push {r4-r10, lr}
+    ldr pc, =0x200845c4
+
+@ BAND page: one more tile in the free cell below GENE. r5: whole page being drawn; r7, r8, r9: Icom's drawing constants.
+.global cw_tile_bridge
+cw_tile_bridge:
+    cmp r5, #0
+    beq 1f
+    mov r10, lr
+    mov r0, #34
+    strh r0, [sp, #0x60]
+    mov r0, #27
+    strh r0, [sp, #0x62]
+    mov r0, #0x2e
+    str r0, [sp, #8]
+    mov r0, #0x11
+    str r0, [sp, #4]
+    str r7, [sp, #0x14]
+    str r9, [sp, #0xc]
+    str r8, [sp, #0x10]
+    str r8, [sp]
+    mov r3, #4
+    ldr r2, =cw_tile_text
+    movw r1, #0x610
+    mov r0, #7
+    ldr ip, =0x2014277c
+    blx ip
+    mov lr, r10
+1:
+    ldr pc, =0x2013009c
+.global cw_tile_text
+cw_tile_text: .asciz "5.35"
+.balign 4
+.global cw_tile_zone
+cw_tile_zone: .hword 12, 284, 350, 222, 264
+.balign 4
+.ltorg

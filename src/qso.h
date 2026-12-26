@@ -1,0 +1,319 @@
+// QSO fields, one-touch CW sending, own data and auto-open. Lives after the author's 5 KiB of state.
+#define LINE_LOG
+#include "line.h"
+#include "cwlists.h"
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1b800, STATE_SIZE = 0x25000, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
+       BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
+       IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5,
+       GRID_X = 6, GRID_Y = 166, GRID_W = 36, GRID_H = 24, GRID_N = 13,
+       SLOTS = 4, SLOT_MS = 500, METER_MOST = 32, IDLE_MS = 1500, OVER_MS = 2200 };
+typedef struct {
+    char call[CWQ_CALL+1], name[CWQ_NAME+1], qth[CWQ_QTH+1], rst[4], loc[7], land[CTY_NAME+1];  // published under the lock
+    char my_name[NAME_MAX+1], my_qth[QTH_MAX+1], edit[QTH_MAX+1], tx[84];
+    uint8_t ready, auto_on, rst_fixed, row, editing;
+    volatile uint8_t io, clear_fields, tx_log, log_close;  // tx_log: characters sent, for the log
+    uint8_t loaded, half, want_open, press, tx_on, tx_key, tx_len, tx_put, tx_echo, tx_left, rx_newline;
+    uint32_t born, cw_at, cw_hz, press_at, slot_at, hz, commits, tx_seen, fresh_at;
+    uint8_t peak[SLOTS], slot, level;       // S-meter: highest value in each half second, and now
+    uint16_t mean_sum;
+    uint8_t mean_n, words_seen, calls_seen;
+    volatile uint8_t words, calls, ai;      // counted by the worker: words read, changes of the call field; ai: FIX_ level
+    char lead;
+    char file[96];
+    uint8_t narrow, narrow_mode, m60_ready, m60_at, m60[3][0x24];
+    uint32_t narrow_hz, retune_at;
+    RxPage page;                            // main task scratch: keep it off that stack
+} Ext;
+#define ext ((Ext *)(STATE_BASE+EXT_AT))
+#define window ((Line *)(STATE_BASE+LINE_AT))
+#define lists ((Lists *)(STATE_BASE+LISTS_AT))
+_Static_assert(sizeof(Ext) <= LINE_AT-EXT_AT && LINE_AT+sizeof(Line) <= LISTS_AT && LISTS_AT+sizeof(Lists) <= QUEUE_AT && QUEUE_AT+QUEUE*12 <= LOG_AT, "allocation of STATE_SIZE in bridge.s");
+
+static void rx_page_copy(RxPage *to, const RxPage *from);
+static void rx_page_layout(RxPage *p);
+static void rx_page_append(RxPage *p, char ch);
+
+// The compiler copies structures with this; there is no C library here.
+__attribute__((used, optimize("no-tree-loop-distribute-patterns")))
+void *memcpy(void *to, const void *from, size_t n) {
+    char *d = to;
+    const char *s = from;
+    while (n--) *d++ = *s++;
+    return to;
+}
+
+static unsigned size_of(const char *s) { unsigned n = 0; while (s[n]) ++n; return n; }
+static char *put(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
+
+// SET > My Station > My Call Sign: eight characters padded with blanks.
+static unsigned my_call(char *out) {
+    unsigned n = 0;
+    for (; n < 8 && U8(0x203e2499+n) > ' '; ++n) out[n] = U8(0x203e2499+n);
+    out[n] = 0;
+    return n;
+}
+
+// Worker: from inside the decoder.
+static void beat_in(unsigned mark, unsigned ticks, unsigned dot) { line_beat(window, mark, ticks, dot); }
+static void letter_in(char ch) { line_letter(window, ch); }
+
+// Report from the S-meter: nothing while there is no call.
+static unsigned s_unit(unsigned level, unsigned count) {
+    unsigned s = 0;
+    while (s < 9 && level*6u >= (2*s+1)*40*count) ++s;  // Icom scale: 120 is S9
+    return s;
+}
+static void sent_report(char out[4]) {
+    const Ext *e = ext;
+    unsigned s = s_unit(e->mean_sum, e->mean_n);
+    out[0] = 0;
+    if (!e->call[0] || (!e->rst_fixed && !e->mean_n)) return;
+    out[0] = '5'; out[1] = e->rst_fixed ? '9' : s ? '0'+s : '1'; out[2] = '9'; out[3] = 0;
+}
+
+// Tuned away or transmitted: the next quarter of a second still shows the old signal.
+static void meter_restart(uint32_t now) {
+    Ext *e = ext;
+    for (unsigned i = 0; i < SLOTS; ++i) e->peak[i] = 0;
+    e->fresh_at = now;
+}
+
+// Always measured while the receiver is on, whatever the decoder does.
+static void meter_poll(uint32_t now) {
+    Ext *e = ext;
+    if (U8(0x203809a1) & 0x30) {  // transmitting
+        e->level = 0;
+        meter_restart(now);
+        return;
+    }
+    unsigned level = ((unsigned (*)(unsigned))0x200b5c08)(0), raw = U16(0x203804f8)*241u >> 14;
+    if (raw > 255) raw = 255;
+    if (raw > level) level = raw;  // The variable behind the S-meter on the screen.
+    if (level > 255) level = 255;
+    e->level = level;
+    if (now-e->slot_at >= SLOT_MS) {
+        e->slot = (e->slot+1)%SLOTS;
+        e->peak[e->slot] = 0;
+        e->slot_at = now;
+    }
+    if (now-e->fresh_at > 250 && level > e->peak[e->slot]) e->peak[e->slot] = level;
+    unsigned call = e->calls_seen != e->calls;
+    if (e->words_seen == e->words && !call) return;
+    e->words_seen = e->words;
+    e->calls_seen = e->calls;
+    // The strength of the last two seconds: the mean of the high half seconds, without the pauses.
+    unsigned top = 0, sum = 0, n = 0;
+    for (unsigned i = 0; i < SLOTS; ++i) if (e->peak[i] > top) top = e->peak[i];
+    if (!top) top = level;
+    for (unsigned i = 0; i < SLOTS; ++i) if (e->peak[i]*4u >= top*3) { sum += e->peak[i]; ++n; }
+    if (!n) sum = top, n = 1;
+    level = 0;
+    while (sum >= n) { sum -= n; ++level; }
+    if (call) e->mean_sum = e->mean_n = 0;  // The call goes into its field: this is its report. Later words refine it.
+    if (e->mean_n == METER_MOST) e->mean_sum -= e->mean_sum/METER_MOST;
+    else ++e->mean_n;
+    e->mean_sum += level;
+}
+
+static void clear_fields(void) {
+    Ext *e = ext;
+    e->call[0] = e->name[0] = e->qth[0] = e->rst[0] = e->loc[0] = e->land[0] = 0;
+    e->clear_fields = 1;
+    e->mean_sum = e->mean_n = 0;
+    e->words_seen = e->words;
+    e->calls_seen = e->calls;
+    meter_restart(U32(0x20381e08));
+}
+
+static void wake_worker(void);
+static int differs(const char *a, const char *b) { while (*a && *a == *b) ++a, ++b; return *a != *b; }
+
+static void fields_of(const Cwq *q, const char **name, const char **qth) {
+    const char *own = q->call[0] ? lists_find(lists, q->call) : 0;
+    *name = q->name; *qth = q->qth;
+    if (own) {                              // One of the operator's regular stations.
+        if (*own) *name = own;
+        own += size_of(own)+1;
+        if (*own) *qth = own;
+    }
+}
+
+#include "rxlog.h"
+
+// Worker: put what was recognised into the fields.
+static void publish(void) {
+    Ext *e = ext;
+    const Cwq *q = &window->view;
+    const char *name, *qth, *land = q->call[0] ? lists_country_of(lists, q->call) : 0;
+    fields_of(q, &name, &qth);
+    uint32_t status = lock();
+    if (!e->clear_fields) {
+        int call = differs(e->call, q->call);
+        if (call || differs(e->name, name) || differs(e->qth, qth) || differs(e->rst, q->rst) || differs(e->loc, q->loc)) {
+            put(e->call, q->call); put(e->name, name); put(e->qth, qth); put(e->rst, q->rst);
+            put(e->loc, q->loc); put(e->land, land ? land : "");
+            e->hz = U32(0x20380714);  // Tuning away is measured from where the station was read.
+            if (call && q->call[0]) ++e->calls; else ++e->words;
+        }
+    }
+    unlock(status);
+}
+
+// Rewrite the end of the RX window: old text is what it shows there now.
+static void page_fix(RxPage *page, const char *old, unsigned on, const char *text, unsigned n, unsigned revision) {
+    unsigned same = 0, tail = 0, seen = 0, from;
+    while (same < on && same < n && old[same] == text[same]) ++same;
+    if (same == on && same == n) return;
+    for (;;) {
+        uint32_t status = lock();
+        uint32_t commits = ext->commits;
+        if (rx_text->revision != revision) { unlock(status); return; }
+        rx_page_copy(page, &rx_text->live);
+        unlock(status);
+        while (seen < on && seen < page->length && page->text[page->length-1-seen] == old[on-1-seen]) ++seen;
+        if (!seen) return;
+        if (on-same <= seen) {
+            page->length -= on-same;
+            from = same;
+        } else {                            // The change begins above the first row still shown.
+            while (tail < on && tail < n && old[on-1-tail] == text[n-1-tail]) ++tail;
+            if (tail >= seen) return;
+            page->length -= seen;
+            from = n > seen ? n-seen : 0;
+            while (from && from < n && text[from-1] != ' ') ++from;
+        }
+        rx_page_layout(page);
+        for (; from < n; ++from)
+            if (page->length || text[from] != ' ') rx_page_append(page, text[from]);
+        status = lock();
+        if (rx_text->revision == revision && ext->commits == commits) {
+            ++ext->commits;
+            rx_page_copy(&rx_text->live, page);
+            session->text_length = page->length;
+            unlock(status);
+            return;
+        }
+        unlock(status);
+        seen = tail = 0;
+    }
+}
+
+static void correct(RxPage *page, int all) {
+    Line *l = window;
+    l->level = ext->ai;
+    line_fix(l, all);
+    page_fix(page, l->shown, l->shown_n, l->next, l->next_n, l->revision);
+    for (l->shown_n = 0; l->shown_n < l->next_n; ++l->shown_n) l->shown[l->shown_n] = l->next[l->shown_n];
+    if (l->level) publish();
+    line_trim(l);
+}
+
+// Worker: new characters are on the screen already; correct the line and fill the fields.
+static void recognise(RxPage *page, const char *out, unsigned count, unsigned revision) {
+    Ext *e = ext;
+    Line *l = window;
+    // The marks of these characters are in the window already: keep them when it starts again here.
+    uint32_t status = lock();
+    unsigned reset = e->clear_fields;
+    e->clear_fields = 0;
+    unlock(status);
+    if (reset || l->revision != revision || e->lead == '\n') {
+        unsigned letters = 0;
+        for (unsigned i = 0; i < count; ++i) letters += out[i] != ' ';
+        log_final(l, l->shown_n, 1);
+        rxlog->done = 0;
+        log_line();
+        line_restart(l, letters);
+    }
+    if (reset) {
+        line_other(l);
+        log_forget();
+    }
+    l->revision = revision;
+    l->at = U32(0x20381e08);
+    l->over = 0;
+    my_call(l->base.mycall);
+    lm_mine(&l->lm, l->base.mycall);
+    put(l->base.myname, e->my_name);
+    if (e->lead == ' ') line_add(l, " ", 1);
+    if (line_add(l, out, count)) {
+        ++e->words;
+        correct(page, 0);
+    }
+}
+
+// Worker, when the station pauses or the AI key was touched.
+static void recognise_idle(RxPage *page) {
+    Line *l = window;
+    if (l->revision != rx_text->revision || ext->clear_fields || !l->shown_n) return;
+    if (l->level != ext->ai) correct(page, 1);
+    else if (l->partial && U32(0x20381e08)-l->at > IDLE_MS) {
+        l->partial = 0;
+        correct(page, 1);
+    }
+    if (!l->over && !l->partial && l->level && U32(0x20381e08)-l->at > OVER_MS) {
+        l->over = 1;                        // SK or 73 and silence: the next words begin a new line.
+        if (line_closed(l)) ext->rx_newline = 1;
+    }
+}
+
+static int known_name(const char *w) { return fix_word(&window->fix, w) & W_NAME; }
+
+#define KEYER_FREE U8(0x2038023a)
+#define KEYER_FLAGS U8(0x2038023b)
+// Icom's own handler of CAT command 17 (send CW text): checks the mode, fills the keyer ring, starts it.
+static unsigned keyer_send(const char *text, unsigned n) {
+    volatile uint8_t *box = (volatile uint8_t *)0x203892da;
+    for (unsigned i = 0; i < n; ++i) box[i] = text[i];
+    return ((unsigned (*)(unsigned))0x2001fa18)(n);
+}
+
+static void tx_over(void) {
+    Ext *e = ext;
+    e->tx_on = 0;
+    e->tx_log = e->tx_echo;
+    e->rx_newline = 1;
+    wake_worker();
+    request_refresh();
+}
+
+static void tx_stop(void) {
+    if (!ext->tx_on) return;
+    keyer_send("\xff", 1);
+    tx_over();
+}
+
+static void tx_start(Session *s, unsigned key) {
+    Ext *e = ext;
+    char mine[12], report[4], *p = e->tx;
+    if (!my_call(mine) || (key == K_INFO && !e->my_name[0] && !e->my_qth[0])) {
+        s->menu_two = 2;  // Show what is missing.
+        return;
+    }
+    // A text memory (M1-M8) being keyed shares Icom's Morse generator.
+    if ((key == K_CALL && !e->call[0]) || (KEYER_FLAGS & 0x80) || (U8(0x20380237) & 0x80)) return;
+    sent_report(report);
+    if (!report[0]) put(report, "599");
+    if (key == K_CQ) {  // A new contact: forget the last station and its strength.
+        uint32_t status = lock();
+        clear_fields();
+        unlock(status);
+    }
+    if (key == K_INFO) {
+        if (e->my_name[0]) p = put(put(put(p, "NAME "), e->my_name), " ");
+        if (e->my_qth[0]) p = put(put(put(p, "QTH "), e->my_qth), " ");
+        p = put(p, "K");
+    } else {
+        if (key == K_CQ) p = put(p, "CQ CQ ");
+        else if (e->call[0]) p = put(put(p, e->call), " ");
+        p = put(put(p, "DE "), mine);
+        if (key == K_CALL || key == K_CQ) p = put(put(put(p, " "), mine), key == K_CQ ? " K" : " PSE K");
+        else if (key == K_RST) p = put(put(put(put(put(p, " UR "), report), " "), report), " K");
+        else p = put(p, " TU 73 SK");
+    }
+    e->tx_len = p - e->tx;
+    e->tx_put = e->tx_echo = e->tx_left = 0;
+    e->tx_seen = U32(0x20381e08);
+    e->tx_key = key;
+    e->tx_on = 1;
+}

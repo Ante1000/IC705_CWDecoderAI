@@ -1,0 +1,319 @@
+#include "cwq.h"
+enum { X_NONE, X_NAME, X_NAME2, X_QTH, X_QTH2, X_RST, X_SOFT };
+int is_locator(const char *w);
+
+static int len(const char *s) { int n = 0; while (s[n]) n++; return n; }
+static int same(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
+static void copy(char *d, const char *s, int max) { while (max-- && *s) *d++ = *s++; *d = 0; }
+static int alpha(char c) { return c >= 'A' && c <= 'Z'; }
+static int digit(char c) { return c >= '0' && c <= '9'; }
+
+/* words that are never a name, a place or a piece of a call; first group has a meaning of its own */
+static const char vocab[] =
+    "DE CQ NAME OP OPR OPERATOR QTH RST UR URS RPT "
+    "IS HR HERE MY ES NR NEAR IN AT = "
+    "DX TEST QRZ TU TNX TKS TKU DR OM GM GA GE GN HI K KN BK AR SK CL FER FB GL HW CPY PSE PLS AGN "
+    "ANT RIG WX PWR TEMP QSL QSO QRM QRN QSB QRP QRO QSY QRT QRX AGE VY CUL CUAGN BCNU SRI AND THE WITH CALL SOLID RUNNING "
+    "SUNNY CLOUDY RAIN DIPOLE VERT YAGI WATTS LOC LOCATOR GRID QRA EE TT R B C NW INFO NOW ";
+static int vocab_at(const char *w) { /* 1-based word number, 0 = not in the list */
+    int n = 1;
+    for (const char *p = vocab; *p; n++) {
+        const char *a = w;
+        while (*a && *a == *p) a++, p++;
+        if (!*a && *p == ' ') return n;
+        while (*p++ != ' ') {}
+    }
+    return 0;
+}
+enum { V_DE = 1, V_CQ, V_NAME, V_OP, V_OPR, V_OPERATOR, V_QTH, V_RST, V_UR, V_URS, V_RPT, V_IS, V_FILL_END = V_IS + 10, V_DX = V_FILL_END, V_TEST, V_QRZ, V_TU, V_HI = V_TU + 10 };
+
+static int base_call(const char *s, int n) { /* PFX digit(s) SUFFIX */
+    int i, d;
+    if (n < 4 || n > 8) return 0;
+    if (digit(s[0])) {                      /* 9A1AA, 3Z9AB, 4X1AA */
+        if (s[0] < '2' || !alpha(s[1])) return 0;
+        i = 2;
+    } else {
+        i = 1;
+        if (alpha(s[1])) i = s[0] == 'Q' ? 9 : 2;
+        else if (digit(s[1]) && digit(s[2]) && n > 4) i = 2; /* E77AB, S57AB; also R100A below */
+        else {                               /* one letter prefixes that exist */
+            const char *p = "BFGIKMNRW";
+            while (*p && *p != s[0]) p++;
+            if (!*p) return 0;
+        }
+    }
+    for (d = 0; i < n && digit(s[i]); i++) d++;
+    if (d < 1 || d > 3) return 0;
+    if (n - i < 1 || n - i > (d > 1 ? 5 : 4)) return 0;
+    for (; i < n; i++) if (!alpha(s[i])) return 0;
+    return 1;
+}
+int cwq_is_call(const char *s) {
+    int n = len(s), k = 0, m;
+    while (k < n && s[k] != '/') k++;
+    if (k == n) return base_call(s, n);
+    m = n - k - 1;
+    if (base_call(s, k)) {                   /* SP9ABC/P /M /MM /QRP /3 */
+        if (m < 1 || m > 3) return 0;
+        for (int i = k + 1; i < n; i++) if (!alpha(s[i]) && !digit(s[i])) return 0;
+        return 1;
+    }
+    if (k < 1 || k > 4) return 0;            /* DL/SP9ABC, DL/SP9ABC/P */
+    for (int i = 0; i < k; i++) if (!alpha(s[i]) && !digit(s[i])) return 0;
+    s += k + 1;
+    for (k = 0; k < m && s[k] != '/'; k++) {}
+    return base_call(s, k) && (k == m || (n <= CWQ_CALL && m - k >= 2 && m - k <= 4));
+}
+
+/* edit distance, small and bounded: 0, 1 or 2+ */
+static int close_to(const char *a, const char *b) {
+    int n = len(a), m = len(b), i = 0, j = 0;
+    while (a[i] && a[i] == b[i]) i++;
+    while (j < n - i && j < m - i && a[n-1-j] == b[m-1-j]) j++;
+    n -= i + j; m -= i + j;
+    return (n > m ? n : m) <= 1;
+}
+
+/* b is a with a country or /P /M /QRP added: SP9ABC, EA/SP9ABC, SP9ABC/P */
+static int extends(const char *a, const char *b) {
+    int n = len(a), m = len(b);
+    if (!n || n >= m) return 0;
+    for (int i = 0; i + n <= m; i++) {
+        int k = 0;
+        while (k < n && a[k] == b[i+k]) k++;
+        if (k == n && (!i || b[i-1] == '/') && (!b[i+n] || b[i+n] == '/')) return 1;
+    }
+    return 0;
+}
+/* ends in /P /M /MM /AM /A /QRP: what stands before it is a call */
+static int marked(const char *w) {
+    const char *t = 0;
+    for (; *w; w++) if (*w == '/') t = w + 1;
+    return t && (same(t, "P") || same(t, "M") || same(t, "MM") || same(t, "AM") || same(t, "A") || same(t, "QRP"));
+}
+
+static void add_call(Cwq *q, const char *c, int pts, int strong) {
+    int i, at = -1, low = 0, cur = -1;
+    if (same(c, q->mycall) || extends(q->mycall, c) || extends(c, q->mycall)) return;
+    if (extends(c, q->call)) c = q->call;                    /* the same station, this time without its /P */
+    int more = extends(q->call, c) && marked(c);
+    for (i = 0; i < CWQ_CANDS; i++) {
+        if (same(q->cand[i].c, c)) at = i;
+        if (q->cand[i].score < q->cand[low].score) low = i;
+    }
+    if (at < 0) { at = low; copy(q->cand[at].c, c, CWQ_CALL); q->cand[at].score = 0; }
+    for (i = 0; i < CWQ_CANDS; i++) {
+        if (same(q->cand[i].c, q->call) && q->call[0]) cur = i;
+        if (strong && i != at && q->cand[i].score && !close_to(q->cand[i].c, c) && !extends(q->cand[i].c, c)) q->cand[i].score--;
+    }
+    q->cand[at].score += pts;
+    if (q->cand[at].score > 12) q->cand[at].score = 12;
+    q->joined = at + 1; q->join_add = pts;
+    if (at == cur || q->cand[at].score < 3) return;
+    int other = cur >= 0 && !close_to(q->call, c) && !extends(q->call, c);
+    if (cur < 0 || more || q->cand[at].score > q->cand[cur].score || (other && strong && q->cand[at].score >= 5)) {
+        if (other) { q->name[0] = q->qth[0] = q->rst[0] = q->loc[0] = 0; q->name_hits = q->name_known = 0; }
+        copy(q->call, c, CWQ_CALL);
+        q->changed = 1;
+    }
+}
+
+/* SP9ABC/PK, SP9ABC/QRPK: the next word ran into the mark */
+static void unglue(char *w) {
+    int n = len(w), k = n - 1, m;
+    while (k > 0 && w[k] != '/') k--;
+    if (k < 4 || w[k] != '/') return;
+    const char *t = w + k + 1;
+    m = t[0] == 'Q' && t[1] == 'R' && t[2] == 'P' ? 3 : (t[0] == 'P' || (t[0] == 'M' && t[1] != 'M')) && alpha(t[1]) ? 1 : 0;
+    if (!m || !t[m]) return;
+    char c = w[k];
+    w[k] = 0;
+    int ok = cwq_is_call(w);
+    w[k] = c;
+    if (ok) w[k + 1 + m] = 0;
+}
+/* A call with a slash sent in pieces: SP9ABC /P, SP9 ABC / QRP, EA/ F6ABC. Puts the whole call in t. */
+static int slashed(Cwq *q, const char *w, char *t) {
+    int n = len(w), l, end = len(q->prev[0]), open = end && q->prev[0][end-1] == '/';
+    if (!open && !marked(w)) return 0;
+    if (!open && cwq_is_call(w)) return 0;
+    for (int k = 1; k <= 3; k++) {
+        l = 0;
+        for (int i = k - 1; i >= 0; i--) {
+            const char *p = q->prev[i];
+            if (!*p || vocab_at(p) || l + len(p) > CWQ_CALL) return 0;
+            copy(t + l, p, CWQ_WORD); l += len(p);
+        }
+        if (l + n > CWQ_CALL) return 0;
+        copy(t + l, w, CWQ_WORD);
+        if (cwq_is_call(t)) {
+            int m = k < 3 ? len(q->prev[k]) : 0;               /* EA/ SP9ABC /P */
+            if (m && q->prev[k][m-1] == '/' && m + l + n <= CWQ_CALL) {
+                char u[CWQ_CALL+1];
+                copy(u, q->prev[k], m); copy(u + m, t, CWQ_CALL - m);
+                if (cwq_is_call(u)) copy(t, u, CWQ_CALL);
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void look_for_call(Cwq *q, const char *w, int v) {
+    char t[3*CWQ_WORD+1];
+    int was = q->joined, add = q->join_add;
+    q->joined = 0;
+    if (v) return;
+    const char *p1 = q->prev[0];
+    if (cwq_is_call(w)) {
+        int p = vocab_at(p1), s = q->pieced || marked(w) || p == V_DE || p == V_CQ || p == V_DX || p == V_TEST || p == V_QRZ;
+        add_call(q, w, s ? 4 : same(w, p1) ? 3 : 2, s);
+        q->joined = 0;
+        return;
+    }
+    int n = len(w);
+    if (n > 5 && ((w[0] == 'D' && w[1] == 'E') || (w[0] == 'C' && w[1] == 'Q')) && cwq_is_call(w + 2)) {
+        add_call(q, w + 2, 4, 1); q->joined = 0; return;       /* DESP9ABC */
+    }
+    if (n >= 8 && !(n & 1)) {                                  /* SP9ABCSP9ABC */
+        copy(t, w, n / 2);
+        if (same(t, w + n/2) && cwq_is_call(t)) { add_call(q, t, 4, 0); q->joined = 0; return; }
+    }
+    /* call sent with gaps: SP9 ABC, SP 9 ABC */
+    for (int k = 1; k <= 2; k++) {
+        int l = 0, i;
+        for (i = k - 1; i >= 0; i--) {
+            const char *p = q->prev[i];
+            if (!*p || vocab_at(p) || cwq_is_call(p)) return;
+            copy(t + l, p, CWQ_WORD); l += len(p);
+        }
+        copy(t + l, w, CWQ_WORD); l += n;
+        if (l > CWQ_CALL) return;
+        if (!cwq_is_call(t)) continue;
+        int s = k < 3 && (vocab_at(q->prev[k]) == V_DE || vocab_at(q->prev[k]) == V_CQ);
+        if (!s) return;                                        /* only trust pieces right after DE / CQ */
+        if (was) q->cand[was-1].score -= add < q->cand[was-1].score ? add : q->cand[was-1].score;
+        add_call(q, t, 3, 1);
+        return;
+    }
+}
+
+static int plain(const char *w, int lo, int hi) {
+    int n = len(w);
+    if (n < lo || n > hi) return 0;
+    while (*w) if (!alpha(*w++)) return 0;
+    return 1;
+}
+static void put_name(Cwq *q, const char *w) {
+    int k = q->known_name && q->known_name(w);
+    if (same(w, q->name)) { if (q->name_hits < 9) q->name_hits++; return; }
+    if (q->name[0] && (q->name_known > k || (q->name_known == k && q->name_hits > 1))) return;
+    copy(q->name, w, CWQ_NAME); q->name_hits = 1; q->name_known = k; q->changed = 1;
+}
+
+static void word(Cwq *q) {
+    char *w = q->word, whole[CWQ_CALL+1+CWQ_WORD];
+    int n = q->len, bt = 0, tail = 0, head;
+    /* '=' (BT) separates thoughts; other punctuation is dropped at the ends */
+    while (n && !alpha(w[n-1]) && !digit(w[n-1])) { bt |= w[n-1] == '='; tail |= w[n-1] == '/'; n--; }
+    w[n] = 0;
+    head = *w == '/' && n;
+    while (*w && !alpha(*w) && !digit(*w)) { if (*w == '=') { q->expect = X_NONE; q->prev[0][0] = 0; } w++; }
+    n = len(w);
+    if (!n && tail && !bt && q->prev[0][0]) {                  /* SP9ABC / P */
+        int l = len(q->prev[0]);
+        if (l < CWQ_WORD && q->prev[0][l-1] != '/') { q->prev[0][l] = '/'; q->prev[0][l+1] = 0; }
+        q->len = 0;
+        return;
+    }
+    if (head) *--w = '/';
+    unglue(w);
+    n = len(w);
+    if (n > CWQ_CALL && marked(w) && w[n-4] == '/') w[n-4] = 0; /* DL/SP9ABC/QRP does not fit */
+    q->pieced = slashed(q, w, whole);
+    if (q->pieced) w = whole;
+    else if (head) w++;
+    n = len(w);
+    if (!n) { if (bt && q->expect != X_NAME && q->expect != X_QTH) { q->expect = X_NONE; } if (bt) q->prev[0][0] = 0; q->len = 0; return; }
+    int v = vocab_at(w), x = q->expect;
+    if (x && n >= 6 && !(n & 1)) {                             /* SANOKSANOK */
+        int i = 0;
+        while (i < n/2 && alpha(w[i]) && w[i] == w[i + n/2]) i++;
+        if (i == n/2) w[n = i] = 0;
+    }
+    if (is_locator(w) && (n == 6 || x == X_QTH || x == X_QTH2 || same(q->prev[0], "LOC") || same(q->prev[0], "LOCATOR") || same(q->prev[0], "GRID") ||
+                          same(q->prev[0], "QRA") || same(q->prev[1], "LOC") || same(q->prev[1], "LOCATOR") || same(q->prev[0], w))) {
+        if (!same(w, q->loc)) { copy(q->loc, w, 6); q->changed = 1; }
+        q->expect = x == X_QTH2 ? X_NONE : x;
+        goto done;
+    }
+    look_for_call(q, w, v);
+    if (v >= V_NAME && v <= V_OPERATOR) q->expect = X_NAME;
+    else if (v == V_QTH) q->expect = X_QTH;
+    else if (v >= V_RST && v <= V_RPT) q->expect = X_RST;
+    else if (v >= V_IS && v < V_FILL_END) { if (x == X_NAME2 || x == X_QTH2) q->expect = X_NONE; }
+    else if (v >= V_TU && v <= V_HI) q->expect = X_SOFT;
+    else if (v) q->expect = X_NONE;
+    else if (x == X_SOFT) {                                    /* TNX PETER, GE DR PETER: only a listed name, and not the operator's own */
+        q->expect = X_NONE;
+        if (plain(w, 3, CWQ_NAME) && !same(w, q->myname) && q->known_name && q->known_name(w) && (!q->name[0] || (!q->name_hits && !q->name_known))) {
+            if (!same(w, q->name)) { copy(q->name, w, CWQ_NAME); q->changed = 1; }
+            q->name_hits = q->name_known = 0;
+        }
+    }
+    else if (x == X_NAME || x == X_NAME2) {
+        q->expect = X_NONE;
+        if (x == X_NAME2 && !q->name_known && q->known_name && !same(w, q->prev[0])) { /* PET ER */
+            char t[2*CWQ_WORD+1]; copy(t, q->prev[0], CWQ_WORD); copy(t + len(t), w, CWQ_WORD);
+            if (len(t) <= CWQ_NAME && q->known_name(t)) { put_name(q, t); goto done; }
+        }
+        if (plain(w, 2, CWQ_NAME) && (x == X_NAME || close_to(w, q->prev[0]))) { put_name(q, w); q->expect = X_NAME2; }
+    } else if (x == X_QTH) {
+        q->expect = X_NONE;
+        if (plain(w, 3, 15)) {
+            int l = len(w), i = 0;
+            while (i < l && q->qth[i] == w[i]) i++;
+            if (i < l || (q->qth[l] && q->qth[l] != ' ')) { copy(q->qth, w, 15); q->changed = 1; }
+            q->expect = X_QTH2;
+        }
+    } else if (x == X_QTH2) {
+        q->expect = X_NONE;
+        int l = len(q->qth);
+        if (plain(w, 3, 15) && !close_to(w, q->prev[0]) && same(q->qth, q->prev[0]) && l + 1 + len(w) <= CWQ_QTH) {
+            q->qth[l] = ' '; copy(q->qth + l + 1, w, 15); q->changed = 1;
+        }
+    } else if (x == X_RST) {
+        char r[4];
+        q->expect = X_NONE;
+        if (n == 3) {
+            for (int i = 0; i < 3; i++) r[i] = w[i] == 'N' ? '9' : w[i] == 'E' ? '5' : w[i] == 'A' ? '1' : w[i];
+            r[3] = 0;
+            if (r[0] >= '3' && r[0] <= '5' && r[1] >= '1' && r[1] <= '9' && r[2] >= '1' && r[2] <= '9' && !same(r, q->rst)) {
+                copy(q->rst, r, 3); q->changed = 1;
+            }
+        }
+    }
+done:
+    copy(q->prev[2], q->prev[1], CWQ_WORD);
+    copy(q->prev[1], q->prev[0], CWQ_WORD);
+    copy(q->prev[0], w, CWQ_WORD - 1);
+    if (tail) { n = len(q->prev[0]); q->prev[0][n] = '/'; q->prev[0][n+1] = 0; }
+    if (bt) { q->prev[0][0] = 0; q->expect = X_NONE; }
+    q->len = 0;
+}
+
+void cwq_char(Cwq *q, char c) {
+    if (c >= 'a' && c <= 'z') c -= 32;
+    if (c == ' ') { if (q->len) word(q); return; }
+    if (c == '=' && q->len) { q->word[q->len++] = c; word(q); return; }
+    if (q->len < CWQ_WORD - 1) q->word[q->len++] = c;
+    if (c == '=') word(q);
+}
+void cwq_reset(Cwq *q) {
+    char *p = (char *)q;
+    char my[CWQ_CALL+1], mn[CWQ_NAME+1]; int (*d)(const char *) = q->known_name;
+    copy(my, q->mycall, CWQ_CALL); copy(mn, q->myname, CWQ_NAME);
+    for (unsigned i = 0; i < sizeof *q; i++) p[i] = 0;
+    copy(q->mycall, my, CWQ_CALL); copy(q->myname, mn, CWQ_NAME); q->known_name = d; q->changed = 1;
+}

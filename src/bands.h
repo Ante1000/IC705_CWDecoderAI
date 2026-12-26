@@ -1,0 +1,167 @@
+// Narrow reception (BW held), the 60 m band and band stepping inside 1.8-50 MHz.
+#define W8(a) (*(volatile uint8_t *)(uintptr_t)(a))
+enum { VFO_HZ = 0x203e20fc, BAND_LOW = 0x2030120c, REGS = 0x203e632f+0x132b, REG_AT = 0x203e632f+0x197f,
+       REG = 0x24, GENE = 14, M60 = 15, M60_LOW = 5250000, M60_HIGH = 5450000, NARROW_MS = 500, RETUNE_MS = 700 };
+
+// CAT command 05 or 06 through Icom's own handler, which checks and applies it like one from a computer.
+static void cat(unsigned handler, const uint8_t *data, unsigned n) {
+    uint8_t was[5];
+    for (unsigned i = 0; i < n; ++i) {
+        was[i] = W8(0x203892da+i);
+        W8(0x203892da+i) = data[i];
+    }
+    ((unsigned (*)(unsigned))(uintptr_t)handler)(n);
+    for (unsigned i = 0; i < n; ++i) W8(0x203892da+i) = was[i];
+}
+
+static void set_hz(uint32_t hz) {
+    static const uint32_t tens[] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000};
+    uint8_t bcd[5];
+    for (int i = 4; i >= 0; --i) {
+        bcd[i] = 0;
+        while (hz >= tens[2*i+1]) { hz -= tens[2*i+1]; bcd[i] += 16; }
+        while (hz >= tens[2*i]) { hz -= tens[2*i]; ++bcd[i]; }
+    }
+    cat(0x2001d71c, bcd, 5);
+}
+
+static void set_filter(unsigned fil) {
+    const uint8_t mode[2] = {U8(0x203e2128) >> 4 == 2 ? 3 : 7, fil};
+    cat(0x2001dbd0, mode, 2);
+}
+
+// The tone being received: what AUTO follows, else the strongest one of the last two seconds.
+static unsigned tone_now(const Session *s) {
+    uint8_t top[CW_SPECTRUM_BINS];
+    unsigned best = 0, sum = 0, from = 0, to = CW_SPECTRUM_BINS;
+    if (s->filter_mode == FILTER_AUTO) return s->tracked_hz;
+    if (s->filter_mode == FILTER_FIX) {  // Only what is under the cursor.
+        unsigned at = pitch_bin(s->fix_hz);
+        from = at > 2 ? at-2 : 0;
+        if (at+3 < to) to = at+3;
+    }
+    for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
+        top[i] = 0;
+        for (unsigned k = 1; k <= 25 && k <= spectrum->count; ++k) {
+            unsigned at = spectrum->next >= k ? spectrum->next-k : spectrum->next+HISTORY-k;
+            if (spectrum->row[at][i] > top[i]) top[i] = spectrum->row[at][i];
+        }
+        sum += top[i];
+    }
+    for (unsigned i = best = from; i < to; ++i)
+        if (top[i] > top[best]) best = i;
+    return top[best] < 78 || top[best] < sum/CW_SPECTRUM_BINS+30 ? 0 : peak_pitch(top, best);
+}
+
+static unsigned cw_pitch(void) {  // SET > CW PITCH is 300-900 Hz
+    unsigned hz = U8(0x203eb127) | U8(0x203eb128) << 8;
+    return hz-300 > 600 ? 600 : hz;
+}
+
+static void narrow_on(Session *s) {
+    Ext *e = ext;
+    unsigned tone = tone_now(s), pitch = cw_pitch();
+    e->narrow_mode = s->filter_mode;
+    e->narrow_hz = s->fix_hz;
+    e->narrow = 1;
+    e->retune_at = hold_now();
+    if (tone && tone != pitch) {
+        // CW with Normal Side LSB: a higher dial gives a higher tone. CW-R, or the other side: the opposite.
+        int higher = (U8(0x203e2128) >> 4 == 2) == !U8(0x203eaab0);
+        set_hz(U32(VFO_HZ) + (higher ? pitch-tone : tone-pitch));
+    }
+    set_filter(2);
+    decoder_setting(s, FILTER_FIX, pitch, s->threshold, s->manual_threshold);
+}
+
+static void narrow_off(Session *s, int radio) {
+    Ext *e = ext;
+    if (!e->narrow) return;
+    e->narrow = 0;
+    if (radio) set_filter(1);
+    decoder_setting(s, e->narrow_mode, e->narrow_hz, s->threshold, s->manual_threshold);
+}
+
+// Another filter came by itself (band change, FIL key): narrow reception is over.
+static void narrow_poll(Session *s, uint32_t now) {
+    if (ext->narrow && now-ext->retune_at >= RETUNE_MS && (U8(VFO_HZ+4) & 15) != 1) narrow_off(s, 0);
+}
+
+// Every band change passes here instead of 0x200845c0. Icom has no 60 m band: 5 MHz belongs to GENE.
+// Band 15 borrows a GENE register for the length of the call; the GENE registers are then put back.
+void cw_band_stock(unsigned band);
+static int on_m60(void) { return U32(VFO_HZ)-M60_LOW < M60_HIGH-M60_LOW; }
+static void copy(uintptr_t to, uintptr_t from, unsigned n) { while (n--) W8(to++) = W8(from++); }
+void cw_band(unsigned band) {
+    static const uint32_t start[3] = {5352000, 5357000, 5360000};
+    Ext *e = ext;
+    unsigned vfo = U8(0x203e84c0) >> 3 & 1, bank = U8(0x203e84c0) >> 1 & 1;
+    int memory = U8(0x203ebc2e + 73*vfo) & 1, away = !memory && on_m60();
+    if (!cw_state_anchor || ((unsigned (*)(void))0x200f1078)() == 2 || (band != M60 && !away)) {
+        cw_band_stock(band == M60 ? GENE : band);
+        return;
+    }
+    uintptr_t gene = REGS + bank*0x654 + GENE*3*REG, at = REG_AT + bank*15 + GENE;
+    uint8_t was[3*REG];
+    unsigned slot = U8(at) < 3 ? U8(at) : 0, next = slot == 2 ? 0 : slot+1;
+    if (!e->m60_ready) {
+        e->m60_ready = 1;
+        for (unsigned i = 0; i < 3; ++i) {
+            uintptr_t r = (uintptr_t)e->m60[i];
+            copy(r, gene, REG);
+            for (unsigned k = 0; k < 4; ++k) W8(r+k) = start[i] >> 8*k;
+            W8(r+4) = i ? 0x10 : 0x20;  // USB, CW; FIL1
+            W8(r+5) &= 0xfe;            // no DATA
+        }
+    }
+    int general = !memory && !away && ((unsigned (*)(uint32_t))0x2000ef64)(U32(VFO_HZ)) == GENE;
+    if (away) copy((uintptr_t)e->m60[e->m60_at], VFO_HZ, REG);
+    copy((uintptr_t)was, gene, sizeof was);
+    if (band == M60) {
+        if (away) e->m60_at = e->m60_at == 2 ? 0 : e->m60_at+1;
+        copy(gene + (away || general ? next : slot)*REG, (uintptr_t)e->m60[e->m60_at], REG);
+    } else if (band == GENE) {
+        W8(at) = slot ? slot-1 : 2;  // Icom sees GENE again and takes the next one: make that the last used.
+    }
+    cw_band_stock(band == M60 ? GENE : band);
+    if (general) copy((uintptr_t)was + slot*REG, gene + slot*REG, REG);  // left just now
+    copy(gene, (uintptr_t)was, sizeof was);
+    W8(at) = slot;
+}
+
+static unsigned refresh_band(unsigned band) {
+    cw_band(band);
+    ((void (*)(unsigned))0x20100e54)(U8(0x203e84c0) >> 3 & 1);
+    return 0;
+}
+
+static unsigned band_step(int up) {
+    static const uint8_t order[] = {0, 1, M60, 2, 3, 4, 5, 6, 7, 8, 9};
+    uint32_t hz = U32(VFO_HZ);
+    unsigned band = ((unsigned (*)(uint32_t))0x2000ef64)(hz), n = sizeof order, next = 0;
+    if (on_m60()) next = up ? 3 : 1;
+    else if (band <= 9) {
+        next = band + (band > 1);
+        next = up ? next+1 : next ? next-1 : n-1;
+    } else {
+        while (next < n && (order[next] == M60 ? M60_LOW : U32(BAND_LOW+8*order[next])) < hz) ++next;
+        if (!up) next = next ? next-1 : n-1;
+    }
+    return refresh_band(order[next < n ? next : 0]);
+}
+unsigned cw_band_up(void) { return band_step(1); }
+unsigned cw_band_down(void) { return band_step(0); }
+unsigned cw_band_register(void) { return on_m60() ? refresh_band(M60) : ((unsigned (*)(void))0x200861f4)(); }
+
+// BAND page, a tile held: Icom's list of the band's three registers. There is no such page for 60 m.
+unsigned cw_tile_held(void) {
+    return ((unsigned (*)(void))(uintptr_t)(U8(0x2038042c) == M60 ? 0x20084708 : 0x20084728))();
+}
+
+// CALL held: CW with the mode's own filter. The decoder then opens as after any change to CW, also if EXIT had closed it.
+unsigned cw_call_held(void) {
+    static const uint8_t cw = 3;
+    if (U8(VFO_HZ+4) >> 4 != 2) cat(0x2001dbd0, &cw, 1);
+    if (cw_state_anchor && !session->active) ext->want_open = 2;
+    return 4;
+}
