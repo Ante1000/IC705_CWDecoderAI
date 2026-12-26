@@ -357,6 +357,7 @@ static void line_level(Line *l, unsigned level, int tone) {
         while (k < l->first && (before(l->one.at[k], from) || (k && !l->one.b[k].ch))) ++k;
         if (k < l->one.n && before(from, l->one.at[k])) from = l->one.at[k]-10;
         if (k == l->one.n && k) from = l->sec.now;
+        if (!l->one.n && before(from, l->settled)) from = l->settled;   // an empty window: nothing from before it
         for (unsigned i = 0; i < k; ++i) { l->two.b[i] = l->one.b[i]; l->two.at[i] = l->one.at[i]; }
         l->two.n = l->sure = k;
         l->settled = from;
