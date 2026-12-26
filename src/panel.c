@@ -527,7 +527,8 @@ unsigned cw_lab_touch(void) {
             s->speed_picker = 0;
         } else if (y >= FALL_Y && y < FALL_Y+FALL_H && x >= FALL_X && x < FALL_X+FFT_W) {
             unsigned hz = 300 + ((x-FALL_X)*95 + (FFT_W-1)/2)/(FFT_W-1)*10;
-            decoder_setting(s, FILTER_FIX, hz, s->threshold, s->manual_threshold);
+            if (ext->narrow) narrow_off(s, 1);
+            else decoder_setting(s, FILTER_FIX, hz, s->threshold, s->manual_threshold);
         } else if (s->speed_picker) {
             if (x >= PICK_X && x < PICK_X+3*PICK_W && y >= PICK_Y && y < PICK_Y+PICK_H) {
                 unsigned mode = x < PICK_X+PICK_W ? AUTO : x < PICK_X+2*PICK_W ? LOCK : MANUAL;
@@ -712,7 +713,7 @@ void cw_lab_input(void) {
 #endif
         if (leave) {
             tx_stop();
-            if (exit) narrow_off(session, 1);
+            narrow_off(session, 1);
             ext->editing = ext->press = 0;
             ext->want_open = !exit;
             ext->log_close = 1;

@@ -44,8 +44,8 @@ label:
     mov r0, #0x12
     mov r3, #15
     bx ip
-1:  .ascii "SLOT A CW-ONLY4"
+1:  .ascii "SLOT A CW-ONLY5"
     .byte 0
-2:  .ascii "SLOT B CW-ONLY4"
+2:  .ascii "SLOT B CW-ONLY5"
     .byte 0
 .ltorg

@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL4** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL5** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -18,7 +18,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
 - One line shows **call sign, name, QTH, report received (green), report sent (orange)** and speed.
 - Text appears at once and is corrected backwards in the line. Call signs are orange, your own transmission has its own colour and line.
-- Small audio waterfall; touch it to set the filter there.
+- Small audio waterfall; touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
 
 ### Correction levels
@@ -54,7 +54,7 @@ MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` w
 
 ### BW key
 - **Short:** `Wide`, `Auto`, or a narrow filter at your `CW PITCH`.
-- **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. The next touch returns to `FIL1` and the previous width.
+- **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. Touching `BW` or the audio waterfall, or leaving the decoder, returns to `FIL1` and the previous width.
 
 ### Front keys
 
@@ -62,7 +62,9 @@ MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` w
 |---|---|---|
 | `MPAD` | band up, 1.8-50 MHz | writes to the memo pad (as before) |
 | `SCAN` | band down, 1.8-50 MHz | scan menu (as before) |
-| `CALL/DR` | next of the three band stacking registers | CW mode, which opens the decoder |
+| `CALL/DR` | next of the three band stacking registers | CW mode with the decoder, small spectrum scope above it, NR off |
+
+Holding `CALL/DR` replaces a full-screen scope by the small one and switches the small one on if there was none.
 
 In memory mode, in DR, while scanning and while transmitting these keys work as Icom made them.
 
@@ -101,22 +103,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL4.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL5.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL4.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL5.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL4.dat`.
-5. The start screen shows `SLOT A CW-ONLY4` or `SLOT B CW-ONLY4`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL5.dat`.
+5. The start screen shows `SLOT A CW-ONLY5` or `SLOT B CW-ONLY5`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl4.patch`
+- `build/build.py` - compiles them into `patch/cwl5.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

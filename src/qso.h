@@ -20,7 +20,7 @@ typedef struct {
     volatile uint8_t words, calls, ai;      // counted by the worker: words read, changes of the call field; ai: FIX_ level
     char lead;
     char file[96];
-    uint8_t narrow, narrow_mode, m60_ready, m60_at, m60[3][0x24];
+    uint8_t narrow, narrow_mode, fil_back, m60_ready, m60_at, m60[3][0x24];
     uint32_t narrow_hz, retune_at;
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;

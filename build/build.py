@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl4.patch.
+"""Compile src/ and write patch/cwl5.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -12,7 +12,7 @@ ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S=ROOT+'/src'
 sys.path.insert(0,ROOT+'/patch')
 import ic705_cw_patch as P
-O=tempfile.mkdtemp(prefix='cwl4-')
+O=tempfile.mkdtemp(prefix='cwl5-')
 B=0x20005000
 C=('arm-none-eabi-gcc -Wall -Wno-unused-variable -mcpu=cortex-a9 -mfloat-abi=soft -mfpu=neon -mthumb -Oz -fno-inline-functions-called-once -ffreestanding -fno-builtin '
    '-ffunction-sections -fdata-sections -DCW_RTX -DCW_STOCK_CANVAS -DCW_STOCK_STATE -DCW_MERGED_ENTRY -c').split()
@@ -101,7 +101,7 @@ def patch(s,m,code):
             else: i+=1
     fix.append((end-4,len(blob),4));blob+=m[-4:]
     pieces.append((end-4,4,len(blob)-4))
-    info=dict(name='705E140CWL4.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL5.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -116,4 +116,4 @@ if __name__=='__main__':
     m,code=image(stock);info,blob=patch(stock,m,code)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl4.patch');print('written: patch/cwl4.patch')
+    write(info,blob,ROOT+'/patch/cwl5.patch');print('written: patch/cwl5.patch')

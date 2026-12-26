@@ -78,12 +78,17 @@ static void narrow_off(Session *s, int radio) {
     Ext *e = ext;
     if (!e->narrow) return;
     e->narrow = 0;
-    if (radio) set_filter(1);
+    if (radio && cw_mode()) set_filter(1);
+    else if (radio) e->fil_back = 1;  // Already in another mode: when CW comes back.
     decoder_setting(s, e->narrow_mode, e->narrow_hz, s->threshold, s->manual_threshold);
 }
 
 // Another filter came by itself (band change, FIL key): narrow reception is over.
 static void narrow_poll(Session *s, uint32_t now) {
+    if (ext->fil_back && cw_mode()) {
+        ext->fil_back = 0;
+        if ((U8(VFO_HZ+4) & 15) == 1) set_filter(1);
+    }
     if (ext->narrow && now-ext->retune_at >= RETUNE_MS && (U8(VFO_HZ+4) & 15) != 1) narrow_off(s, 0);
 }
 
@@ -158,10 +163,23 @@ unsigned cw_tile_held(void) {
     return ((unsigned (*)(void))(uintptr_t)(U8(0x2038042c) == M60 ? 0x20084708 : 0x20084728))();
 }
 
-// CALL held: CW with the mode's own filter. The decoder then opens as after any change to CW, also if EXIT had closed it.
+// The small spectrum above the decoder: also when the full-screen one (page 9) or none is on. Icom's own M.SCOPE steps.
+static void small_scope(void) {
+    if (U16(0x203e84c9) == 9) ((void (*)(void))0x200f0a38)();
+    if (!(U8(0x203e84c0) & 4) && !((unsigned (*)(void))0x200f1f2c)()) ((void (*)(unsigned))0x200f1fe8)(1);
+}
+
+static void nr_off(void) {
+    static const uint8_t off[2] = {0x40, 0};  // CAT 16 40 00
+    if (((unsigned (*)(unsigned))0x2007f814)(U8(0x203e84c0) >> 3 & 1)) cat(0x2001f3a8, off, 2);
+}
+
+// CALL held: CW with the mode's own filter, small spectrum on, NR off. The decoder then opens as after any change to CW, also if EXIT had closed it.
 unsigned cw_call_held(void) {
     static const uint8_t cw = 3;
     if (U8(VFO_HZ+4) >> 4 != 2) cat(0x2001dbd0, &cw, 1);
+    small_scope();
+    nr_off();
     if (cw_state_anchor && !session->active) ext->want_open = 2;
     return 4;
 }

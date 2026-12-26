@@ -5,7 +5,7 @@
 
 705E140.dat         Icom's original firmware 1.40 (from Icom's web site)
 705E140V1-10-0.dat  made from it by BI1BIF's converter; its boot loader (slot A/B switching) is used
-cwl4.patch          our code and the list of changed words; contains no Icom code
+cwl5.patch          our code and the list of changed words; contains no Icom code
 
 Python 3.8 or newer, nothing to install. Takes a minute or two.
 """
@@ -172,8 +172,8 @@ def cli():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("icom", type=Path, help="Icom's 705E140.dat (1.40)")
     p.add_argument("bi1bif", type=Path, help="705E140V1-10-0.dat from BI1BIF's converter")
-    p.add_argument("-p", "--patch", type=Path, default=here / "cwl4.patch")
-    p.add_argument("-o", "--output", type=Path, help="default: 705E140CWL4.dat in this folder")
+    p.add_argument("-p", "--patch", type=Path, default=here / "cwl5.patch")
+    p.add_argument("-o", "--output", type=Path, help="default: 705E140CWL5.dat in this folder")
     a = p.parse_args()
     dat, info = build(a.icom.read_bytes(), a.bi1bif.read_bytes(), a.patch.read_bytes())
     to = a.output or Path(info["name"])

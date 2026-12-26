@@ -214,6 +214,26 @@ cw_tile_bridge:
     cmp r5, #0
     beq 1f
     mov r10, lr
+    @ The background, as for every other tile: Icom copies the 1.8 tile (its place is still at sp+0x3c, its size at sp+0x26).
+    movw r2, #0x610
+    mov r1, #0
+    add r0, sp, #0xc
+    ldr ip, =0x20142198
+    blx ip
+    ldrh r0, [sp, #0x12]
+    strh r0, [sp, #0x40]
+    ldrh r0, [sp, #0x14]
+    strh r0, [sp, #0x42]
+    ldrh r0, [sp, #0x28]
+    ldrh r1, [sp, #0x26]
+    str r0, [sp, #4]
+    str r1, [sp]
+    add r1, sp, #0x40
+    mov r2, #7
+    add r3, sp, #0x3c
+    mov r0, #7
+    ldr ip, =0x20147c58
+    blx ip
     mov r0, #34
     strh r0, [sp, #0x60]
     mov r0, #27
