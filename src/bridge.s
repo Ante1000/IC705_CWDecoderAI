@@ -196,6 +196,17 @@ cw_work_entry:
     .word cw_lab_work
 
 .text
+@ 0x200cdd94, the number of the open selector window: Icom reads its low byte
+@ only (and shows the title that belongs to it), KEYER / CW DECODE is 277.
+.balign 4
+.global cw_window_bridge
+cw_window_bridge:
+    ldrh r2, [r5]
+    cmp r2, #276
+    andls r2, r2, #0xff
+    ldr pc, =0x200cdd98
+.ltorg
+
 @ 0x200845c0, Icom's change of band: ours first.
 .balign 4
 .global cw_band_bridge

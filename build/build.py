@@ -70,7 +70,7 @@ def image(stock):
     w,=struct.unpack('<I',stock[0x2013d58c-B:0x2013d590-B]);assert w&0xfffff000==0xe59f0000 and stock[0x2013d594+(w&0xfff)-B:][:4]==struct.pack('<I',0x20380c98)
     hook(0x200d4fd4,'cw_sim_boot',bl(0x200d4fd4,0x2011e024));hook(0x200878f8,'cw_open_entry',h('0d00a0e3'));hook(0x200cddec,'cw_picker_empty_row',h('470055e3'))
     for a in REFS: put(a,struct.pack('<I',at),struct.pack('<I',TABLE))
-    put(0x200cdd94,struct.pack('<I',0xe1d520b0),struct.pack('<I',0xe5d52000))
+    hook(0x200cdd94,'cw_window_bridge',struct.pack('<I',0xe5d52000))  # the window's number: ours needs more than the byte Icom reads
     for a,name,was in((0x202e2bc4,'cw_key_call',0x20083f14),(0x202e2c14,'cw_key_mpad',0x20084a00),(0x202e2c1c,'cw_key_scan',0x200e8114)): put(a,struct.pack('<I',sym[name]|1),struct.pack('<I',was))
     # 60 m: Icom's European tables hold 5.255-5.405 MHz but the code skips a range that starts at 5255000. Only the amateur part.
     for t in(0x20301124,0x20301198):
