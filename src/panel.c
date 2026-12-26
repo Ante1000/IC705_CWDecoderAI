@@ -15,7 +15,7 @@ enum { TEXT = 128, QUEUE = 1024, QUEUE_AT = 0x23a00, LOG_AT = 0x26a00, TITLE_TOP
        SET_Y = 241, KEY_STEP = 96, KEY_W = 93, KEY_H = 29, HOLD_X = 98,
        FALL_X = 387, FALL_Y = 176, FALL_W = 88, FALL_H = 60,  // audio spectrum with its waterfall below
        FFT_W = 87, FFT_H = 27, HISTORY = FALL_H-FFT_H,
-       MULTI_LEFT = 361,
+       SAVE_X = 368, SAVE_W = 42, MULTI_LEFT = 361,
        AF_RIGHT = 118, AF_TOP = 157,
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
        FALL_INTERVAL_MS = 80 };
@@ -484,6 +484,9 @@ unsigned cw_lab_touch(void) {
                 accepted = 0;
                 request_refresh();
             }
+        } else if (x >= SAVE_X-3 && x < SAVE_X+SAVE_W+6 && y >= TITLE_TOP && y < TITLE_TOP+22) {
+            accepted = ext->call[0] != 0;
+            contact_ask();
         } else if (s->own_page && ((col > 0 && col < 4) || (x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1))) {
             accepted = my_touch(col, y);
         } else if (col == 4) {  // BW: short = next width, 500 ms = narrow; from narrow any press goes back
@@ -603,6 +606,7 @@ static void qso_poll(Session *s) {
             e->rx_newline = 1;
             unlock(status);
         }
+        if (U8(0x203809a1) & 0x30 && (!e->tx_on || e->tx_key != K_CQ)) contact_begin();  // with the key as well
         meter_poll(now);
         return;
     }
@@ -1031,6 +1035,7 @@ unsigned cw_lab_work(unsigned budget) {
     }
     if (ext->ready)
         log_poll();
+    contact_poll();
     for (; done < budget; ++done) {
         int16_t samples[6];
         uint32_t status = lock();
@@ -1411,9 +1416,9 @@ void cw_lab_draw(void) {
         draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, 15, ext->ai ? 15 : 6);
     }
     draw_key("BW", 2, 4, 15);
-    draw_center(speed + (speed[0] == ' '), speed[0] == ' ' ? 6 : 7, 449, TITLE_TOP+12, 11, 15);
-    if (held)
-        draw_line_color("HOLD", 4, 379, TITLE_TOP+12, 11, 53);
+    if (held) draw_line_color("HOLD", 4, 434, TITLE_TOP+12, 11, 53);
+    else draw_center(speed + (speed[0] == ' '), speed[0] == ' ' ? 6 : 7, 449, TITLE_TOP+12, 11, 15);
+    draw_line_color("SAVE", 4, SAVE_X+7, TITLE_TOP+12, 11, !ext->call[0] ? 6 : contact->saved ? 53 : 15);
 }
 
 #include "cw-fall-pixels.h"
@@ -1599,6 +1604,8 @@ void cw_rtx_draw(void) {
             fill_rect(hot, 2, TITLE_TOP, field_x[1]-3, 16);
         for (unsigned i = 1; i < 6; ++i)
             fill_rect(border, field_x[i], TITLE_TOP+1, 1, 14);
+        fill_rect(edge, SAVE_X, TITLE_TOP+1, SAVE_W, 14);
+        fill_rect(contact->n ? hot : tile, SAVE_X+1, TITLE_TOP+2, SAVE_W-2, 12);
     }
     if (!ext->editing && session->own_page)
         fill_rect(row, 4, BTN_Y+14*ext->row, 282, 14);

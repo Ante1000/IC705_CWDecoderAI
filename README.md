@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.2** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.3** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -82,7 +82,17 @@ In memory mode, in DR, while scanning and while transmitting these keys work as 
 - Transmitting is enabled for **5351.5-5366.5 kHz** only, in the European band settings.
 - Not measured on a real radio: make the first test into a dummy load at low power, check power and SWR, and **follow the rules and power limit of your country**.
 
-### Log on the SD card
+### Contact log on the SD card
+Finished contacts go to `IC-705/CWLOG.ADI`, an ADIF file for any logging program: call, date and time (UTC), frequency, band, mode, reports, name, QTH, locator and your own call.
+
+- **By itself:** when your `73` button has been sent to the end, or when a station you have answered sends `73` (as in `73 TU E E`) and falls silent. Contacts you only listen to are not saved.
+- **`SAVE`** on the strip: saves at any time. Grey: no call sign yet; green: saved. Each contact is saved once.
+- UTC is worked out from the radio's clock and `SET > Time Set > UTC Offset`. Without a card up to two contacts wait until one is inserted, but not beyond power-off.
+
+### Date and time from GPS
+Icom's `GPS Time Correct` is now also in `MENU > GPS > GPS Set`. With `Auto` the radio sets date and time from GPS whenever GPS is on and receiving.
+
+### Received text on the SD card
 `IC-705/RX_HHMMSS.txt`: the corrected text of each session, with the values that went into the fields in brackets, for example `CQ DE F5VTS (F5VTS) F5VTS PSE K`. Written after a few seconds of silence.
 
 ### Word lists on the SD card
@@ -112,22 +122,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.2.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.3.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.2.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.3.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.2.dat`.
-5. The start screen shows `SLOT A CW-ONLY6.2` or `SLOT B CW-ONLY6.2`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.3.dat`.
+5. The start screen shows `SLOT A CW-ONLY6.3` or `SLOT B CW-ONLY6.3`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.2.patch`
+- `build/build.py` - compiles them into `patch/cwl6.3.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

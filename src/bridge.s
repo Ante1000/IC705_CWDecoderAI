@@ -287,3 +287,27 @@ cw_rit_value_bridge:
 cw_image_bridge:
     ldr pc, =cw_image
 .ltorg
+
+// Icom's page builder has filled the list of a SET page: r5 rows of {kind, number} at r10.
+// MENU > GPS > GPS SET also gets Icom's own "GPS Time Correct" (setting 0xb0, else only under Time Set).
+.global cw_gps_page
+cw_gps_page:
+    push {r0-r2, lr}
+    movw r0, #0x84c9
+    movt r0, #0x203e
+    ldrh r0, [r0]
+    cmp r0, #0xdb
+    bne 1f
+    add r1, r5, r5, lsl #1
+    add r1, r1, r10
+    mov r2, #2
+    strb r2, [r1]
+    mov r2, #0xb0
+    strb r2, [r1, #1]
+    mov r2, #0
+    strb r2, [r1, #2]
+    add r5, r5, #1
+1:  pop {r0-r2, lr}
+    cmp r9, #0
+    ldr pc, =0x200a1cd4
+.ltorg

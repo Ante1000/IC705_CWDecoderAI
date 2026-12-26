@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.2.patch.
+"""Compile src/ and write patch/cwl6.3.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -79,6 +79,7 @@ def image(stock):
     zones=stock[0x2030b818-B:0x2030b818-B+0x11*4]+struct.pack('<I',sym['cw_tile_zone'])
     put(0x2030a144,struct.pack('<I',B+len(m)),struct.pack('<I',0x2030b818));put(0x2030a148,struct.pack('<I',0x12),struct.pack('<I',0x11));m+=zones
     put(0x2030a22c+4*12,struct.pack('<I',0xf0069),bytes(4))  # touch code 12 is used by nothing
+    hook(0x200a1cd0,'cw_gps_page',h('000059e3'))
     hook(0x20164750,'slot_label_boot',stock[0x20164750-B:0x20164754-B]);hook(0x20180f44,'slot_label_page',bl(0x20180f44,0x2014277c))
     n=[a for a in range(0,len(stock),4) if stock[a:a+4]!=m[a:a+4]];assert sorted(B+a for a in n)==sorted(changed)
     print('our code',len(code),'selector table',len(tab)+len(data),'| changed Icom instructions/pointers:',len(changed),'| end',hex(B+len(m)))
@@ -103,7 +104,7 @@ def patch(s,m,code):
             else: i+=1
     fix.append((end-4,len(blob),4));blob+=m[-4:]
     pieces.append((end-4,4,len(blob)-4))
-    info=dict(name='705E140CWL6.2.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.3.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -118,4 +119,4 @@ if __name__=='__main__':
     m,code=image(stock);info,blob=patch(stock,m,code)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.2.patch');print('written: patch/cwl6.2.patch')
+    write(info,blob,ROOT+'/patch/cwl6.3.patch');print('written: patch/cwl6.3.patch')

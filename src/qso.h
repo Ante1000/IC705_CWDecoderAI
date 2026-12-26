@@ -2,7 +2,7 @@
 #define LINE_LOG
 #include "line.h"
 #include "cwlists.h"
-enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, LOG_END = 0x27a00, STATE_SIZE = 0x28600, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x27700, LOG_END = 0x27a00, STATE_SIZE = 0x28600, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
        IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5,
        GRID_X = 6, GRID_Y = 166, GRID_W = 36, GRID_H = 24, GRID_N = 13,
@@ -116,10 +116,12 @@ static void meter_poll(uint32_t now) {
     e->mean_sum += level;
 }
 
+static void contact_forget(void);
 static void clear_fields(void) {
     Ext *e = ext;
     e->call[0] = e->name[0] = e->qth[0] = e->rst[0] = e->loc[0] = e->land[0] = 0;
     e->clear_fields = 1;
+    contact_forget();
     e->mean_sum = e->mean_n = 0;
     e->words_seen = e->words;
     e->calls_seen = e->calls;
@@ -140,6 +142,7 @@ static void fields_of(const Cwq *q, const char **name, const char **qth) {
 }
 
 #include "rxlog.h"
+#include "qsolog.h"
 
 // Worker: put what was recognised into the fields.
 static void publish(void) {
@@ -271,6 +274,7 @@ static void second_due(void) {
     if (l->shown_n != had) ++ext->words;
     if (!l->over && l->shown_n && l->sec.now-l->end > SEC_OVER) {
         l->over = 1;                        // SK or 73 and silence: the next words begin a new line.
+        contact_heard(l);
         if (line_closed(l)) {
             ext->rx_newline = 1;
             renew(0, 0, l->revision);
@@ -293,6 +297,7 @@ static void recognise_idle(RxPage *page) {
     if (l->pair) return;
     if (!l->over && !l->partial && l->level && U32(0x20381e08)-l->at > OVER_MS) {
         l->over = 1;
+        contact_heard(l);
         if (line_closed(l)) ext->rx_newline = 1;
     }
 }
@@ -312,6 +317,7 @@ static void tx_over(void) {
     Ext *e = ext;
     e->tx_on = 0;
     e->tx_log = e->tx_echo;
+    if (e->tx_key == K_73 && e->tx_echo >= e->tx_len) contact_ask();
     e->rx_newline = 1;
     wake_worker();
     request_refresh();
@@ -352,6 +358,8 @@ static void tx_start(Session *s, unsigned key) {
         else p = put(p, " TU 73 SK");
     }
     e->tx_len = p - e->tx;
+    if (key != K_CQ) contact_begin();
+    if (key == K_RST) put(contact->sent, report);
     e->tx_put = e->tx_echo = e->tx_left = 0;
     e->tx_seen = U32(0x20381e08);
     e->tx_key = key;

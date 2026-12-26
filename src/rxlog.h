@@ -1,6 +1,6 @@
 // What the RX window finally showed, on the card: IC-705\RX_HHMMSS.txt, one file for each time the radio is switched on.
 // A word goes in when it can no longer be corrected; a value put into a field follows it in brackets.
-enum { LOG_BUF = 3600, LOG_FIELDS = 5, LOG_IDLE = 6000, LOG_PAUSE = 1500 };
+enum { LOG_BUF = 2800, LOG_FIELDS = 5, LOG_IDLE = 6000, LOG_PAUSE = 1500 };
 typedef struct {
     uint32_t retry_at;
     uint16_t n, done;                       // done: words of the window that are in the file already
@@ -10,7 +10,7 @@ typedef struct {
     char buf[LOG_BUF];
 } Log;
 #define rxlog ((Log *)(STATE_BASE+LOG_AT))
-_Static_assert(LOG_AT+sizeof(Log) <= LOG_END, "log");
+_Static_assert(LOG_AT+sizeof(Log) <= CONTACT_AT, "log");
 
 static void log_char(char c) {
     Log *g = rxlog;
