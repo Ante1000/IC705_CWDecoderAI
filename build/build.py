@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.7.patch.
+"""Compile src/ and write patch/cwl6.8.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -25,6 +25,7 @@ def sections(path):
 LO,HI=0x2036a000,0x2037f000
 TABLE,STRIDE,COUNT=0x202e66b0,72,277
 REFS=(0x200cde6c,0x200cfc64,0x200d1a6c,0x200d35c0,0x20140c04)
+OLD=('cwlm','cwsecond','cwlists')
 OB=('bridge','worker','label','marks','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists')
 def bl(site,to): return struct.pack('<I',0xeb000000|((to-site-8)>>2)&0xffffff)
 def image(stock):
@@ -36,12 +37,14 @@ def image(stock):
             if not(fl&2) or not sz or nm in('.fix.2036cbe0','.fix.2036cdc8'): continue
             assert not(fl&1),('writable data',o,nm)
             items.append((o,nm))
-    ld=f'SECTIONS {{ .cw {LO:#x} : {{\n'+''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items)+' . = ALIGN(4); }\n /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
+    # Icom's selector table is used from our longer copy: its old place holds the modules OLD.
+    place=lambda old:''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items if (o in OLD)==old)+' . = ALIGN(4); }\n'
+    ld=f'SECTIONS {{ .old {TABLE:#x} : {{\n'+place(True)+f' .cw {LO:#x} : {{\n'+place(False)+' /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
     ld=ld.replace('*(.fix.*) ','')
     open(O+'/p.ld','w').write(ld)
     sh('arm-none-eabi-ld','-T',O+'/p.ld','--build-id=none','-o',O+'/p.elf',*[O+f'/{o}.o' for o in OB])
     sym={l.split()[2]:int(l.split()[0],16) for l in subprocess.run(['arm-none-eabi-nm',O+'/p.elf'],capture_output=True,text=True).stdout.splitlines() if len(l.split())==3}
-    code=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.cw')
+    code=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.cw');old=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.old');assert len(old)<=STRIDE*COUNT
     # The original 277 selector records + one KEYER / CW DECODE selector and its two rows (BI1BIF's recipe).
     at=LO+len(code);t=TABLE-B;tab=bytearray(stock[t:t+STRIDE*COUNT]);rec=lambda i:bytearray(tab[i*STRIDE:(i+1)*STRIDE])
     assert tab[-28:-24]==b'\1\1\0\0' and stock[t+len(tab)+44:t+len(tab)+48]!=b'\1\1\0\0'
@@ -55,6 +58,7 @@ def image(stock):
         tab+=d
     m=bytearray(stock);assert B+len(m)<=LO
     m+=bytes(LO-B-len(m))+code+tab+data;m+=bytes(-len(m)%4);assert B+len(m)<=HI,hex(B+len(m))
+    m[TABLE-B:TABLE-B+len(old)]=old
     changed=[]
     def put(a,new,was):
         assert stock[a-B:a-B+4]==was,(hex(a),stock[a-B:a-B+4].hex(),was.hex());m[a-B:a-B+4]=new;changed.append(a)
@@ -81,17 +85,18 @@ def image(stock):
     put(0x2030a22c+4*12,struct.pack('<I',0xf0069),bytes(4))  # touch code 12 is used by nothing
     hook(0x200a1cd0,'cw_gps_page',h('000059e3'))
     hook(0x20164750,'slot_label_boot',stock[0x20164750-B:0x20164754-B]);hook(0x20180f44,'slot_label_page',bl(0x20180f44,0x2014277c))
-    n=[a for a in range(0,len(stock),4) if stock[a:a+4]!=m[a:a+4]];assert sorted(B+a for a in n)==sorted(changed)
-    print('our code',len(code),'selector table',len(tab)+len(data),'| changed Icom instructions/pointers:',len(changed),'| end',hex(B+len(m)))
-    return bytes(m),len(code)
-def patch(s,m,code):
+    n=[a for a in range(0,len(stock),4) if stock[a:a+4]!=m[a:a+4] and not TABLE<=B+a<TABLE+len(old)];assert sorted(B+a for a in n)==sorted(changed)
+    print('our code',len(code),'in the old table',len(old),'selector table',len(tab)+len(data),'| changed Icom instructions/pointers:',len(changed),'| end',hex(B+len(m)))
+    return bytes(m),len(code),len(old)
+def patch(s,m,code,old):
     """Our code and the changed words; the moved tables are only described, not stored."""
     T=TABLE;tab=STRIDE*COUNT;t0=LO+code
-    words=[(B+a,*struct.unpack('<I',s[a:a+4]),*struct.unpack('<I',m[a:a+4])) for a in range(0,len(s),4) if s[a:a+4]!=m[a:a+4]]
+    words=[(B+a,*struct.unpack('<I',s[a:a+4]),*struct.unpack('<I',m[a:a+4])) for a in range(0,len(s),4) if s[a:a+4]!=m[a:a+4] and not T<=B+a<T+old]
     end=B+len(m);zo=0x2030b818;zn=0x11*4;z=end-zn-4
     assert m[z-B:z-B+zn]==s[zo-B:zo-B+zn]
     copies=[(t0,T,tab),(t0+tab,T+72*12,72),(t0+tab+72,T+72*0x5d,72),(t0+tab+144,T+72*0x5e,72),(z,zo,zn)]
     blob=bytearray(m[LO-B:LO-B+code]);pieces=[(LO,code,0)]
+    pieces.append((T,old,len(blob)));blob+=m[T-B:T-B+old]
     rest=(t0+tab+216,z);pieces.append((rest[0],rest[1]-rest[0],len(blob)));blob+=m[rest[0]-B:rest[1]-B]
     g=bytearray(len(m));fix=[]
     for to,fr,n in copies:
@@ -104,7 +109,7 @@ def patch(s,m,code):
             else: i+=1
     fix.append((end-4,len(blob),4));blob+=m[-4:]
     pieces.append((end-4,4,len(blob)-4))
-    info=dict(name='705E140CWL6.7.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -116,7 +121,7 @@ if __name__=='__main__':
     icom,base=(open(f,'rb').read() for f in sys.argv[1:])
     if P.sha(icom)!=P.STOCK or P.sha(base)!=P.BI1BIF: sys.exit('Not the expected .dat files; see patch/ic705_cw_patch.py.')
     f=P.plain(icom);n,full=struct.unpack_from('<II',f,P.BOOT);stock=P.unpack(f[P.BOOT+8:P.BOOT+8+n],full)
-    m,code=image(stock);info,blob=patch(stock,m,code)
+    m,code,old=image(stock);info,blob=patch(stock,m,code,old)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.7.patch');print('written: patch/cwl6.7.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.patch');print('written: patch/cwl6.8.patch')
