@@ -33,7 +33,7 @@ typedef struct {
     uint32_t auto_dot, touch;
     uint32_t held, held_length, hold_started;
     char held_text[TEXT];
-    uint32_t own_page, fix_hz;             // own_page: < 2 >, the operator's own data
+    uint32_t own_page, fix_hz;             // own_page: < 2 > the contacts, < 3 > the operator's own data
     uint32_t filter_mode, tracked_hz;
 #ifdef CW_RTX
     uint32_t audio_refresh;
@@ -318,7 +318,7 @@ static unsigned send_key(unsigned x, unsigned y) {
         return 0;
     if (y >= TITLE_TOP && y < TITLE_TOP+21 && x < 125)
         return K_CALL;
-    if (x < BTN_X-1 || x >= BTN_X+2*BTN_DX || y < BTN_Y || y >= BTN_Y+2*BTN_DY)
+    if (browse_wide() || x < BTN_X-1 || x >= BTN_X+2*BTN_DX || y < BTN_Y || y >= BTN_Y+2*BTN_DY)
         return 0;
     return K_CQ + (x >= BTN_X+BTN_DX-1) + 2*(y >= BTN_Y+BTN_DY-1);
 }
@@ -328,9 +328,11 @@ static void save_settings(void) {
     ext->unsaved = 1;
 }
 
+static unsigned row_at(unsigned y) { return (y-BTN_Y+1)/14 < MY_ROWS ? (y-BTN_Y+1)/14 : MY_ROWS-1; }
+
 static int my_touch(unsigned col, unsigned y) {
     Ext *e = ext;
-    if (col > 3) e->row = (y-BTN_Y+1)/14 < MY_ROWS ? (y-BTN_Y+1)/14 : MY_ROWS-1;
+    if (col > 3) e->row = row_at(y);
     else if (col > 1) e->row = col == 2 ? (e->row ? e->row-1 : MY_ROWS-1) : e->row == MY_ROWS-1 ? 0 : e->row+1;
     else if (e->row == 1 || e->row == 2) {
         e->editing = e->row;
@@ -352,14 +354,18 @@ static int edit_touch(unsigned col, unsigned x, unsigned y) {
         if (col == 2) e->edit[0] = 0;
         if (col == 4) {
             while (n && e->edit[n-1] == ' ') e->edit[--n] = 0;
-            put(e->editing == EDIT_NAME ? e->my_name : e->my_qth, e->edit);
-            save_settings();
+            if (e->editing == EDIT_LOG) {
+                if (!browse_edited(e->edit)) return 0;
+            } else {
+                put(e->editing == EDIT_NAME ? e->my_name : e->my_qth, e->edit);
+                save_settings();
+            }
         }
         if (col > 2) e->editing = 0;
     } else if (x >= GRID_X && x < GRID_X+GRID_N*GRID_W && y >= GRID_Y && y < GRID_Y+3*GRID_H) {
         c = grid_keys[(x-GRID_X)/GRID_W + GRID_N*((y-GRID_Y)/GRID_H)];
     } else return 0;
-    if (c && n < (e->editing == EDIT_NAME ? NAME_MAX : QTH_MAX) && (n || c != ' ')) {
+    if (c && n < (e->editing == EDIT_LOG ? field_most[browse->field] : e->editing == EDIT_NAME ? NAME_MAX : QTH_MAX) && (n || c != ' ')) {
         e->edit[n] = c;
         e->edit[n+1] = 0;
     }
@@ -487,6 +493,8 @@ unsigned cw_lab_touch(void) {
         } else if (x >= SAVE_X-3 && x < SAVE_X+SAVE_W+6 && y >= TITLE_TOP && y < TITLE_TOP+22) {
             accepted = ext->call[0] != 0;
             contact_ask();
+        } else if (s->own_page == PAGE_LOG && (col < 5 ? col || browse->view : (x < 287 || browse_wide()) && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1)) {
+            accepted = browse_touch(col, row_at(y), x);
         } else if (s->own_page && ((col > 0 && col < 4) || (x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1))) {
             accepted = my_touch(col, y);
         } else if (col == 4) {  // BW: short = next width, 500 ms = narrow; from narrow any press goes back
@@ -501,7 +509,8 @@ unsigned cw_lab_touch(void) {
             ext->ai = ext->ai > 1 ? 0 : ext->ai+1;
             ext->unsaved = 1;
         } else if (col == 0) {
-            s->own_page ^= 1;
+            s->own_page = s->own_page == PAGE_OWN ? 0 : s->own_page+1;
+            if (s->own_page == PAGE_LOG) browse_open();
         } else if (y >= FALL_Y && y < FALL_Y+FALL_H && x >= FALL_X && x < FALL_X+FFT_W) {
             unsigned hz = 300 + ((x-FALL_X)*95 + (FFT_W-1)/2)/(FFT_W-1)*10;
             if (ext->narrow) width_auto(s);
@@ -1038,6 +1047,7 @@ unsigned cw_lab_work(unsigned budget) {
     if (ext->ready)
         log_poll();
     contact_poll();
+    browse_poll();
     for (; done < budget; ++done) {
         int16_t samples[6];
         uint32_t status = lock();
@@ -1259,17 +1269,17 @@ static unsigned receive_advance(unsigned char ch) {
 }
 
 // One field of the title strip, shrunk until it fits.
-static void draw_field(const char *text, unsigned x, unsigned width, unsigned rgb) {
-    unsigned n = size_of(text), size = 14, sum = 0;
+static void draw_fit(const char *text, unsigned x, unsigned y, unsigned width, unsigned size, unsigned rgb) {
+    unsigned n = size_of(text), sum = 0;
     if (!n) {
-        draw_line_color("-", 1, x, TITLE_TOP+12, size, 6);
+        draw_line_color("-", 1, x, y, size, 6);
         return;
     }
     for (unsigned i = 0; i < n; ++i)
         sum += receive_advance(text[i]);
     while (size > 7 && sum*size > width*64*15)
         --size;
-    draw_rgb_line(text, n, x, TITLE_TOP+12, size, rgb);
+    draw_rgb_line(text, n, x, y, size, rgb);
 }
 
 static const uint16_t field_x[] = {2, 125, 193, 287, 325, 363};
@@ -1303,7 +1313,7 @@ static void draw_strip(const Session *s) {
     sent_report(field[4]);
     if (!field[1][0]) put(field[1], "OM");
     for (unsigned i = 0; i < 5; ++i)
-        draw_field(field[i], field_x[i]+4, field_x[i+1]-field_x[i]-8,
+        draw_fit(field[i], field_x[i]+4, TITLE_TOP+12, field_x[i+1]-field_x[i]-8, 14,
                    i == 2 && land ? 0x909090ff : i < 3 ? WHITE : i == 3 ? RGB_RX : RGB_TX);  // grey: the country
 }
 
@@ -1331,10 +1341,72 @@ static void draw_my_page(void) {
     }
 }
 
+// Page < 2 >: the contacts, or all fields of one of them.
+static unsigned browse_line(void) {         // the marked one of the five lines
+    const Browse *b = browse;
+    return !b->rows || b->note ? MY_ROWS : b->view == V_RECORD ? b->field-LOG_ROWS*field_column(b->field) : b->row;
+}
+static char *pairs(char *p, const char *from, char between) {   // 1432 > 14:32
+    for (unsigned i = 0; from[i]; ++i) {
+        if (i && !(i & 1)) *p++ = between;
+        *p++ = from[i];
+    }
+    *p = 0;
+    return p;
+}
+static void draw_log(void) {
+    static const char notes[] = "NO CONTACTS\0NO SD CARD\0 CARD ERROR";
+    const Browse *b = browse;
+    if (b->note || !b->rows) {
+        if (b->note) draw_line(notes+12*(b->note-1), size_of(notes+12*(b->note-1)), 9, 178, 12);
+        return;
+    }
+    if (b->view == V_RECORD) {
+        for (unsigned i = 0; i < F_COUNT && b->ask != B_RECORD; ++i) {
+            char value[CWQ_QTH+1];
+            unsigned column = field_column(i), at = column_x[column], y = 178+14*(i-LOG_ROWS*column), wide = i < LOG_ROWS ? 64 : 68;
+            uint32_t status = lock();
+            put(value, b->value[i]);
+            unlock(status);
+            draw_line_color(field_name[i], size_of(field_name[i]), at+4, y, 11, 6);
+            draw_fit(value, at+wide, y, column_x[column+1]-at-wide-4, 12, i ? WHITE : RGB_TX);
+        }
+        return;
+    }
+    for (unsigned i = 0; i < b->rows; ++i) {
+        char date[12], time[8];
+        uint32_t status = lock();
+        LogRow r = b->list[i];
+        unlock(status);
+        pairs(date, r.date[0] && r.date[1] ? r.date+2 : r.date, '-');
+        pairs(time, r.time, ':');
+        draw_fit(date, 7, 178+14*i, 56, 11, WHITE);
+        draw_fit(time, 67, 178+14*i, 36, 11, WHITE);
+        draw_fit(r.call, 107, 178+14*i, 82, 12, RGB_TX);
+        draw_fit(r.band, 193, 178+14*i, 34, 11, WHITE);
+        draw_fit(r.name, 231, 178+14*i, 53, 11, WHITE);
+    }
+}
+static void draw_log_keys(void) {
+    const Browse *b = browse;
+    int none = !b->rows || b->note;
+    if (b->view == V_DELETE) {
+        draw_key("CANCEL", 6, 2, 15);
+        draw_key("DELETE", 6, 4, 15);
+        return;
+    }
+    draw_key(b->view ? "BACK" : "< 2 >", b->view ? 4 : 5, 0, 15);
+    draw_key("EDIT", 4, 1, none ? 6 : 15);
+    draw_key("DELETE", 6, 2, none ? 6 : 15);
+    draw_key("UP", 2, 3, none ? 6 : 15);
+    draw_key("DOWN", 4, 4, none ? 6 : 15);
+}
+
 static void draw_edit(void) {
     const Ext *e = ext;
     unsigned name = e->editing == EDIT_NAME, n = size_of(e->edit);
-    draw_line(name ? "MY NAME" : "MY QTH", name ? 7 : 6, 9, TITLE_TOP+12, 14);
+    const char *title = e->editing == EDIT_LOG ? field_name[browse->field] : name ? "MY NAME" : "MY QTH";
+    draw_line(title, size_of(title), 9, TITLE_TOP+12, 14);
     draw_line(e->edit, n, 90, TITLE_TOP+12, 14);
     for (unsigned i = 0, x = 90*64; i <= n; ++i) {
         if (i == n) draw_line("|", 1, x>>6, TITLE_TOP+12, 14);
@@ -1367,13 +1439,14 @@ void cw_lab_draw(void) {
         draw_edit();
         return;
     }
-    draw_buttons();
+    const int wide = own == PAGE_LOG && browse_wide();
+    if (!wide) draw_buttons();
     char width[] = "    ";
     digits(width+4, hz);
-    draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 177, 12);
+    if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 177, 12);
     draw_strip(s);
     if (own) {
-        draw_my_page();
+        if (own == PAGE_LOG) draw_log(); else draw_my_page();
         page.rows = 0;
     }
     const unsigned first_row = 182, row_step = 16;
@@ -1404,8 +1477,10 @@ void cw_lab_draw(void) {
         speed[2] = '0' + wpm;
     }
     // Disabled labels preserve the reference positions without implying a function.
-    if (own) {
-        draw_key("< 2 >", 5, 0, 15);
+    if (own == PAGE_LOG) {
+        draw_log_keys();
+    } else if (own) {
+        draw_key("< 3 >", 5, 0, 15);
         draw_key("EDIT", 4, 1, 15);
         draw_key("UP", 2, 2, 15);
         draw_key("DOWN", 4, 3, 15);
@@ -1417,7 +1492,7 @@ void cw_lab_draw(void) {
         const char *name = levels+14*ext->ai;
         draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, 15, ext->ai ? 15 : 6);
     }
-    draw_key("BW", 2, 4, 15);
+    if (own != PAGE_LOG) draw_key("BW", 2, 4, 15);
     draw_center(speed + (speed[0] == ' '), speed[0] == ' ' ? 6 : 7, 449, TITLE_TOP+12, 11, 15);
     draw_line_color("SAVE", 4, SAVE_X+7, TITLE_TOP+12, 11, !ext->call[0] ? 6 : contact->saved ? 53 : 15);
 }
@@ -1587,7 +1662,8 @@ void cw_rtx_draw(void) {
         fill_rect(border, dividers[i], TITLE_TOP+16, 1, BODY_BOTTOM-TITLE_TOP-16);
     fill_rect(border, 2, BODY_BOTTOM-1, WIDTH-3, 1);
     static const float edge[] = {.35f, .51f, .71f, 1}, tile[] = {.15f, .227f, .33f, 1}, hot[] = {.59f, .314f, 0, 1},
-                       row[] = {.157f, .275f, .43f, 1};
+                       row[] = {.157f, .275f, .43f, 1},
+                       warn[] = {.55f, .1f, .1f, 1};
     const unsigned lit = ext->tx_on ? ext->tx_key : ext->press;
     if (ext->editing) {
         fill_rect(background, 0, TITLE_TOP+16, WIDTH, PANEL_BOTTOM-TITLE_TOP-16);
@@ -1595,6 +1671,8 @@ void cw_rtx_draw(void) {
         for (unsigned y = 0; y < 3; ++y)
             for (unsigned x = 0; x < GRID_N; ++x)
                 fill_rect(title, GRID_X+x*GRID_W, GRID_Y+y*GRID_H, GRID_W-1, GRID_H-1);
+    } else if (browse_wide()) {
+        fill_rect(background, 0, TITLE_TOP+16, WIDTH, BODY_BOTTOM-TITLE_TOP-17);
     } else for (unsigned i = 0; i < 4; ++i) {
         unsigned x = BTN_X+(i&1)*BTN_DX, y = BTN_Y+(i>>1)*BTN_DY;
         fill_rect(edge, x, y, BTN_W, BTN_H);
@@ -1608,10 +1686,12 @@ void cw_rtx_draw(void) {
         fill_rect(edge, SAVE_X, TITLE_TOP+1, SAVE_W, 14);
         fill_rect(contact->n ? hot : tile, SAVE_X+1, TITLE_TOP+2, SAVE_W-2, 12);
     }
-    if (!ext->editing && session->own_page)
-        fill_rect(row, 4, BTN_Y+14*ext->row, 282, 14);
+    const unsigned lit_column = field_column(browse->field), lit_row = session->own_page == PAGE_LOG ? browse_line() : ext->row;
+    if (!ext->editing && session->own_page && lit_row < MY_ROWS)
+        fill_rect(browse->view == V_DELETE && session->own_page == PAGE_LOG ? warn : row, browse_wide() ? column_x[lit_column] : 4, BTN_Y+14*lit_row,
+                  browse_wide() ? column_x[lit_column+1]-column_x[lit_column]-2 : 282, 14);
     ((void (*)(unsigned, unsigned, const float *))0x202632d7)(0x1121, 4, saved);
-    if (!ext->editing)
+    if (!ext->editing && !browse_wide())
         blit(canvas[FALL_H-1], -FALL_W*2, 3, FALL_X, 272-FALL_Y-FALL_H, FFT_W, FALL_H);
     cw_lab_softkeys();
     cw_lab_draw();

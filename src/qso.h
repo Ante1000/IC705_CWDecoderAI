@@ -2,14 +2,14 @@
 #define LINE_LOG
 #include "line.h"
 #include "cwlists.h"
-enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x27700, LOG_END = 0x27a00, STATE_SIZE = 0x28600, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x27700, LOG_END = 0x27a00, STATE_SIZE = 0x29a00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, SEND_MS = 200, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
-       IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5,
+       IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5,
        GRID_X = 6, GRID_Y = 166, GRID_W = 36, GRID_H = 24, GRID_N = 13,
        SLOTS = 4, SLOT_MS = 500, METER_MOST = 32, IDLE_MS = 1500, OVER_MS = 2200 };
 typedef struct {
     char call[CWQ_CALL+1], name[CWQ_NAME+1], qth[CWQ_QTH+1], rst[4], loc[7], land[CTY_NAME+1];  // published under the lock
-    char my_name[NAME_MAX+1], my_qth[QTH_MAX+1], edit[QTH_MAX+1], tx[84];
+    char my_name[NAME_MAX+1], my_qth[QTH_MAX+1], edit[CWQ_QTH+1], tx[84];
     uint8_t ready, auto_on, rst_fixed, row, editing;
     volatile uint8_t io, clear_fields, tx_log, log_close;  // tx_log: characters sent, for the log
     uint8_t loaded, half, want_open, press, tx_on, tx_key, tx_len, tx_put, tx_echo, tx_left, rx_newline;
@@ -143,6 +143,7 @@ static void fields_of(const Cwq *q, const char **name, const char **qth) {
 
 #include "rxlog.h"
 #include "qsolog.h"
+#include "browse.h"
 
 // Worker: put what was recognised into the fields.
 static void publish(void) {
@@ -333,7 +334,7 @@ static void tx_start(Session *s, unsigned key) {
     Ext *e = ext;
     char mine[12], report[4], *p = e->tx;
     if (!my_call(mine) || (key == K_INFO && !e->my_name[0] && !e->my_qth[0])) {
-        s->own_page = 1;  // Show what is missing.
+        s->own_page = PAGE_OWN;  // Show what is missing.
         return;
     }
     // A text memory (M1-M8) being keyed shares Icom's Morse generator.

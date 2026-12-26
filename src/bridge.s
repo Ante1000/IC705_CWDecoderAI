@@ -138,14 +138,14 @@ cw_sim_boot:
     cmp r0, #0xee
     bne 2f
 
-    ldr r0, =0x28600            @ panel state 6400, then Line (dictionary, text window) and the audio queue
+    ldr r0, =0x29a00            @ panel state 6400, then Line (dictionary, text window) and the audio queue
     ldr ip, =0x20127b0c
     blx ip
     cmp r0, #0
     beq 2f
     mov r5, r0
     mov r1, #0
-    ldr r2, =0x28600
+    ldr r2, =0x29a00
 3:
     subs r2, r2, #4
     str r1, [r5, r2]

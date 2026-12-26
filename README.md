@@ -8,14 +8,14 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.4** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.5** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
 *Pictures from an emulator.*
 
 ### Decoder screen
-- Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 2 >`.
+- Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
 - One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 WPM`. Speed and threshold always adjust themselves.
 - Text appears at once and is corrected backwards in the line. Call signs are orange, your own transmission has its own colour and line.
 - Small audio waterfall; touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
@@ -55,7 +55,7 @@ Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whet
 | `INFO` | `NAME ... QTH ... K` |
 | `73` | `SP9ABC DE MYCALL TU 73 SK` |
 
-MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 2 >` (key `< 1 >`) with a QWERTY keyboard.
+MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` (press key `< 1 >` twice) with a QWERTY keyboard.
 
 ### BW key
 - **Short:** `Wide`, `Auto`, or a narrow filter at your `CW PITCH`.
@@ -83,11 +83,26 @@ In memory mode, in DR, while scanning and while transmitting these keys work as 
 - Not measured on a real radio: make the first test into a dummy load at low power, check power and SWR, and **follow the rules and power limit of your country**.
 
 ### Contact log on the SD card
-Finished contacts go to `IC-705/CWLOG.ADI`, an ADIF file for any logging program: call, date and time (UTC), frequency, band, mode, reports, name, QTH, locator and your own call.
+Finished contacts go to `IC-705/CWLOG.ADI`, an ADIF file for logging programs: frequency, call, mode, name, date and time of beginning and end (UTC), QTH, reports, locator, band and your own call. Header, field names and their order are those of **fldigi**, which can open the file or add it to its own log (logbook window, `ADIF > Merge...`).
 
 - **By itself:** when your `73` button has been sent to the end, or when a station you have answered sends `73` (as in `73 TU E E`) and falls silent. Contacts you only listen to are not saved.
 - **`SAVE`** on the strip: saves at any time. Grey: no call sign yet; green: saved. Each contact is saved once.
 - The times are those of the radio's clock, which runs in UTC (see below). Without a card up to two contacts wait until one is inserted, but not beyond power-off.
+
+![List of contacts and a whole record](docs/log.png)
+
+**Page `< 2 >` is the log browser**, newest contact first. Touch a line or use `UP`/`DOWN`.
+
+| Key | In the list | In a record |
+|---|---|---|
+| `EDIT` | shows the whole record | opens the keyboard for the marked field |
+| `DELETE` | marks the contact red and asks: `CANCEL` or `DELETE` | the same |
+| `UP` / `DOWN` | previous / next contact, further ones are read from the card | previous / next field |
+| first key | next page | `BACK` to the list |
+
+- Changing the frequency also sets the band. Dates have 8 digits, times 4 or 6; other input is not accepted.
+- Changes are written into the file at once. Fields the browser does not show, for example from another program, are kept.
+- Deleted contacts leave blanks in the file, which logging programs skip.
 
 ### Date and time from GPS
 Icom's `GPS Time Correct` is now also in `MENU > GPS > GPS Set`. With `Auto` the radio sets date and time from GPS whenever GPS is on and receiving.
@@ -124,22 +139,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.4.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.5.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.4.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.5.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.4.dat`.
-5. The start screen shows `SLOT A CW-ONLY6.4` or `SLOT B CW-ONLY6.4`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.5.dat`.
+5. The start screen shows `SLOT A CW-ONLY6.5` or `SLOT B CW-ONLY6.5`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.4.patch`
+- `build/build.py` - compiles them into `patch/cwl6.5.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS
