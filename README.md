@@ -16,9 +16,9 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 
 ### Decoder screen
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
-- One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 WPM`. Speed and threshold always adjust themselves.
+- One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 wpm`. Speed and threshold always adjust themselves.
 - Text appears at once and is corrected backwards in the line. Call signs are orange, your own transmission has its own colour and line.
-- Small audio waterfall; touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
+- Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
 
 ### Correction levels
@@ -38,7 +38,7 @@ In simulated difficult signals (weak, fading, uneven keying, interference) the s
 
 **What was read right stays.** A word is corrected only while it is fresh. Once 2 s of sound have followed it, or the station has paused, its dots and dashes are final. A call sign that was read the same way twice is not replaced by a damaged copy. How this works in detail: [below](#rules-that-protect-text-already-read).
 
-**Touch a word in the RX window for 150 ms** to put it into the call sign field. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
+**Touch a word in the RX window for 150 ms** to put it into the call sign field. Only letters, digits and `/` are taken; signs such as `~` for an unread letter are left out. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
 
 ### Filling in the fields
 - **Call sign:** after `DE`, `CQ` or when repeated. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
@@ -77,7 +77,7 @@ Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whet
 MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` (press key `< 1 >` twice) with a QWERTY keyboard.
 
 ### BW key
-In `Auto` the decoder follows the tone of the station. Once a call has been read it stays within ±40 Hz of that tone and shows `Lock`: noise and a stronger station beside it are ignored. The lock ends, and `Auto` is shown again, after 5 s without the station (30 s during a contact), after tuning more than 100 Hz and with `CQ`.
+In `Auto` the decoder follows the tone of the station. Once a call has been read it stays within ±40 Hz of that tone and shows `Lock`: noise and a stronger station beside it are ignored. It has no time limit, because the station may send again. The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ` and when the width is changed with `BW`. After a turn of the VFO it returns when the call has been read once more.
 
 - **Short:** `Wide`, `Auto`, or a narrow filter at your `CW PITCH`.
 - **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. Touching `BW` or leaving the decoder returns to `FIL1` and the previous width; touching the audio waterfall returns to `FIL1` and `Auto`.
@@ -96,17 +96,28 @@ In memory mode, in DR, while scanning and while transmitting these keys work as 
 
 ### Main screen
 - `RIT` and its value are red while RIT is on (`⊿TX` stays white).
-- The `TX` frame is dimmed by 40 % while the radio is not transmitting.
+- While receiving the corner shows a green `RX`. Outside the amateur bands its frame is dotted. Transmitting shows Icom's filled red `TX`.
+- The places of the indicators above the frequency are keys, also with the decoder open and also while the indicator is off:
+
+| Touch | Short | Held |
+|---|---|---|
+| `P.AMP` | off, `P.AMP1`, `P.AMP2` | `ATT`; a short touch switches it off |
+| `NB` | on or off | NB settings |
+| `NR` | on or off | NR settings |
+| `AGC` | next AGC setting | AGC menu |
+
+How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` than for `P.AMP`. With the wide spectrum scope, where the frequency stands in this place, these keys do nothing.
 
 ### Faster tuning
-`MENU > SET > Function > MAIN DIAL Auto TS` has a fourth value, **`Highest`**. The step grows with the speed of the dial:
+`MENU > SET > Function > MAIN DIAL Auto TS` makes the step larger while the dial is turned fast, and has a fourth value, **`Highest`**. The speed is measured anew every 60 ms, so it reacts at once. Fast is from 100 dial steps a second, very fast from 220.
 
-| Tuning step | Slow | Fast | Very fast |
+| Tuning step 10 Hz | Slow | Fast | Very fast |
 |---|---|---|---|
-| 10 Hz | 10 Hz | 20 Hz | 100 Hz |
-| 1 Hz | 1 Hz | 2 Hz | 10 Hz |
+| `Low` | 10 Hz | 20 Hz | 20 Hz |
+| `High` | 10 Hz | 50 Hz | 50 Hz |
+| `Highest` | 10 Hz | 20 Hz | 100 Hz |
 
-`OFF`, `Low` and `High` work as Icom made them.
+With a tuning step of 1 Hz all values are a tenth of these.
 
 ### 60 m band
 - Tile `5.35` on the band page with three registers of its own: 5.352 CW, 5.357 USB, 5.360 USB. Changes to them last until power-off.
@@ -176,7 +187,7 @@ For whoever wants the same behaviour in another program, for example the CW add-
 | 1 | **Final after 2 s.** At a gap between words (5 dots or more) that has had 2 s of sound behind it, everything before the gap is final: its marks (dots, dashes, pauses) are stored and that sound is not detected again. The next detection begins in this gap. | 2 s |
 | 2 | **Final at a pause.** When the station has been silent for 1.5 s, all its marks up to the end of the last one are final at once. What follows is a new piece of sound, with its own threshold and speed. | 1.5 s; the piece ends 0.3 s after the last mark |
 | 3 | **A call read twice is firm.** If the text on the screen holds the same valid call (4 characters or more) at least twice, it is remembered; the last two such calls are kept. If a new reading holds it fewer times than the text on the screen, the damaged copy is replaced by the call. | see below |
-| 4 | **Stay on the tone.** Once a call is known, the pitch may move by ±40 Hz only. A jump of the pitch cuts the sound in the middle of a letter. | release after 5 s, 30 s in a contact |
+| 4 | **Stay on the tone.** Once a call is known, the pitch may move by ±40 Hz only. A jump of the pitch cuts the sound in the middle of a letter. | released only by the VFO, `CQ` or another width |
 | 5 | **Count visible words only.** When the beginning of a long text is dropped from the working window, both texts are aligned by counting words. Words hidden as noise must not be counted, or good words disappear with them. | |
 
 **Which word is a damaged copy of a firm call (rule 3).** The new word `W` is replaced by the firm call `C` if all of this is true:
