@@ -9,7 +9,7 @@ enum { GPS_AT = 0x2dd40, GPS_START = 30000, GPS_MOST = 30*60000, GPS_SHOWN = 150
 #define GPS_CORRECT U8(0x203eae87)              // GPS Time Correct
 typedef struct {
     uint32_t begun, at, shown_at, set_at, last; // last: when the clock was set, in minutes; it is kept on the card
-    volatile uint8_t set;                       // Icom's code has just set the clock from GPS
+    volatile uint8_t set;                       // Icom's code has just set the clock from GPS, or found it right
     uint8_t state, ours, before, known, seen, show, pending, right, read;  // right: set from GPS since power-on, or less than 12 h before it; read: that was looked up
 } GpsTime;
 _Static_assert(GPS_AT+sizeof(GpsTime) <= PAIR_AT, "allocation of STATE_SIZE in bridge.s");
@@ -46,13 +46,11 @@ static void gps_poll(uint32_t now) {
     if (g->show && now-g->shown_at >= GPS_SHOWN) { g->show = 0; request_refresh(); }
     if (g->set) {
         g->set = 0;
-        g->pending = 1;
-        g->set_at = now;
+        if (!g->pending) { g->pending = 1; g->set_at = now; }   // it comes every second while the clock is right
     }
     if (g->pending && now-g->set_at >= 2000) {                  // the clock shows the new time by now
         g->pending = 0;
-        g->right = 1;
-        request_refresh();
+        if (!g->right) { g->right = 1; request_refresh(); }
         uint32_t minutes = clock_minutes();
         // Also when a GPS that is always on was quicker than the 30 s.
         if (g->state == GPS_ON || (g->state == GPS_WAIT && e->loaded && (!g->known || minutes-g->last >= GPS_OLD))) {
@@ -88,7 +86,7 @@ static void gps_poll(uint32_t now) {
         gps_end(g);
     }
 }
-// From Icom's code, right after it has set the clock from GPS.
+// From Icom's code, right after it has set the clock from GPS, or has compared both and left the clock as it is: less than 1 s off.
 void cw_clock_set(void) { if (cw_state_anchor) gps->set = 1; }
 // TIME SET in place of the clock (0x80), or a green dot behind it (0x40)?
 unsigned cw_clock_state(unsigned icom) { return cw_state_anchor ? icom | gps->show << 7 | gps->right << 6 : icom; }

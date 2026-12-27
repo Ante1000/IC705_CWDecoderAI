@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.3** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.4** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -164,16 +164,16 @@ Finished contacts go to `IC-705/CWLOG.ADI`, an ADIF file for logging programs: f
 **Stations worked before:** when a call is read that is in the log, name and QTH come from its last contact that has them. What the station sends now, and `STATIONS.TXT`, go first.
 
 ### Date and time from GPS
-Icom's `GPS Time Correct` is now also in `MENU > GPS > GPS Set`. With `Auto` the radio sets date and time from GPS whenever GPS is on and receiving. With `OFF` nothing below happens.
+Icom's `GPS Time Correct` is now also in `MENU > GPS > GPS Set`. With `Auto` the radio compares its clock with GPS whenever GPS is on and receiving, and sets date and time when they differ by 0.9 s or more (Icom: 1.5 to 3 s). With `OFF` nothing below happens.
 
 With `Auto` the radio also looks after the clock by itself, once each time it is switched on:
 
 1. After 30 s it checks when the clock was last set from GPS. If that was less than 12 h ago, it does nothing.
-2. Otherwise it turns GPS on, if it is not on already, and waits until date and time have been set.
+2. Otherwise it turns GPS on, if it is not on already, and waits until date and time have been set or found right.
 3. A green `TIME SET` then stands in place of the clock for 15 s, and GPS is turned off again.
 4. If the clock cannot be set within 30 minutes, GPS is turned off and there is no other attempt until the radio is switched on again.
 
-**A green dot behind the minutes** (`19:38.`) means that the clock was set from GPS less than 12 h before the radio was switched on, or since then. It stays until the radio is switched off.
+**A green dot behind the minutes** (`19:38.`) means that the clock was set from GPS, or found right, less than 12 h before the radio was switched on, or since then. It stays until the radio is switched off.
 
 - A GPS that you have turned on yourself stays on. If you change the GPS setting during the search, the radio leaves it alone.
 - Your own GPS setting is what the radio remembers, even if it is switched off during the search.
@@ -271,22 +271,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.3.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.4.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.3.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.4.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.3.dat`.
-5. The start screen shows `A CWL6.8.3` or `B CWL6.8.3`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.4.dat`.
+5. The start screen shows `A CWL6.8.4` or `B CWL6.8.4`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.3.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.4.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.3.patch.
+"""Compile src/ and write patch/cwl6.8.4.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -86,6 +86,9 @@ def image(stock):
         at4=a&~3;old4=stock[at4-B:at4-B+4];o=a-at4;assert old4[o:o+2]==bytes((was,0));put(at4,old4[:o]+bytes((w,0))+old4[o+2:],old4)
     put(0x200956e4,bl(0x200956e4,sym['cw_clock_state_bridge']),h('3f00c4e5'));put(0x2015c818,bl(0x2015c818,sym['cw_clock_label_bridge']),h('3f20d4e5'));put(0x2015c828,bl(0x2015c828,sym['cw_clock_dot_bridge']),h('4000d4e5'))
     put(0x20213534,bl(0x20213534,sym['cw_clock_set_bridge']),bl(0x20213534,0x200e4698));put(0x2014284c,bl(0x2014284c,sym['cw_colour_bridge']),bl(0x2014284c,0x20141c10))
+    # The clock is set from GPS when it is 0.9 s off, either way (Icom: 1.5 to 3 s). r2: GPS ahead, r3: clock ahead, ms
+    for at4,a,b in((0x202133b4,'dc3500e3','0320a0e1'),(0x202133d8,'b83b00e3','7d2ea0e3'),(0x202133fc,'b83b00e3','7d2ea0e3')): put(at4,h('e13fa0e3'),h(a));put(at4+4,h('e12fa0e3'),h(b))
+    put(0x20213440,bl(0x20213440,sym['cw_clock_same_bridge']),bl(0x20213440,0x2021ec20))
     put(0x200b4798,bl(0x200b4798,sym['cw_meter_bridge']),h('b070c4e1'))
     # A touch of the spectrum tunes there, without the magnifying window (SCOPE_ZOOM in gain.c brings it back).
     put(0x202e3004,struct.pack('<I',sym['cw_scope_touch']|1),struct.pack('<I',0x20088d68));put(0x20108d9c,bl(0x20108d9c,sym['cw_scope_bridge']),bl(0x20108d9c,0x20108c10))
@@ -132,7 +135,7 @@ def patch(s,m,code,old):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.3.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.4.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -147,4 +150,4 @@ if __name__=='__main__':
     m,code,old=image(stock);info,blob=patch(stock,m,code,old)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.3.patch');print('written: patch/cwl6.8.3.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.4.patch');print('written: patch/cwl6.8.4.patch')

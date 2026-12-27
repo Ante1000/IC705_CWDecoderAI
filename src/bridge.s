@@ -327,6 +327,23 @@ cw_clock_set_bridge:
     ldr ip, =cw_clock_set
     blx ip
     pop {r4, pc}
+.global cw_clock_same_bridge        // GPS time and clock compared; r4: Icom's GPS time, r6, r7: too far off for the first, a later time
+cw_clock_same_bridge:
+    push {r0-r2, lr}
+    ldrb r2, [r4, #0x12]
+    tst r2, #1
+    moveq r2, r6
+    movne r2, r7
+    cmp r2, #0
+    bne 1f
+    ldr ip, =0x200e4778             // 0: no clock to compare with
+    blx ip
+    cmp r0, #0
+    beq 1f
+    ldr ip, =cw_clock_set
+    blx ip
+1:  pop {r0-r2, lr}
+    ldr pc, =0x2021ec20
 .global cw_colour_bridge
 cw_colour_bridge:
     ldr pc, =cw_colour
