@@ -156,6 +156,7 @@ static int contact_over(const Line *l) {
         while (n && (l->shown[n-1] == ' ' || l->shown[n-1] == '=')) --n;
         unsigned end = n;
         while (n && l->shown[n-1] != ' ') --n;
+        if (n < end && l->shown[end-1] == '>') return 1;     // the prosign SK
         if (end-n == 2 && ((l->shown[n] == '7' && l->shown[n+1] == '3') || (l->shown[n] == 'S' && l->shown[n+1] == 'K'))) return 1;
     }
     return 0;

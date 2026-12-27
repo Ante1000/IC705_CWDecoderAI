@@ -162,7 +162,8 @@ static void second_run(Line *l, int final) {
             m->b[k].ch = 0;
             if (k+1 == m->n || 5*m->b[k].gap >= 9*m->b[k].dot) break;
         }
-        m->b[i].ch = bits < 128 && alphabet[bits] ? alphabet[bits] : '~';
+        m->b[i].ch = letter_of(bits);
+        if (!m->b[i].ch) m->b[i].ch = '~';
     }
 }
 // Reception was interrupted.
@@ -498,7 +499,8 @@ static void line_level(Line *l, unsigned level, int tone) {
 // The text ends with a closing: SK, 73, EE.
 static int line_closed(const Line *l) {
     unsigned n = l->shown_n, b;
-    while (n && (l->shown[n-1] == ' ' || l->shown[n-1] == '=')) --n;
+    while (n && (l->shown[n-1] == ' ' || l->shown[n-1] == '=' || (prosign(l->shown[n-1]) && l->shown[n-1] != '>'))) --n;
+    if (n && l->shown[n-1] == '>') return 1;
     for (b = n; b && l->shown[b-1] != ' '; --b) {}
     return n-b == 2 && ((l->shown[b] == 'S' && l->shown[b+1] == 'K') || (l->shown[b] == '7' && l->shown[b+1] == '3') ||
                         (l->shown[b] == 'E' && l->shown[b+1] == 'E'));

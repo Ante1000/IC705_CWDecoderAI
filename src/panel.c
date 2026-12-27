@@ -22,7 +22,7 @@ enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP
 enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD };
 enum { MIN_LEVEL = 350 };
 enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
-enum { RGB_FFT = 0x5ae7ffff, RGB_TX = (int)0xffaa28ff, RGB_RX = 0x00dc00ff };
+enum { RGB_FFT = 0x5ae7ffff, RGB_TX = (int)0xffaa28ff, RGB_RX = 0x00dc00ff, RGB_SIGN = (int)0xffff00ff };
 typedef struct { uint32_t generation, fed, hz, live; } FallStamp;
 typedef struct {
     uint32_t active, blocked, fed, pending, text_length;
@@ -75,6 +75,10 @@ typedef struct { uint32_t magic, revision; RxPage live, held; } RxText;
 _Static_assert(sizeof(RxText) <= 1024 && 4*(RX_WIDTH/215)+16 < RX_TEXT,
                "four narrow-glyph rows and decoder output fit the extra state KiB");
 static unsigned receive_advance(unsigned char ch);
+static unsigned text_advance(unsigned char ch) {        // of the RX window; TX_MARK: our own text has no prosigns
+    const char *sign = ch & 0x80 ? 0 : prosign(ch);
+    return sign ? receive_advance(sign[0])+receive_advance(sign[1]) : receive_advance(ch & 0x7f);
+}
 typedef uint16_t FallCanvas[FALL_H][FALL_W];
 #ifdef CW_STOCK_CANVAS
 #define canvas (**(FallCanvas **)(STATE_BASE+0x714))
@@ -220,7 +224,7 @@ static void rx_page_layout(RxPage *p) {
             unsigned remaining = p->length-start, n = 0, width = 0;
 #define CH(i) (p->text[start+(i)] & 0x7f)  // The top bit marks our own transmission.
             while (n < remaining && CH(n) != '\n') {
-                width += receive_advance(CH(n));
+                width += text_advance(p->text[start+n]);
                 if (width > RX_WIDTH)
                     break;
                 ++n;
@@ -406,12 +410,12 @@ static int word_at(unsigned x, unsigned y, char *to) {
         for (unsigned at = 0; at < n; ++at) {
             char w[CWQ_CALL+1];
             unsigned k = 0, from = left, ch;
-            for (; at < n && (ch = line[at] & 0x7f) > ' ' && ch != '=' && ch != '?'; ++at) {
+            for (; at < n && (ch = line[at] & 0x7f) > ' ' && ch != '=' && ch != '?' && !prosign(line[at]); ++at) {
                 if ((ch-'A' < 26 || ch-'0' < 10 || ch == '/') && ++k <= CWQ_CALL) w[k-1] = ch;     // only what a call consists of
                 left += receive_advance(ch);
             }
             unsigned a = from >> 6, b = left >> 6, dx = x < a ? a-x : x > b ? x-b : 0;
-            if (at < n) left += receive_advance(line[at] & 0x7f);
+            if (at < n) left += text_advance(line[at]);
             if (k < 3 || k > CWQ_CALL) continue;
             w[k] = 0;
             if (dy > dx) dx = dy;
@@ -1469,7 +1473,7 @@ static void mark_calls(const char *line, unsigned n, uint32_t *rgb) {
     for (unsigned at = 0; at < n; ) {
         char w[14];
         unsigned end = at, k = 0;
-        while (end < n && line[end] != ' ' && line[end] != '=' && line[end] != '?') {
+        while (end < n && line[end] != ' ' && line[end] != '=' && line[end] != '?' && !prosign(line[end])) {
             if (k < 13) w[k++] = line[end];
             ++end;
         }
@@ -1642,13 +1646,18 @@ void cw_lab_draw(void) {
     for (unsigned row = 0; row < page.rows; ++row) {
         unsigned n = page.length_at[row];
         char *line = page.text+page.start[row];
-        uint32_t rgb[n];
-        for (unsigned i = 0; i < n; ++i) {
-            rgb[i] = line[i] & TX_MARK ? RGB_TX : RGB_RX;
-            line[i] &= 0x7f;
-        }
+        uint32_t rgb[2*n];
+        char out[2*n];
+        for (unsigned i = 0; i < n; ++i) rgb[i] = line[i] & TX_MARK ? RGB_TX : RGB_RX;
         mark_calls(line, n, rgb);
-        draw_painted(line, n, 8, first_row+row_step*row, 15, rgb);
+        unsigned to = 2*n;
+        for (unsigned i = n; i--;) {            // from the end: a prosign becomes two letters
+            const char *sign = prosign(line[i]);
+            uint32_t color = sign || line[i] == '=' ? RGB_SIGN : rgb[i];
+            if (sign) { rgb[--to] = color; out[to] = sign[1]; }
+            rgb[--to] = color; out[to] = sign ? sign[0] : line[i] & 0x7f;
+        }
+        draw_painted(out+to, 2*n-to, 8, first_row+row_step*row, 15, rgb+to);
     }
     char speed[] = " --";
     if (dot) {

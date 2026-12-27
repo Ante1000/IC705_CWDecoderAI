@@ -33,6 +33,11 @@ static void log_raw(char c, uint32_t at) {
     if (p->n < RAW) { p->at[p->n] = at; p->raw[p->n++] = c; }
 }
 static void pair_char(char *line, uint16_t *n, unsigned size, char c) {
+    const char *sign = prosign(c);
+    if (sign) {
+        if (*n+4u <= size) { line[(*n)++] = '<'; line[(*n)++] = sign[0]; line[(*n)++] = sign[1]; line[(*n)++] = '>'; }
+        return;
+    }
     if (*n < size && (c != ' ' || (*n && line[*n-1] != ' '))) line[(*n)++] = c;
 }
 static void log_char(char c) { pair_char(rxpair->line_b, &rxpair->b, PAIR_B, c); }

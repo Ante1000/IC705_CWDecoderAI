@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <stddef.h>
+#include "prosign.h"
 
 // One call per 80 samples of mono, signed 8 kHz PCM. Caller zeros state on entry.
 typedef struct {
@@ -26,8 +27,9 @@ static const char alphabet[128] = {
         [20] = 'L', [7] = 'M', [6] = 'N', [15] = 'O', [22] = 'P', [29] = 'Q', [10] = 'R',
         [8] = 'S', [3] = 'T', [9] = 'U', [17] = 'V', [11] = 'W', [25] = 'X', [27] = 'Y',
         [28] = 'Z', [85] = '.', [115] = ',', [76] = '?', [50] = '/', [49] = '=', [97] = '-',
-        [94] = '\'', [120] = ':', [82] = '"'
+        [94] = '\'', [120] = ':', [82] = '"', PROSIGN_TABLE
 };
+static char letter_of(unsigned bits) { return bits < sizeof alphabet ? alphabet[bits] : bits == BITS_BK ? '#' : 0; }
 
 #ifndef CW_SEGMENT
 #define CW_SEGMENT(mark, ticks, dot)
@@ -110,10 +112,11 @@ static void step(Decoder *d, uint32_t mark, uint32_t ticks, unsigned complete) {
                 unit = d->dot + 3;
             d->dot = dot_allowed((7 * d->dot + unit + 4) / 8);
         }
-        d->pattern = d->pattern >= 64 ? 128 : (d->pattern ? d->pattern : 1) * 2 + dash;
+        d->pattern = (d->pattern ? d->pattern : 1) * 2 + dash;
+        if (d->pattern > 127 && d->pattern != BITS_BK) d->pattern = 128;
     } else if (5 * ticks >= 9 * d->dot && d->pattern) {
         // Allow shortened hand-key letter gaps while leaving typical intra-letter gaps intact.
-        char ch = d->pattern < sizeof alphabet ? alphabet[d->pattern] : 0;
+        char ch = letter_of(d->pattern);
         if (d->started)
             word_space(d);
         emit(d, ch ? ch : '~');

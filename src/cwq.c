@@ -1,4 +1,5 @@
 #include "cwq.h"
+#include "prosign.h"
 enum { X_NONE, X_NAME, X_NAME2, X_QTH, X_QTH2, X_RST, X_SOFT };
 int is_locator(const char *w);
 
@@ -340,6 +341,12 @@ done:
 void cwq_char(Cwq *q, char c) {
     if (c >= 'a' && c <= 'z') c -= 32;
     if (c == ' ') { if (q->len) word(q); return; }
+    const char *sign = prosign(c);
+    if (sign) {                                                /* its own word; AS, SN and KA divide like BT */
+        if (q->len) word(q);
+        if (c == '&' || c == '!' || c == '<') c = '=';
+        else { q->word[0] = sign[0]; q->word[1] = sign[1]; q->len = 2; word(q); return; }
+    }
     if (c == '=' && q->len) { q->word[q->len++] = c; word(q); return; }
     if (q->len < CWQ_WORD - 1) q->word[q->len++] = c;
     if (c == '=') word(q);

@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.1** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.2** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -18,6 +18,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
 - One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 wpm`. Speed and threshold always adjust themselves.
 - Text appears at once and is corrected backwards in the line. Call signs are orange, your own transmission has its own colour and line.
+- **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known.
 - Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
 
@@ -38,14 +39,14 @@ In simulated difficult signals (weak, fading, uneven keying, interference) the s
 
 **What was read right stays.** A word is corrected only while it is fresh. Once 2 s of sound have followed it, or the station has paused, its dots and dashes are final. A call sign that was read the same way twice is not replaced by a damaged copy. How this works in detail: [below](#rules-that-protect-text-already-read).
 
-**Touch a word in the RX window for 150 ms** to put it into the call sign field. Only letters, digits and `/` are taken; signs such as `~` for an unread letter are left out. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
+**Touch a word in the RX window for 150 ms** to put it into the call sign field. Only letters, digits and `/` are taken; signs such as `~` for an unread letter and prosigns are left out. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
 
 ### Filling in the fields
 - **Call sign:** after `DE`, `CQ` or when repeated. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
 - **Name:** after `NAME` or `OP`, and listed names after `TNX`, `DR`, `GE` ... Until a name is known the field shows `OM`.
 - **QTH:** place or locator; until then the country from the prefix, in grey.
 - **Report received:** `599`, `5NN`, `57N`, `5 N N`, `5NN5NN` ..., after `RST` or `UR` or on its own as in `5NN TU`; shown in figures.
-- **Report sent:** from the S-meter, averaged while the station is being received. The `RST` button sends `599` if there is no value yet.
+- **Report sent:** from the S-meter, averaged while the station is being received, and corrected for a reduced RF gain (see [below](#main-screen)). The `RST` button sends `599` if there is no value yet.
 - **Regular stations:** name and QTH from your own list on the card.
 
 ### Sending
@@ -111,6 +112,10 @@ A **short touch of the frequency digits** does not switch the tuning step, so it
 
 How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` than for `P.AMP`. The areas of `P.AMP`, `NB` and `NR` reach a third higher than the indicators; above `AGC` is the clock. With the wide spectrum scope, where the frequency stands in this place, these keys do nothing.
 
+- **RF gain below 100 %** is shown in orange between `NR` and `AGC`, for example `50%`. At 100 % the place is empty. In DV Icom's own labels (`EMR`, `BK` ...) stand there.
+- **The S-meter is corrected for the RF gain**, on the screen and in the report sent. It follows measurements on one radio: a signal of S9 at 100 % reads S1 at 50 %, one of S9+20 dB reads S1 at 30 %. That is about 1 dB for each percent. What falls below the reduced sensitivity stays S0. The squelch works as before.
+- **A touch of the spectrum scope or its waterfall tunes there at once**, without Icom's magnifying window. The frequency is rounded to 10 Hz, 100 Hz from a span of ±50 kHz, 1 kHz from ±500 kHz. In the build this is `SCOPE_ZOOM` in [`src/gain.c`](src/gain.c).
+
 ### Faster tuning
 `MENU > SET > Function > MAIN DIAL Auto TS` makes the step larger while the dial is turned fast, and has a fourth value, **`Highest`**. The speed is measured anew every 60 ms, so it reacts at once. Fast is from 100 dial steps a second, very fast from 220.
 
@@ -168,6 +173,7 @@ B: GA FB RST 569 CUAGN VY 73 SK SP9SOY DE F4VTS
 
 - **`A:`** what the first reading heard, letter by letter, without any correction.
 - **`B:`** the same stretch of time after `AIF` or `AIF+AC`, as the RX window finally showed it. Values that went into the fields follow in brackets, for example `DE F5VTS (F5VTS) F5VTS`.
+- Prosigns are written as `<SK>`.
 - A pair ends when a line is full (about 60 to 140 characters), after 6 s of silence, when another station is tuned in and before your own transmission, which has its own line `TX:`.
 - An empty `B:` means that the correction took everything for noise. With `NO AI` there are only `A:` lines.
 
@@ -247,22 +253,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.1.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.2.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.1.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.2.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.1.dat`.
-5. The start screen shows `A CWL6.8.1` or `B CWL6.8.1`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.2.dat`.
+5. The start screen shows `A CWL6.8.2` or `B CWL6.8.2`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.1.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.2.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

@@ -1,5 +1,6 @@
 #include "cwlm.h"
 #include "cwlm_par.h"
+#include "prosign.h"
 enum { NAT = 16, NONE = 60000 };
 #define X(nats) ((int)((nats)*NAT+.5))
 static const char *entry(const Fix *f, unsigned at) { return f->pool + at + 1; }
@@ -56,7 +57,7 @@ static Shape shape(unsigned ticks16, unsigned hand) {
 static const char tree[128] = {
     [63]='0',[47]='1',[39]='2',[35]='3',[33]='4',[32]='5',[48]='6',[56]='7',[60]='8',[62]='9',[5]='A',[24]='B',[26]='C',[12]='D',
     [2]='E',[18]='F',[14]='G',[16]='H',[4]='I',[23]='J',[13]='K',[20]='L',[7]='M',[6]='N',[15]='O',[22]='P',[29]='Q',[10]='R',
-    [8]='S',[3]='T',[9]='U',[17]='V',[11]='W',[25]='X',[27]='Y',[28]='Z',[85]='.',[115]=',',[76]='?',[50]='/',[49]='='};
+    [8]='S',[3]='T',[9]='U',[17]='V',[11]='W',[25]='X',[27]='Y',[28]='Z',[85]='.',[115]=',',[76]='?',[50]='/',[49]='=', PROSIGN_TABLE};
 
 typedef struct { Shape dot, dash, in, letter, blank; } Fist;
 
@@ -101,9 +102,10 @@ static void letters_from(Lm *m, const Fist *f, unsigned first) {
             int x = rel(m, i, len, 0);
             for (unsigned dash = 0; dash < 2; dash++) {
                 unsigned c2 = c + shaped(x, dash ? f->dash : f->dot, CAP), nd = node*2 + dash;
-                if (nd >= 128 || c2 > X(14)) continue;
-                if (tree[nd]) add_hyp(m, first, tree[nd], e, c2);
-                if (nd >= 64) continue;
+                if ((nd >= 128 && nd != BITS_BK) || c2 > X(14)) continue;
+                char ch = nd >= 128 ? '#' : tree[nd];
+                if (ch) add_hyp(m, first, ch, e, c2);
+                if (nd >= 64 && nd != BITS_BK/2) continue;
                 uint8_t nx[2], pc[2]; uint16_t pl[2];
                 unsigned k = pauses(m, e, nx, pl, pc);
                 for (unsigned q = 0; q < k; q++)
@@ -265,6 +267,7 @@ static void known(Look *l, unsigned id) {
 static int isa(char c) { return c >= 'A' && c <= 'Z'; }
 static int isd(char c) { return c >= '0' && c <= '9'; }
 static unsigned enter(unsigned s, unsigned x, char ch) {     /* cost of beginning such a word with this character */
+    if (prosign(ch)) return s == S_WORD ? PROSIGN : NONE;
     if (s == S_WORD) return !isa(ch) && ch != '=' && ch != '?' && ch != '/' ? NONE : ch == '=' ? X(3) : ch == '?' ? X(6) :
         x == C_NAME || x == C_QTH || x == C_RIG ? FREE1 : FREE0;
     if (s == S_K1 || s == S_K3) return (x == C_CALL ? CALL1 : CALL0) + (s == S_K1 ? 0 : X(2));
@@ -277,7 +280,7 @@ static unsigned go(unsigned s, char ch, unsigned *cost) {    /* next state, 0: i
     int a = isa(ch), d = isd(ch);
     *cost = a ? CLET : X(2.3);
     switch (s) {
-    case S_WORD: *cost = a ? lw[ch-'A'] + LET : d ? X(3) : X(5); return ch == '=' ? 0 : S_WORD;
+    case S_WORD: *cost = a ? lw[ch-'A'] + LET : d ? X(3) : X(5); return ch == '=' || prosign(ch) ? 0 : S_WORD;
     case S_K1: return a ? S_K2 : d ? S_K4 : 0;
     case S_K2: return d ? S_K4 : 0;
     case S_K3: return a ? S_K2 : 0;
@@ -336,7 +339,7 @@ static void spell(Lm *m, const Fist *f, unsigned i) {
                     if (c >= NONE) continue;
                     if (to == S_WORD && isa(y->ch)) c += X(2.2);
                 } else {
-                    if (m->cell[i][s].ch == '=' && s == S_WORD) continue;
+                    if (s == S_WORD && (m->cell[i][s].ch == '=' || prosign(m->cell[i][s].ch))) continue;
                     to = go(s, y->ch, &c);
                     if (!to) continue;
                 }
@@ -345,7 +348,7 @@ static void spell(Lm *m, const Fist *f, unsigned i) {
                     if (final(to)) {
                         /* the cell of the last letter is kept at its end mark's next position; the word end shares it */
                         unsigned g = nx[q] >= m->n ? 0 : gap_cost(m, f, y->end, pl[q], 1), e = d + g;
-                        unsigned nc = to == S_WORD ? (y->ch == '=' || y->ch == '?' ? C_NONE : spelled_ctx(m, i, s)) : to >= S_S1 && to <= S_SX ? C_CALL : to >= S_L1 ? C_QTH :
+                        unsigned nc = to == S_WORD ? (y->ch == '=' || y->ch == '?' || prosign(y->ch) ? C_NONE : spelled_ctx(m, i, s)) : to >= S_S1 && to <= S_SX ? C_CALL : to >= S_L1 ? C_QTH :
                                       s == C_RST || to == S_N2 ? C_RST : C_NONE;
                         if (to >= S_S1 && to <= S_SX) {      /* does this prefix exist? */
                             char w[16]; unsigned st, cx;

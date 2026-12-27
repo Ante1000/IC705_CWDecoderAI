@@ -278,6 +278,40 @@ cw_tile_zone: .hword 12, 284, 350, 222, 264
 
 @ RIT and its value in the red of the TX frame; delta-TX stays white. Icom's own drawing calls follow.
 @ 0x204bab5c+0x5c: 1 RIT, 2 delta-TX. The colour number is on the stack.
+.global cw_gain_state_bridge        // r4: Icom's label state
+cw_gain_state_bridge:
+    push {r4, lr}
+    mov r0, r4
+    ldr ip, =cw_gain_state
+    blx ip
+    ldr r1, =0x204bab5c
+    strb r0, [r1, #0x58]
+    pop {r4, pc}
+.global cw_gain_label_bridge
+cw_gain_label_bridge:
+    ldrb r0, [r10, #0x58]
+    cmp r0, #0x80
+    bxlo lr
+    mov r1, r0
+    mov r0, sp
+    mov r2, r4
+    push {r4, lr}
+    ldr ip, =cw_gain_label
+    blx ip
+    mov r0, #0
+    pop {r4, pc}
+.global cw_meter_bridge             // r7: the level, r4: where it goes
+cw_meter_bridge:
+    push {r4, lr}
+    mov r0, r7
+    ldr ip, =cw_meter
+    blx ip
+    strh r0, [r4]
+    pop {r4, pc}
+.global cw_scope_bridge             // r0: the place touched
+cw_scope_bridge:
+    ldr pc, =cw_scope_place
+.ltorg
 .global cw_rit_bridge
 cw_rit_bridge:
     ldr ip, =0x204babb8
