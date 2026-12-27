@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.9** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -88,11 +88,14 @@ In `Auto` the decoder follows the tone of the station. Once a call has been read
 |---|---|---|
 | `MPAD` | band up, 1.8-50 MHz | writes to the memo pad (as before) |
 | `SCAN` | band down, 1.8-50 MHz | scan menu (as before) |
+| `SPEECH/LOCK` | tuning step (the `▼` of the kHz digits) on or off | dial lock (as before) |
 | `CALL/DR` | next of the three band stacking registers | CW mode with `FIL1` and the decoder, small spectrum scope above it in `FIX` mode with `EDGE 1`, `Auto` width, NR off |
 
 Holding `CALL/DR` replaces a full-screen scope by the small one and switches the small one on if there was none.
 
-In memory mode, in DR, while scanning and while transmitting these keys work as Icom made them.
+In memory mode, in DR, while scanning and while transmitting `MPAD`, `SCAN` and `CALL/DR` work as Icom made them. `SPEECH` speaks only in DR and while the dial is locked.
+
+A **short touch of the frequency digits** does not switch the tuning step, so it cannot happen by accident. Holding the kHz digits still opens the list of steps, holding the Hz digits still selects 1 Hz. In the build this is `TOUCH_TS` in [`build/build.py`](build/build.py).
 
 ### Main screen
 - `RIT` and its value are red while RIT is on (`⊿TX` stays white).
@@ -106,7 +109,7 @@ In memory mode, in DR, while scanning and while transmitting these keys work as 
 | `NR` | on or off | NR settings |
 | `AGC` | next AGC setting | AGC menu |
 
-How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` than for `P.AMP`. With the wide spectrum scope, where the frequency stands in this place, these keys do nothing.
+How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` than for `P.AMP`. The areas of `P.AMP`, `NB` and `NR` reach a third higher than the indicators; above `AGC` is the clock. With the wide spectrum scope, where the frequency stands in this place, these keys do nothing.
 
 ### Faster tuning
 `MENU > SET > Function > MAIN DIAL Auto TS` makes the step larger while the dial is turned fast, and has a fourth value, **`Highest`**. The speed is measured anew every 60 ms, so it reacts at once. Fast is from 100 dial steps a second, very fast from 220.
@@ -114,8 +117,8 @@ How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` tha
 | Tuning step 10 Hz | Slow | Fast | Very fast |
 |---|---|---|---|
 | `Low` | 10 Hz | 20 Hz | 20 Hz |
-| `High` | 10 Hz | 50 Hz | 50 Hz |
-| `Highest` | 10 Hz | 20 Hz | 100 Hz |
+| `High` | 10 Hz | 20 Hz | 50 Hz |
+| `Highest` | 10 Hz | 50 Hz | 50 Hz |
 
 With a tuning step of 1 Hz all values are a tenth of these.
 
@@ -156,7 +159,17 @@ Icom's `GPS Time Correct` is now also in `MENU > GPS > GPS Set`. With `Auto` the
 **The clock runs in UTC**, on the screen as well as in the log: `UTC Offset` is always kept at 0:00. When you set the clock by hand, enter UTC.
 
 ### Received text on the SD card
-`IC-705/RX_HHMMSS.txt`: the corrected text of each session, with the values that went into the fields in brackets, for example `CQ DE F5VTS (F5VTS) F5VTS PSE K`. Written after a few seconds of silence.
+`IC-705/RX_HHMMSS.txt`, one file for each time the radio is switched on, in pairs of lines:
+
+```
+A: WEA UHE SSI EEESI~ ~ISDN UTR UIVE SV SP9S~ NEE E F4VTS
+B: GA FB RST 569 CUAGN VY 73 SK SP9SOY DE F4VTS
+```
+
+- **`A:`** what the first reading heard, letter by letter, without any correction.
+- **`B:`** the same stretch of time after `AIF` or `AIF+AC`, as the RX window finally showed it. Values that went into the fields follow in brackets, for example `DE F5VTS (F5VTS) F5VTS`.
+- A pair ends when a line is full (about 60 to 140 characters), after 6 s of silence, when another station is tuned in and before your own transmission, which has its own line `TX:`.
+- An empty `B:` means that the correction took everything for noise. With `NO AI` there are only `A:` lines.
 
 ### Word lists on the SD card
 Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in Polish, no accented letters):
@@ -234,22 +247,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.9.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.9.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.dat`.
-5. The start screen shows `SLOT A CW-ONLY6.8` or `SLOT B CW-ONLY6.8`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.9.dat`.
+5. The start screen shows `SLOT A CW-ONLY6.9` or `SLOT B CW-ONLY6.9`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.patch`
+- `build/build.py` - compiles them into `patch/cwl6.9.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

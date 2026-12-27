@@ -2,7 +2,7 @@
 #define LINE_LOG
 #include "line.h"
 #include "cwlists.h"
-enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, STATE_SIZE = 0x2de00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, SEND_MS = 200, PICK_MS = 150, TX_MARK = 0x80,
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, STATE_SIZE = 0x2e800, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, SEND_MS = 200, PICK_MS = 150, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
        IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, MY_LINES = 9,
        GRID_X = 6, GRID_Y = 166, GRID_W = 36, GRID_H = 24, GRID_N = 13,
@@ -77,7 +77,12 @@ static unsigned my_call(char *out) {
 
 // Worker: from inside the decoder.
 static void beat_in(unsigned mark, unsigned ticks, unsigned dot) { line_beat(window, mark, ticks, dot); }
-static void letter_in(char ch) { line_letter(window, ch); }
+static void log_raw(char c, uint32_t at);
+static void letter_in(char ch) {
+    Line *l = window;
+    log_raw(ch, l->first < l->one.n ? l->one.at[l->first] : l->sec.now);
+    line_letter(l, ch);
+}
 
 // Report from the S-meter: nothing while there is no call.
 static unsigned s_unit(unsigned level, unsigned count) {
@@ -266,7 +271,8 @@ static void correct(RxPage *page, int all) {
 // Another station or a new line: the window begins again with the last letters of the first reading.
 static void renew(unsigned letters, unsigned reset, unsigned revision) {
     Line *l = window;
-    log_final(l, l->shown_n, 1);
+    unsigned at = line_last(l, letters);
+    log_final(l, l->shown_n, 1, at < l->one.n ? l->one.at[at]-10 : l->sec.now+1);
     rxlog->done = 0;
     log_line();
     line_restart(l, letters);

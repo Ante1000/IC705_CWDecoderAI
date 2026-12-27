@@ -35,9 +35,9 @@ typedef struct {
 _Static_assert(sizeof(SecWork) <= sizeof(((Lm *)0)->cell), "the second detection works where lm_read will");
 
 #ifdef LINE_LOG
-static void log_final(Line *l, unsigned n, int gone);  // the first n characters shown are final
+static void log_final(Line *l, unsigned n, int gone, uint32_t to);  // the first n characters shown are final
 #else
-#define log_final(l, n, gone) ((void)0)
+#define log_final(l, n, gone, to) ((void)0)
 #endif
 
 static void marks_drop(Marks *m, unsigned k) {
@@ -405,7 +405,7 @@ static void line_trim(Line *l) {
     unsigned at, k, cut, skip = 0;
     Marks *m = l->pair ? &l->two : &l->one;
     if (m->n < LINE_FULL) return;
-    if (!l->level) { log_final(l, l->shown_n, 1); line_drop(l); return; }
+    if (!l->level) { log_final(l, l->shown_n, 1, l->sec.now+1); line_drop(l); return; }
     if (!l->pair) {
         l->lm.n = m->n;
         for (k = 0; k < m->n; ++k) l->lm.beat[k] = m->b[k];
@@ -423,7 +423,7 @@ static void line_trim(Line *l) {
         while (skip && l->shown[skip-1] == ' ') --skip;
         while (skip && l->shown[skip-1] != ' ') --skip;
     }
-    log_final(l, skip, 1);
+    log_final(l, skip, 1, at < m->n ? m->at[at]-10 : l->sec.now+1);
     line_feed(&l->base, l->shown, skip);
     for (k = skip; k < l->shown_n; ++k) l->shown[k-skip] = l->shown[k];
     l->shown_n -= skip;
@@ -436,12 +436,18 @@ static void line_trim(Line *l) {
     first_drop(l, k);
 }
 
+// The mark that begins the last count characters of the decoder.
+static unsigned line_last(const Line *l, unsigned count) {
+    unsigned at = l->first;
+    while (at && count) if (l->one.b[--at].ch) --count;
+    return at;
+}
 // Another transmission begins with the last count characters of the decoder.
 static void line_restart(Line *l, unsigned count) {
     Marks *m = &l->one;
-    unsigned at = l->first, n = 0;
+    unsigned at = line_last(l, count), n = 0;
     uint32_t from;
-    while (at && n < count) if (m->b[--at].ch) ++n;
+    for (unsigned i = at; i < l->first; ++i) n += m->b[i].ch != 0;
     lm_keep(&l->lm, l->lm.tokens);
     from = at < m->n ? m->at[at]-10 : before(l->sec.now-SEC_EVERY*2, l->broke) ? l->broke : l->sec.now;
     first_drop(l, at);
@@ -481,7 +487,7 @@ static void line_level(Line *l, unsigned level, int tone) {
         l->hash = 0;
     } else if (!pair && l->pair) {
         // The text of the second reading is better than what the first has: it stays, and a new window begins.
-        log_final(l, l->shown_n, 1);
+        log_final(l, l->shown_n, 1, l->sec.now+1);
         line_feed(&l->base, l->shown, l->shown_n);
         l->view = l->base;
         line_drop(l);
@@ -500,7 +506,7 @@ static int line_closed(const Line *l) {
 
 // Characters that have just been shown; 1: time to correct
 static int line_add(Line *l, const char *s, unsigned n) {
-    if (l->overrun) { log_final(l, l->shown_n, 1); l->overrun = 0; l->shown_n = 0; l->base = l->view; }
+    if (l->overrun) { log_final(l, l->shown_n, 1, l->one.n ? l->one.at[0]-10 : l->sec.now+1); l->overrun = 0; l->shown_n = 0; l->base = l->view; }
     for (; n--; ++s) {
         if (!l->shown_n && *s == ' ') continue;
         if (l->shown_n < LINE_OUT) l->shown[l->shown_n++] = *s;

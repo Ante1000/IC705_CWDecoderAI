@@ -23,11 +23,14 @@ unsigned cw_key_scan(void) { return key(0x200e8114, FN(cw_band_down), 0x200e7cf0
 unsigned cw_key_call(void) { return key(0x20083f14, FN(cw_band_register), FN(cw_call_held)); }
 
 // MAIN DIAL Auto TS. Icom's own measurement calls the dial fast only from 585 steps a second, kept up for a second: no hand
-// turns it so. Here 100 steps a second for 0.1 s are enough, 220 are very fast. Setting 1: Low, 2: High, 3: Highest.
+// turns it so. Here 100 steps a second for 0.1 s are enough, 220 are very fast.
+// Low: the smaller step of Icom's two (twice); High: the larger one (five times) when very fast, else the smaller;
+// Highest: always the larger.
 extern const uintptr_t cw_state_anchor;
 enum { DIAL_AT = 0x2dd00, DIAL_FAST = 100, DIAL_VERY = 220, DIAL_WINDOW = 60, DIAL_STOP = 250 };  // counts a second; ms
 typedef struct { uint32_t at; uint16_t from; uint8_t speed, slower; } Dial;
 unsigned cw_dial(unsigned row, const uint8_t *steps) {
+    (void)row;
     unsigned setting = U8(0x203eaaab);
     if (!cw_state_anchor || !setting) return steps[1];
     Dial *d = (Dial *)(cw_state_anchor+DIAL_AT);
@@ -45,15 +48,22 @@ unsigned cw_dial(unsigned row, const uint8_t *steps) {
     }
     if (ms >= DIAL_WINDOW) { d->at = now; d->from = count; }
     if (!d->speed) return steps[1];
-    if (setting < 3) return steps[1+setting];
-    if (d->speed == 1) return steps[2];
-    return row == 1 ? 6 : row ? steps[3] : 3;                   // ten times
+    return steps[setting > 2 || (setting == 2 && d->speed == 2) ? 3 : 2];
+}
+
+// SPEECH pressed shortly: the tuning step on and off, as the touch of the kHz digits did (the build takes it from there).
+// Memory call by DR and a locked dial: the radio speaks as before. Held, the key locks as Icom meant it.
+unsigned cw_key_speech(void) {
+    unsigned vfo = U8(0x203e84c0)>>3 & 1;
+    int icom = (U8(0x203ebc2e + 73*vfo) & 1) || U8(0x203e84c4);
+    return ((Action)(uintptr_t)(icom ? 0x20081d54 : 0x20081168))();
 }
 
 // Touch codes 25 to 28 are used by nothing else; the build gives them Icom's own keys AGC, P.AMP/ATT, NB and NR.
 unsigned cw_home_zone(unsigned x, unsigned y) {
     unsigned (*icom)(unsigned, unsigned) = (unsigned (*)(unsigned, unsigned))0x20107c08;
     unsigned zone = icom(x, y);
-    if (zone || y < 16 || y > 47 || icom(300, 25)) return zone;     // with the wide spectrum the frequency stands there
+    if (zone || y < 6 || y > 47 || icom(300, 25)) return zone;      // with the wide spectrum the frequency stands there
+    if (y < 16 && x >= 366) return 0;                               // the clock is above AGC
     return x >= 170 && x < 250 ? 26 : x >= 254 && x < 302 ? 27 : x >= 304 && x < 354 ? 28 : x >= 366 && x < 452 ? 25 : 0;
 }

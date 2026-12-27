@@ -1,31 +1,52 @@
-// What the RX window finally showed, on the card: IC-705\RX_HHMMSS.txt, one file for each time the radio is switched on.
-// A word goes in when it can no longer be corrected; a value put into a field follows it in brackets.
-enum { LOG_BUF = 2800, LOG_FIELDS = 5, LOG_IDLE = 6000, LOG_PAUSE = 1500 };
+// What was received, on the card: IC-705\RX_HHMMSS.txt, one file for each time the radio is switched on. Pairs of lines:
+// A: the letters as the first reading gave them; B: the same stretch of time as the RX window finally showed it.
+// A word goes into B when it can no longer be corrected; a value put into a field follows it in brackets.
+// With NO AI there is only A. The line ends when either is PAIR_WIDE long, and at a pause, a new station or TX.
+enum { LOG_BUF = 2800, LOG_FIELDS = 5, LOG_IDLE = 6000, LOG_PAUSE = 1500, LOG_SAME = 2000,
+       PAIR_AT = 0x2de00, RAW = 256, RAW_MANY = 160, PAIR_WIDE = 60, PAIR_A = PAIR_WIDE+RAW+4, PAIR_B = PAIR_WIDE+LINE_OUT+80 };
 typedef struct {
-    uint32_t retry_at;
+    uint32_t retry_at, sum, same_at;        // sum: of the words that have been read; same_at: when it last changed
     uint16_t n, done;                       // done: words of the window that are in the file already
-    uint8_t open, failed, blank;            // open: a line has been begun; blank: it ends with a blank
+    uint8_t failed;
     char path[32], said[LOG_FIELDS][CWQ_QTH+1];
     Cwq q;
     char buf[LOG_BUF];
 } Log;
 #define rxlog ((Log *)(STATE_BASE+LOG_AT))
 _Static_assert(LOG_AT+sizeof(Log) <= CONTACT_AT, "log");
+typedef struct {
+    uint16_t n, a, b;                       // letters in raw[], line_a[] and line_b[]
+    uint8_t fixed;                          // the pair has corrected text
+    uint32_t at[RAW];                       // when the letter began, 5 ms
+    char raw[RAW], line_a[PAIR_A], line_b[PAIR_B];
+} Pair;
+#define rxpair ((Pair *)(STATE_BASE+PAIR_AT))
+_Static_assert(PAIR_AT+sizeof(Pair) <= STATE_SIZE, "allocation of STATE_SIZE in bridge.s");
 
-static void log_char(char c) {
+static void log_put(const char *s, unsigned n) {
     Log *g = rxlog;
-    if (c == ' ' && (!g->open || g->blank)) return;
-    if (g->n == LOG_BUF) return;            // No card for a long time.
-    g->buf[g->n++] = c;
-    g->open = 1;
-    g->blank = c == ' ';
+    while (n-- && g->n < LOG_BUF) g->buf[g->n++] = *s++;    // Full: no card for a long time.
 }
+// From the decoder.
+static void log_raw(char c, uint32_t at) {
+    Pair *p = rxpair;
+    if (p->n < RAW) { p->at[p->n] = at; p->raw[p->n++] = c; }
+}
+static void pair_char(char *line, uint16_t *n, unsigned size, char c) {
+    if (*n < size && (c != ' ' || (*n && line[*n-1] != ' '))) line[(*n)++] = c;
+}
+static void log_char(char c) { pair_char(rxpair->line_b, &rxpair->b, PAIR_B, c); }
 static void log_text(const char *s) { while (*s) log_char(*s++); }
 static void log_line(void) {
-    Log *g = rxlog;
-    if (!g->open || g->n+2 > LOG_BUF) return;
-    g->buf[g->n++] = '\r'; g->buf[g->n++] = '\n';
-    g->open = g->blank = 0;
+    Pair *p = rxpair;
+    if (!p->a && !p->b) return;
+    if (p->a && p->line_a[p->a-1] == ' ') --p->a;
+    if (p->b && p->line_b[p->b-1] == ' ') --p->b;
+    if (rxlog->n+p->a+p->b+10u <= LOG_BUF) {
+        log_put("A: ", 3); log_put(p->line_a, p->a); log_put("\r\n", 2);
+        if (p->fixed) { log_put("B: ", 3); log_put(p->line_b, p->b); log_put("\r\n", 2); }
+    }
+    p->a = p->b = p->fixed = 0;
 }
 
 // A word has ended: which fields did it fill?
@@ -42,8 +63,9 @@ static void log_fields(void) {
     }
 }
 
-// The first n characters of the window are final. gone: they leave it now.
-static void log_final(Line *l, unsigned n, int gone) {
+// The first n characters of the window are final: what was received before the time to. gone: they leave it now.
+static void log_final(Line *l, unsigned n, int gone, uint32_t to) {
+    Pair *p = rxpair;
     Log *g = rxlog;
     unsigned word = 0, i = 0;
     g->q = l->base;
@@ -59,21 +81,26 @@ static void log_final(Line *l, unsigned n, int gone) {
         if (l->level) log_fields();
     }
     g->done = !gone ? word : g->done > word ? g->done-word : 0;
+    if (l->level) p->fixed = 1;
+    for (i = 0; i < p->n && before(p->at[i], to); ++i) pair_char(p->line_a, &p->a, PAIR_A, p->raw[i]);
+    p->n -= i;
+    for (word = 0; word < p->n; ++word) { p->raw[word] = p->raw[word+i]; p->at[word] = p->at[word+i]; }
+    if (p->a >= PAIR_WIDE || p->b >= PAIR_WIDE) log_line();
 }
 
 static void log_forget(void) { for (unsigned i = 0; i < LOG_FIELDS; ++i) rxlog->said[i][0] = 0; }
 
+static void log_all(unsigned n) {
+    log_final(window, n, 0, window->sec.now+1);
+    log_line();
+}
 // Our own transmission, as far as it was sent.
 static void log_sent(void) {
     Ext *e = ext;
-    if (window->shown_n) log_final(window, window->shown_n, 0);
-    log_line();
-    log_text("TX: ");
-    for (unsigned i = 0; i < e->tx_log; ++i) log_char(e->tx[i]);
-    log_line();
+    log_all(window->shown_n);
+    log_put("TX: ", 4); log_put(e->tx, e->tx_log); log_put("\r\n", 2);
     e->tx_log = 0;
 }
-
 static void log_store(void) {
     Log *g = rxlog;
     uint32_t now = U32(0x20381e08);
@@ -103,9 +130,20 @@ static void log_poll(void) {
     Line *l = window;
     uint32_t quiet = U32(0x20381e08)-l->at;
     int closing = e->log_close;
-    e->log_close = 0;
+    // The letters after the read words are those of the first reading: they may still change.
+    unsigned read = l->pair && !closing ? l->shown_n > l->tail ? l->shown_n-l->tail : 0 : l->shown_n, words = 0;
+    uint32_t sum = 0;
+    for (unsigned i = 0; i < read; ++i) {
+        sum = sum*31+(unsigned char)l->shown[i];
+        words += l->shown[i] != ' ' && (!i || l->shown[i-1] == ' ');
+    }
+    if (sum != rxlog->sum) { rxlog->sum = sum; rxlog->same_at = U32(0x20381e08); }
+    if (rxlog->done > words) rxlog->done = words;       // a word already in the file has turned out to be noise
     if (e->tx_log) log_sent();
-    if (l->shown_n && (closing || (quiet > LOG_IDLE && !(l->partial && l->level && session->active && l->revision == rx_text->revision))))
-        log_final(l, l->shown_n, 0);
+    // RAW_MANY: noise that is not shown.
+    if (closing || rxpair->n >= RAW_MANY ||
+        (quiet > LOG_IDLE && U32(0x20381e08)-rxlog->same_at > LOG_SAME && (rxpair->b || rxlog->done < words) &&
+         !(l->partial && l->level && session->active && l->revision == rx_text->revision)))
+        log_all(read);
     if (closing || quiet > LOG_PAUSE || rxlog->n > LOG_BUF*3/4) log_store();
 }

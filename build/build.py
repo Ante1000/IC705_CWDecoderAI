@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.patch.
+"""Compile src/ and write patch/cwl6.9.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -88,6 +88,11 @@ def image(stock):
     # Touch on P.AMP, NB, NR and AGC of the main screen: four codes no zone has get Icom's keys 0x21, 0x49, 0x4a and 0x82.
     put(0x20107f20,bl(0x20107f20,sym['cw_home_bridge']),bl(0x20107f20,0x20107c08))
     for code_,key_,was in((25,0x82,0x10022),(26,0x21,0x23),(27,0x49,0x24),(28,0x4a,0x10025)): put(0x2030a22c+4*code_,struct.pack('<I',key_),struct.pack('<I',was))
+    # Tuning step: not by a short touch of the kHz and Hz digits (TOUCH_TS = 1 brings it back), but by SPEECH. Held: as before.
+    TOUCH_TS=0
+    if not TOUCH_TS:
+        for a,was in((0x20081404,0x20081168),(0x2008140c,0x200812fc)): put(a,struct.pack('<I',0x2007d2c0),struct.pack('<I',was))
+    put(0x2008242c,struct.pack('<I',sym['cw_key_speech']|1),struct.pack('<I',0x20081d54))
     # MAIN DIAL Auto TS: a fourth choice, Highest.
     a=0x202ef9c4;opt=struct.unpack_from('<6I',stock,0x202ed6a8-B);assert stock[opt[2]-B:opt[2]-B+5]==b'High\0' and stock[a-B:a-B+4]==struct.pack('<I',0x203eaaab)
     text=B+len(m);m+=b'Highest\0'+struct.pack('<8I',*opt[:3],text,*opt[3:],text)
@@ -117,7 +122,7 @@ def patch(s,m,code,old):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.9.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -132,4 +137,4 @@ if __name__=='__main__':
     m,code,old=image(stock);info,blob=patch(stock,m,code,old)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.patch');print('written: patch/cwl6.8.patch')
+    write(info,blob,ROOT+'/patch/cwl6.9.patch');print('written: patch/cwl6.9.patch')
