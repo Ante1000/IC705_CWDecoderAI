@@ -75,14 +75,18 @@ Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whet
 
 **`RX SPEED MIN`** and **`RX SPEED MAX`** on page `< 3 >`: `Auto`, or limits (10-25 and 20-40 WPM) for the speed that the decoder accepts, with 10 % to spare. A station outside the limits is not read. While a limit is set, the speed in the strip is orange.
 
-**`NOISE REJECT`** on page `< 3 >`: how strictly text made of noise (`ME E E T T A EE TE T M`) is hidden in `AIF` and `AIF+AC`. `HIGH` (default), `NORMAL` (only runs of `E`, `T`, `I`) or `LOW` (such runs are shown).
+**`NOISE REJECT`** on page `< 3 >`: how strictly text made of noise (`ME E E T T A EE TE T M`) is hidden in `AIF` and `AIF+AC`. `LOW` hides runs of `E`, `T`, `I`; `NORMAL` also long runs with `A`, `N`, `M`, `S`; `HIGH` (default) also any run of three or more such letters that holds no word of the lists, and it asks for a cleaner rhythm of the dots and dashes. `HIGH` may cost a word of a station weaker than the noise; then choose `NORMAL`.
 
-**In pauses** the second reading may see letters in noise. A word of `E`, `T`, `I`, `S`, `A`, `N`, `M` in which the first reading has not found a single letter is dropped, and so are such letters stuck to the `K` or `TU` at the end of an over (`PSE KEEE` becomes `PSE K`). `LOW` turns off the first of these rules.
+**In pauses** the second reading may see letters in noise. A word of `E`, `T`, `I`, `S`, `A`, `N`, `M` in which the first reading has not found a single letter is dropped, and so are such letters stuck to the `K` or `TU` at the end of an over (`PSE KEEE` becomes `PSE K`). This holds at every level.
 
 MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` (press key `< 1 >` twice) with a QWERTY keyboard.
 
 ### BW key
-In `Auto` the decoder looks for the tone of the station, then follows it in steps of 10 Hz. Pauses do not move the cursor; it goes to another station only if that one is clearly stronger, or after 10 s without the first. Once a call has been read `Lock` is shown: the cursor stays with the tone of that station, and noise and a stronger station beside it are ignored. It has no time limit, because the station may send again. The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ` and when the width is changed with `BW`. After a turn of the VFO it returns when the call has been read once more.
+In `Auto` the decoder looks for the tone of the station, then follows it in steps of 10 Hz. Pauses do not move the cursor; it goes to another station only if that one is clearly stronger, or after 10 s without the first. Once a call has been read `Lock` is shown: the cursor stays with the tone of that station, and noise and a stronger station beside it are ignored. It has no time limit, because the station may send again.
+
+**The partner of that station** often sends 50 to 120 Hz beside it. With `Lock` on it is read as well: when the station has been silent for 0.4 s and a tone begins within 120 Hz that was not there while it was sending, the cursor goes to it, and back at once when the station sends again, or after 10 s of silence. The second reading starts anew at each change, from the end of the last signal, so the first letter is not lost. Its signal does not enter the averaged S-meter value. A stranger who sends all the time that close can still get letters into the text.
+
+The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ` and when the width is changed with `BW`. After a turn of the VFO it returns when the call has been read once more.
 
 - **Short:** `Wide`, `Auto`, or a narrow filter at your `CW PITCH`.
 - **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. Touching `BW` or leaving the decoder returns to `FIL1` and the previous width; touching the audio waterfall returns to `FIL1` and `Auto`.
@@ -170,8 +174,8 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 
 1. After 30 s it checks when the clock was last set from GPS. If that was less than 12 h ago, it does nothing.
 2. Otherwise it turns GPS on, if it is not on already, and waits until date and time have been set or found right.
-3. A green `TIME SET` then stands in place of the clock for 15 s, and GPS is turned off again.
-4. If the clock cannot be set within 30 minutes, GPS is turned off and there is no other attempt until the radio is switched on again.
+3. A green `TIME SET` then stands in place of the clock for 15 s, and GPS is turned off as soon as the clock is right, unless you had turned it on yourself.
+4. If the clock cannot be set within 10 minutes, GPS is turned off and there is no other attempt until the radio is switched on again.
 
 **A green dot behind the minutes** (`19:38.`) means that the clock was set from GPS, or found right, less than 12 h before the radio was switched on, or since then. It stays until the radio is switched off.
 

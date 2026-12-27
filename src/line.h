@@ -25,6 +25,7 @@ typedef struct {
     Marks one, two;                         // of the first and of the second reading
     uint8_t sure, pair, good;        // sure: marks of two that stay; pair: two is in use; good: there is Morse now
     uint32_t settled, sure_end, end, ran, hash, broke;  // settled: two is final up to here; end: of the last mark
+    uint16_t gap, lead;                     // gap: the same for the pause before the jump, set by the caller
     uint16_t wpm_dot, away;                 // away: samples of another tone, not followed yet
     Mixer other;
     int16_t kept[SEC_AWAY][2];
@@ -100,8 +101,8 @@ static void line_letter(Line *l, char ch) {
     if (l->one.n >= LINE_FULL) l->fresh = 1;
 }
 
-static unsigned noise_reject(void);     // 0 low, 1 normal, 2 high
-static int line_noise(const char *s, unsigned n, unsigned more);
+static unsigned noise_reject(void);     // 1 low, 2 normal, 3 high
+static int line_noise(const Line *l, const char *s, unsigned n, unsigned more);
 // In a pause the second reading makes letters of noise. A word of E, T, I, S, A, N, M where the first reading has not found
 // a single letter is not one. Each word is judged once, when its marks are final.
 static void second_weigh(Line *l) {
@@ -119,8 +120,8 @@ static void second_weigh(Line *l) {
         l->weighed = m->at[k-1]+1;
         for (unsigned j = 0; j < l->one.n; ++j)
             if (l->one.b[j].ch && !before(l->one.at[j]+60, m->at[i]) && before(l->one.at[j], l->weighed+60)) heard = 1;
-        if (heard || !noise_reject() || !n || (n == 4 && w[0] == 'T' && w[1] == 'E' && w[2] == 'S' && w[3] == 'T')) continue;
-        if (n < 4 ? !line_noise(w, n, 1) : 20*marks > 33*n) continue;
+        if (heard || !n || (n == 4 && w[0] == 'T' && w[1] == 'E' && w[2] == 'S' && w[3] == 'T')) continue;
+        if (n < 4 ? !line_noise(l, w, n, 1) : 20*marks > 33*n) continue;
         for (unsigned j = k; j < m->n; ++j) { m->b[j-marks] = m->b[j]; m->at[j-marks] = m->at[j]; }
         m->n -= marks;
         l->sure -= marks;
@@ -128,7 +129,7 @@ static void second_weigh(Line *l) {
         k = i;
     }
 }
-static unsigned sec_fit(void) { return noise_reject() > 1 ? SEC_FIT_HIGH : SEC_FIT; }
+static unsigned sec_fit(void) { return noise_reject() > 2 ? SEC_FIT_HIGH : noise_reject() > 1 ? SEC_FIT_NORMAL : SEC_FIT; }
 // Second reading of a piece; its marks that begin in from..to follow those of two.
 static void second_piece(Line *l, uint32_t from, uint32_t to, uint32_t last) {
     Marks *m = &l->two;
@@ -210,15 +211,24 @@ static void line_feed(Cwq *q, const char *s, unsigned n) {
     cwq_char(q, ' ');
 }
 
-// Noise reads as E, T, I ...: such a run is not text. NOISE REJECT HIGH: neither are long pieces of 1.65 marks
+// Noise reads as E, T, I ...: such a run is not text. NOISE REJECT NORMAL: neither are long pieces of 1.65 marks
 // a letter or less (TENNESSEE has 1.67), nor, by more, three or four and more very short pieces with A, N, M, S too.
-static int line_noise(const char *s, unsigned n, unsigned more) {
+// HIGH: nor any run of three letters or more with 1.5 marks a letter or less and no word of the lists.
+static int line_noise(const Line *l, const char *s, unsigned n, unsigned more) {
     static const char marks[] = "24431434243422344331343444";
     unsigned sum = 0, only = 1;
+    char w[12];
     for (unsigned i = 0; i < n; ++i) {
         unsigned c = (unsigned char)s[i], m = c-'A' < 26 ? marks[c-'A']-'0' : c == '~' ? 1 : 5;
         sum += m;
+        if (i < sizeof w) w[i] = c;
         if (m > 1 && c != 'I' && !(more && (m == 2 || c == 'S'))) only = 0;
+    }
+    if (more > 1) {
+        if (!only || 2*sum > 3*n) return 0;
+        if (n < 2 || n >= sizeof w) return 1;
+        w[n] = 0;
+        return !fix_word(&l->fix, w);
     }
     return only || (noise_reject() > 1 && n >= 8 && 20*sum <= 33*n);
 }
@@ -231,12 +241,12 @@ static void line_quiet(Line *l) {
             for (next = at; next < n; ) {       // consecutive pieces of nothing but these letters
                 unsigned e = next;
                 while (e < n && t[e] != ' ') ++e;
-                if (e == next || !line_noise(t+next, e-next, more)) break;
+                if (e == next || !line_noise(l, t+next, e-next, more)) break;
                 count += e-next; ++words;
                 end = e;
                 next = e < n ? e+1 : e;
             }
-            if (more ? (words >= 3 && 2*count <= 3*words) || (words >= 4 && count <= 2*words) : count >= 3 && (words >= 2 || count > 4)) {
+            if (more > 1 ? count >= 3 : more ? (words >= 3 && 2*count <= 3*words) || (words >= 4 && count <= 2*words) : count >= 3 && (words >= 2 || count > 4)) {
                 if (cut == n && l->cut < next) cut = to;
                 at = next;
                 continue;
@@ -257,20 +267,35 @@ static void line_sound(Line *l, const int16_t *pcm, unsigned hz) {
     Second *s = &l->sec;
     int d = (int)hz-s->mix.hz, o = (int)hz-l->other.hz;
     // The pitch leaves a station that can be read: noise, or somebody louder? Wait before following, but keep the new tone.
-    if (hz && s->mix.hz && (d >= 60 || d <= -60) && l->good && s->now-l->end < SEC_HOLD && l->away < SEC_AWAY) {
-        if (!l->away || o >= 25 || o <= -25) { l->away = 0; l->other.hz = hz; l->other.step = hz*536871u; }
+    if (hz && s->mix.hz && (d >= SEC_JUMP || d <= -SEC_JUMP) && l->good && s->now-l->end < SEC_HOLD && l->away < SEC_AWAY) {
+        if (!l->away || o >= 25 || o <= -25) {
+            if (!l->away) l->lead = l->gap;
+            l->away = 0;
+            l->other.hz = hz;
+            l->other.step = hz*536871u;
+            l->other.phase = s->mix.phase;
+        }
         sec_mix(&l->other, pcm, l->kept+l->away);
         l->away += 2;
         sec_feed(s, pcm);
         return;
     }
     unsigned kept = hz && o < 25 && o > -25 ? l->away : 0;
-    if (s->mix.hz && (!hz || d >= 60 || d <= -60)) {
+    if (s->mix.hz && (!hz || d >= SEC_JUMP || d <= -SEC_JUMP)) {
+        // Its first letter came before the new tone was sure, in the pause of the station before: that sound is kept too.
+        unsigned lead = !hz || d > SEC_NEAR || d < -SEC_NEAR ? 0 : l->away ? l->lead : l->gap;
+        Mixer m = s->mix;
+        uint32_t from = s->now-kept;
+        if (l->away && !kept) lead = 0;
+        if (lead > from-s->start) lead = from-s->start;
+        l->away = kept+lead;
         line_break(l);
-        if (kept) {
-            uint32_t from = s->now-kept;
+        if (l->away) {
+            sec_turn(s, from-lead, from, (kept ? l->other.hz : (int)hz)-m.hz);
             for (unsigned i = 0; i < kept; ++i) for (unsigned k = 0; k < 2; ++k) sec_at(s, from+i)[k] = l->kept[i][k];
-            s->mix = l->other;
+            if (kept) s->mix = l->other;
+            else { s->mix = m; s->mix.hz = hz; s->mix.step = hz*536871u; }
+            from -= lead;
             s->start = l->settled = from;
             l->sure_end = l->end = l->two.n ? from-510 : from;
             if (hz != s->mix.hz) sec_tune(s, hz);

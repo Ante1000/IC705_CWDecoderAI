@@ -1,7 +1,7 @@
 // The clock from GPS after power-on. Only with Icom's "GPS Time Correct" on Auto; Icom's own code sets the clock.
 // 30 s after power-on, if the clock was last set more than 12 h ago, the GPS is turned on (unless it is on already) until
-// the clock has been set, for 30 minutes at most, once in each run of the radio. TIME SET then stands over the clock for 15 s.
-enum { GPS_AT = 0x2dd40, GPS_START = 30000, GPS_MOST = 30*60000, GPS_SHOWN = 15000, GPS_LATE = 60000, GPS_OLD = 12*60,
+// the clock has been set or found right, for 10 minutes at most, once in each run of the radio. TIME SET then stands over the clock for 15 s.
+enum { GPS_AT = 0x2dd40, GPS_START = 30000, GPS_MOST = 10*60000, GPS_SHOWN = 15000, GPS_LATE = 60000, GPS_OLD = 12*60,
        GPS_WAIT = 0, GPS_ON, GPS_DONE,
        GPS_SELECT = 0x1e0 };                    // number of Icom's setting; 0: OFF, 1: ON, 2: Manual
 #define GPS_SETTING U8(0x203eb16c)
@@ -46,6 +46,10 @@ static void gps_poll(uint32_t now) {
     if (g->show && now-g->shown_at >= GPS_SHOWN) { g->show = 0; request_refresh(); }
     if (g->set) {
         g->set = 0;
+        if (g->state == GPS_ON && g->ours) {                    // no longer needed: off at once
+            if (GPS_SETTING == 1) gps_select(g->before);
+            g->ours = 0;
+        }
         if (!g->pending) { g->pending = 1; g->set_at = now; }   // it comes every second while the clock is right
     }
     if (g->pending && now-g->set_at >= 2000) {                  // the clock shows the new time by now

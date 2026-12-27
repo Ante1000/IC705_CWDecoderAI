@@ -35,21 +35,15 @@ typedef struct {
     char held_text[TEXT];
     uint32_t own_page, fix_hz;             // own_page: < 2 > the contacts, < 3 > the operator's own data
     uint32_t filter_mode, tracked_hz;
-#ifdef CW_RTX
     uint32_t audio_refresh;
-#endif
     uint32_t blank_touch_polls;
     uint32_t frame_at;
     FallStamp fall_stamp;
     uint32_t fall_at;
 } Session;
 
-#ifdef CW_STOCK_STATE
 extern const uintptr_t cw_state_anchor;
 #define STATE_BASE cw_state_anchor
-#else
-#define STATE_BASE 0x21001000u
-#endif
 #define session ((Session *)STATE_BASE)
 #define audio_queue ((int16_t (*)[6])(STATE_BASE+QUEUE_AT))  // 1.5 s: a long correction or a slow card must not lose sound
 typedef struct {
@@ -80,16 +74,12 @@ static unsigned text_advance(unsigned char ch) {        // of the RX window; TX_
     return sign ? receive_advance(sign[0])+receive_advance(sign[1]) : receive_advance(ch & 0x7f);
 }
 typedef uint16_t FallCanvas[FALL_H][FALL_W];
-#ifdef CW_STOCK_CANVAS
 #define canvas (**(FallCanvas **)(STATE_BASE+0x714))
 #define canvas_allocation (*(void **)(STATE_BASE+0x718))
 enum { FALL_ALIGN_EXTRA = 24 };
 _Static_assert((FALL_W*sizeof(uint16_t)) % 16 == 0 &&
                ((FALL_H-1)*FALL_W*sizeof(uint16_t)) % 32 == 16,
                "RGB565 pitch and last-row alignment");
-#else
-#define canvas (*(FallCanvas *)0x2100d000)
-#endif
 _Static_assert(sizeof(Session) <= 0x700, "state block");
 _Static_assert(sizeof(Spectrum) <= 0x680 && sizeof(FixedFilter) <= 0x200, "separate capture buffers");
 
@@ -109,7 +99,6 @@ static int cw_mode(void) {
     return U8(0x203e2128) >> 5 == 1;  // mode nibble 2 or 3 (CW, CW-R on VFO A)
 }
 
-#ifdef CW_RTX
 static int stock_popup(void) {
     return U8(0x204bd0f4) != 0;  // Stock compositor's popup flag; M.SCOPE uses a different field.
 }
@@ -137,9 +126,6 @@ static void request_refresh(void) {
     *dirty |= 0x40;
     unlock(status);
 }
-#else
-static inline void request_refresh(void) {}
-#endif
 
 static void clear(void *ptr, size_t len) {
     for (uint8_t *p = ptr; len; --len)
@@ -148,48 +134,6 @@ static void clear(void *ptr, size_t len) {
 
 enum { RX_CLEAR, RX_MODE, RX_UI, RX_PTT, RX_REQ, RX_WAIT, RX_DSP, RX_KEY };
 
-#ifdef CW_RX_DIAGNOSTICS
-enum { DIAG_RAW_SIGNAL = 1, DIAG_TAP_SIGNAL = 2, DIAG_DROP = 4, DIAG_MS = 500 };
-typedef struct { unsigned raw, tap, queued, processed, flags, guard; } RxWindow;
-typedef struct { RxWindow live, shown; uint32_t since; } RxDiagnostics;
-#define rx_diag ((RxDiagnostics *)(STATE_BASE+0x71c))
-_Static_assert(sizeof(RxDiagnostics) <= 0x780-0x71c, "diagnostics must not overlap the FFT workspace");
-
-static unsigned has_signal(const int16_t *samples, unsigned count) {
-    while (count--)
-        if (*samples++)
-            return 1;
-    return 0;
-}
-
-void cw_diag_raw(const int16_t *raw) {
-    if (!session->active)
-        return;
-    unsigned signal = has_signal(raw, 36);
-    uint32_t status = lock();
-    if (session->active) {
-        ++rx_diag->live.raw;
-        rx_diag->live.flags |= signal ? DIAG_RAW_SIGNAL : 0;
-    }
-    unlock(status);
-}
-
-static int diag_tick(void) {
-    uint32_t status = lock();
-    uint32_t now = U32(0x20381e08);
-    int changed = 0;
-    if (now - rx_diag->since >= DIAG_MS) {
-        const RxWindow *a = &rx_diag->live, *b = &rx_diag->shown;
-        changed = a->raw != b->raw || a->tap != b->tap || a->queued != b->queued ||
-                  a->processed != b->processed || a->flags != b->flags || a->guard != b->guard;
-        rx_diag->shown = *a;
-        clear(&rx_diag->live, sizeof rx_diag->live);
-        rx_diag->since = now;
-    }
-    unlock(status);
-    return changed;
-}
-#endif
 
 #include "qso.h"
 
@@ -382,9 +326,7 @@ static int edit_touch(unsigned col, unsigned x, unsigned y) {
 }
 
 static void touch_done(void) {
-#ifdef CW_RTX
     ((void (*)(unsigned))0x2007d3e0)(1);  // Same tone as a stock MENU tile; respects Beep and level settings.
-#endif
     request_refresh();
 }
 
@@ -444,10 +386,8 @@ static void word_take(void) {
 
 unsigned cw_lab_touch(void) {
     Session *s = session;
-#ifdef CW_RTX
     if (live_popup() || U8(0x203807dd) != 0)
         return 0;
-#endif
     if (!s->active) {
         s->touch = TOUCH_IDLE;
         s->blank_touch_polls = 0;
@@ -479,21 +419,17 @@ unsigned cw_lab_touch(void) {
     if (x >= 480 || y >= 272)
         return 1;
     s->blank_touch_polls = 0;
-#ifdef CW_RTX
     // Stock input wakes the display before dispatching a button; consume that gesture.
     if (s->touch == TOUCH_IDLE &&
         (((int (*)(void))0x20090598)() || ((int (*)(unsigned))0x200909e8)(0) || U8(0x20380721))) {
         s->touch = TOUCH_OTHER;
         return 1;
     }
-#endif
     int stock_touch = y < TITLE_TOP;
-#ifdef CW_RTX
     unsigned side = U8(0x20380569);  // Stock side-panel ID, before the next LCD frame.
     stock_touch |= side == 18 ? x < AF_RIGHT && y >= AF_TOP : side && x >= MULTI_LEFT;
     stock_touch |= U8(0x203804a6) && U8(0x203804a7) == 1 && x >= TWIN_LEFT && x < TWIN_RIGHT &&
                    y >= TWIN_TOP && y < TWIN_BOTTOM;
-#endif
     // A gesture starting in the stock UI stays there until release.
     if (s->touch == TOUCH_STOCK || (s->touch == TOUCH_IDLE && stock_touch)) {
         s->touch = TOUCH_STOCK;
@@ -599,10 +535,8 @@ unsigned cw_lab_touch(void) {
             accepted = 0;
         }
         if (accepted) {
-#ifdef CW_RTX
             // Same confirmation tone as a stock MENU tile; respects Beep and level settings.
             ((void (*)(unsigned))0x2007d3e0)(1);
-#endif
             request_refresh();
         }
     }
@@ -742,31 +676,18 @@ void cw_lab_input(void) {
     qso_poll(session);
     unsigned page = U8(0x203807dd);
     int submenu = U8(0x203e84c9) | U8(0x203e84ca);
-#ifndef CW_MERGED_ENTRY
-    unsigned up = U8(0x203e1f23);
-    unsigned x = U8(0x203e1f24) * 256u + U8(0x203e1f25);
-    unsigned y = U8(0x203e1f26) * 256u + U8(0x203e1f27);
-    int empty_touch = !up && U8(0x204021b6) == 0x60 && !U16(0x204021b8);
-#endif
     if (session->active) {
         unsigned key = U8(0x20380431);
         // The stock scanner has already dispatched the navigation key.
         int exit = key == 9;
-#ifdef CW_RTX
         // The last composed state identifies the stock side panel that received EXIT.
         exit &= !stock_multi_drawn() && !stock_af_drawn();
-#endif
         int leave = exit || (page != 0 && page != 5) || submenu || !cw_mode();
-#ifdef CW_RTX
         // Use the stock live query that feeds the compositor. Its previous frame
         // can still show KEYER/DECODE after the selection callback has closed it.
         leave |= key == 5 || key == 6 || key == 8 || live_popup();
         if (!leave && !page) {
-#ifdef CW_RX_DIAGNOSTICS
-            int diag_refresh = diag_tick();
-#else
             int diag_refresh = 0;
-#endif
             uint32_t now = hold_now();
             // Keep new PCM at full rate; coalesce only unsolicited LCD redraws.
             // Physical controls still request an immediate original UI update.
@@ -777,7 +698,6 @@ void cw_lab_input(void) {
                 request_refresh();
             }
         }
-#endif
         if (leave) {
             tx_stop();
             narrow_off(session, 1);
@@ -791,42 +711,20 @@ void cw_lab_input(void) {
             session->blank_touch_polls = 0;
             session->held = session->held_length = session->own_page = 0;
             ext->more = 0;
-#ifdef CW_RTX
             session->audio_refresh = 0;
             session->frame_at = 0;
-#endif
             discontinuity(session);
             spectrum->next = spectrum->count = 0;
             rx_text_reset();
             unlock(status);
-#ifdef CW_RTX
             // EXIT at HOME can change only the overlay, not the stock page ID.
             if (!page)
                 request_refresh();
-#endif
         }
         return;
     }
-#ifndef CW_MERGED_ENTRY
-    if (page != 5 || submenu || !cw_mode() || U8(0x204bab5d) != 2 || U8(0x204bd24b) != 1 ||
-        !empty_touch)
-        return;
-    if (x >= 9 && x <= 149 && y >= 229 && y <= 265) {
-        uint32_t status = lock();
-        // Do not let the opening press also hit the first softkey.
-        session->touch = TOUCH_OTHER;
-        session->blocked = 1;
-        session->active = 1;
-        unlock(status);
-#ifdef CW_RTX
-        // Close the grid like the stock RTTY overlay; leave the VFO backing frame live.
-        ((void (*)(unsigned))0x200eff48)(0);
-#endif
-    }
-#endif
 }
 
-#ifdef CW_MERGED_ENTRY
 extern volatile uint8_t cw_picker_choice;
 
 static void cw_picker_to_keyer(void) {
@@ -847,10 +745,6 @@ static void cw_open_panel(void) {
     uint32_t status = lock();
     session->touch = TOUCH_OTHER;
     session->blocked = 1;
-#ifdef CW_RX_DIAGNOSTICS
-    clear(rx_diag, sizeof *rx_diag);
-    rx_diag->since = hold_now();
-#endif
     session->active = 1;
     unlock(status);
     ((void (*)(unsigned))0x200eff48)(0);
@@ -871,7 +765,6 @@ void cw_picker_open(void) {
     *(volatile uint16_t *)0x203e1b1a = 0x0202;
     ((void (*)(unsigned, unsigned))0x200cd70c)(277, 0xffff);
 }
-#endif
 
 // Caller holds the lock. Both capture and the worker see a TX request even
 // if the other task has not yet reached the next audio callback.
@@ -886,9 +779,6 @@ static int receiving(Session *s) {
                      U32(0x203809b0) ? RX_WAIT : (U8(0x203809a1) & 0x10) ? RX_DSP :
                      U8(0x203e1e68) ? RX_KEY : RX_CLEAR;
     if (guard) {
-#ifdef CW_RX_DIAGNOSTICS
-        rx_diag->live.guard = guard;
-#endif
         if (!s->blocked) {
             discontinuity(s);
             s->blocked = 1;
@@ -943,24 +833,10 @@ static void append_received(Session *s, const char *out, unsigned count, unsigne
         recognise(&page, out, count, revision);
 }
 
-#ifndef CW_RTX
-void cw_lab_refresh_rx(void) {
-    uint32_t status = lock();
-    receiving(session);
-    unlock(status);
-}
-#endif
 
 void cw_lab_pcm(const int16_t *block) {
     Session *s = session;
     uint32_t status = lock();
-#ifdef CW_RX_DIAGNOSTICS
-    if (s->active) {
-        ++rx_diag->live.tap;
-        if (has_signal(block, 6))
-            rx_diag->live.flags |= DIAG_TAP_SIGNAL;
-    }
-#endif
     if (!receiving(s)) {
         unlock(status);
         return;
@@ -969,29 +845,19 @@ void cw_lab_pcm(const int16_t *block) {
         // The worker is late: give up the oldest 0.2 s, not the station, its text and the waterfall.
         s->drops += QUEUE/8;
         s->read += QUEUE/8;
-#ifdef CW_RX_DIAGNOSTICS
-        rx_diag->live.flags |= DIAG_DROP;
-#endif
     }
-#ifdef CW_RTX
     int wake = s->read == s->write;
-#endif
     int16_t *slot = audio_queue[s->write & (QUEUE-1)];
     for (unsigned i = 0; i < 6; ++i)
         slot[i] = block[i];
     ++s->write;
-#ifdef CW_RX_DIAGNOSTICS
-    ++rx_diag->live.queued;
-#endif
     unlock(status);
-#ifdef CW_RTX
     // Only notify on empty -> nonempty, and never issue an SVC in the critical section.
     if (wake) {
         const unsigned thread = U32(STATE_BASE+0x700);
         if (thread)
             ((unsigned (*)(unsigned, unsigned))0x202d4931)(thread, 1);
     }
-#endif
 }
 
 static unsigned peak_pitch(const uint8_t *levels, unsigned bin) {
@@ -1022,9 +888,10 @@ static unsigned calls_shown(void) {
     }
     return count;
 }
+static int lock_near(unsigned hz) { return finder->home && hz+LOCK_HZ >= finder->home && hz <= finder->home+LOCK_HZ; }
 // AUTO stays on the station whose call has been read, however long it is silent: it may send again. Only a turn of the VFO,
 // a new CQ or another BW forgets the tone; then the call has to be read again.
-static void lock_state(void) {
+static void lock_state(const Spectrum *s) {
     Find *f = finder;
     uint32_t hz = U32(0x20380714);
     if (hz != f->hz || !ext->call[0]) {
@@ -1039,6 +906,7 @@ static void lock_state(void) {
     if (f->calls != ext->calls) {
         f->calls = ext->calls;
         if (!f->locked) { f->due = 1; f->wait = 0; }
+        else if (!lock_near(s->pitch)) f->home = s->pitch;      // the partner's call has been read: now it is the station
     }
     if (f->settle) { --f->settle; if (f->wait) f->heard = calls_shown(); }
     else if (f->wait) {
@@ -1047,7 +915,6 @@ static void lock_state(void) {
         else f->heard = n;
     }
 }
-static int lock_near(unsigned hz) { return finder->home && hz+LOCK_HZ >= finder->home && hz <= finder->home+LOCK_HZ; }
 static void lock_on(Spectrum *s) {
     Find *f = finder;
     if (!f->due || f->settle) return;
@@ -1060,12 +927,15 @@ static void lock_on(Spectrum *s) {
 // The station under the cursor: 1 when it is in this spectrum. It is followed in steps of 10 Hz; noise in its pauses does not count.
 static int tone_follow(Spectrum *s, const uint8_t *levels) {
     Find *f = finder;
-    unsigned at = pitch_bin(f->locked ? f->home : s->pitch), best = at;
+    int home = f->locked && lock_near(s->pitch);
+    unsigned at = pitch_bin(home ? f->home : s->pitch), best = at;
     if (at && levels[at-1] > levels[best]) best = at-1;
     if (at+1 < CW_SPECTRUM_BINS && levels[at+1] > levels[best]) best = at+1;
     unsigned peak = levels[best], top = (!best || levels[best] >= levels[best-1]) && (best+1 == CW_SPECTRUM_BINS || levels[best] >= levels[best+1]);
     unsigned hz = peak_pitch(levels, best);
-    if (peak < 78 || peak+LOCK_FADE < f->loud || (top && f->locked && !lock_near(hz))) {
+    // A tone between two of the bins, 75 Hz away, is a peak in neither: it is not its signal if its own bin is weak.
+    if (peak < 78 || peak+LOCK_FADE < f->loud || (home && (top ? !lock_near(hz) : levels[at]+LOCK_FADE < peak)) ||
+        (f->locked && !home && top && distance(hz, f->home) < distance(hz, s->pitch))) {     // home sends again: no gliding to it
         // It may come back weaker: what counts as its signal goes down by 4 a second.
         if (++f->away >= 6) { f->away = 0; if (f->loud > 78) --f->loud; }
         return 0;
@@ -1087,49 +957,75 @@ static unsigned tone_other(const Spectrum *s, const uint8_t *levels) {
     unsigned best = 0, next = 0, at = pitch_bin(s->pitch);
     for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) if (f->mean[i] > f->mean[best]) best = i;
     int here = best+1 >= at && best <= at+1;
+    if (f->locked && best != at && s->quiet >= LOCK_GAP && distance(peak_pitch(levels, best), s->pitch) > LOCK_HZ) here = 0;
     for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i)
         if ((i+1 < best || i > best+1) && (here || i+1 < at || i > at+1) && f->mean[i] > next) next = f->mean[i];
     if (f->mean[best] < next+TONE_CLEAR) return 0;
     if (here) { f->kept = TONE_KEPT; return 0; }
     if (levels[best] < 78 || levels[best]*16 < f->mean[best]) return 0;
     // Between the words of the station under the cursor only a much stronger one takes over.
-    if (s->quiet < TONE_GAP ? levels[best] < s->strength+24 : f->mean[best] < f->mean[at]+TONE_MORE) return 0;
+    if (f->locked ? s->quiet < LOCK_GAP : s->quiet < TONE_GAP ? levels[best] < s->strength+24 : f->mean[best] < f->mean[at]+TONE_MORE) return 0;
     f->kept = TONE_KEPT;
     return peak_pitch(levels, best);
 }
+// Lock keeps the tone of the station with the call, f->home. While it is silent, its partner is read: who begins near that tone
+// after it (one heard already during its sending is a stranger). hz: another tone, or 0. Returns the tone to go to, or 0.
+static unsigned lock_partner(const Spectrum *s, const uint8_t *levels, unsigned hz) {
+    Find *f = finder;
+    unsigned home = pitch_bin(f->home), at = pitch_bin(hz ? hz : f->home), v = levels[home];
+    if (hz && distance(hz, f->home) > LOCK_SPAN) hz = 0;
+    if (lock_near(s->pitch)) {
+        if (hz && levels[at]+LOCK_FADE < f->loud) hz = 0;       // noise in a narrow filter
+        f->level = f->loud;
+        f->back = 0;
+        if (s->quiet < LOCK_GAP) {
+            ++f->ticks;
+            for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
+                if (levels[i] > f->busy[i]) f->busy[i] = levels[i];
+                else if (f->busy[i] && !(f->ticks & 1)) --f->busy[i];
+            }
+        }
+        // The bin next to home has its own signal in it: no comparison there.
+        return hz && !lock_near(hz) && distance(at, home) > 1 && levels[at] < f->busy[at]+LOCK_NEW ? 0 : hz;
+    }
+    // Home sends again, or the partner has been silent for 10 s: back.
+    if (v >= 78 && v+LOCK_FADE/2 >= f->level && (!home || v+3 >= levels[home-1]) && (home+1 == CW_SPECTRUM_BINS || v+3 >= levels[home+1])) ++f->back;
+    else if (f->back) --f->back;
+    return f->back >= LOCK_BACK || !f->kept || (hz && lock_near(hz)) ? f->home : hz;
+}
 static void track_pitch(Spectrum *s, const uint8_t *levels) {
     Find *f = finder;
-    lock_state();
+    lock_state(s);
     for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) f->mean[i] += levels[i]-(f->mean[i] >> 4);
     if (f->age < 255) ++f->age;
     if (s->strength > 2) s->strength -= 2;
     if (s->pitch && levels[pitch_bin(s->pitch)] > s->strength) s->strength = levels[pitch_bin(s->pitch)];
     unsigned next = 0;
     if (f->locked && !s->pitch) s->pitch = f->home;
-    if (!f->locked) {
-        unsigned hz = 0;
-        if (f->settle || !s->pitch) f->kept = 0;
-        else if (f->kept) --f->kept;
-        if (s->pitch) hz = tone_other(s, levels);
-        if (!f->kept && !hz) {      // No station yet, or none for 10 s: the strongest tone at once.
-            unsigned best = 0, sum = 0;
-            for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
-                if (levels[i] > levels[best]) best = i;
-                sum += levels[i];
-            }
-            if (levels[best] >= 78 && levels[best] >= sum/CW_SPECTRUM_BINS+42) {
-                unsigned louder = levels[best] >= s->strength+24;
-                if (!s->pitch || s->quiet >= 10 || (louder && s->candidate == best+1)) hz = peak_pitch(levels, best);
-                next = louder ? best+1 : 0;
-            }
+    unsigned hz = 0;
+    if (f->settle || !s->pitch) f->kept = 0;
+    else if (f->kept) --f->kept;
+    if (s->pitch) hz = tone_other(s, levels);
+    if (f->locked) hz = lock_partner(s, levels, hz);
+    else if (!f->kept && !hz) {      // No station yet, or none for 10 s: the strongest tone at once.
+        unsigned best = 0, sum = 0;
+        for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
+            if (levels[i] > levels[best]) best = i;
+            sum += levels[i];
         }
-        if (hz) {
-            if (f->settle || !s->pitch) f->before = 0;
-            else if (distance(pitch_bin(hz), pitch_bin(s->pitch)) > 1) { f->before = s->pitch; f->age = 0; }
-            s->pitch = hz;
-            f->loud = s->strength = levels[pitch_bin(hz)];
-            f->away = s->side = 0;
+        if (levels[best] >= 78 && levels[best] >= sum/CW_SPECTRUM_BINS+42) {
+            unsigned louder = levels[best] >= s->strength+24;
+            if (!s->pitch || s->quiet >= 10 || (louder && s->candidate == best+1)) hz = peak_pitch(levels, best);
+            next = louder ? best+1 : 0;
         }
+    }
+    if (hz) {
+        if (f->settle || !s->pitch) f->before = 0;
+        else if (distance(pitch_bin(hz), pitch_bin(s->pitch)) > 1) { f->before = s->pitch; f->age = 0; }
+        window->gap = 8*s->quiet;           // 40 ms in samples of 5 ms
+        s->pitch = hz;
+        f->loud = s->strength = levels[pitch_bin(hz)];
+        f->away = s->side = 0;
     }
     s->candidate = next;
     if (s->pitch) {
@@ -1138,6 +1034,8 @@ static void track_pitch(Spectrum *s, const uint8_t *levels) {
         if (!f->locked) lock_on(s);
     }
 }
+
+static int partner_read(void) { return finder->locked && session->filter_mode == FILTER_AUTO && !lock_near(spectrum->pitch); }
 
 // C:\\IC-705\\CWQSO.TXT: NAME=, QTH=, AUTO=, RST599= ... TIME= (gpstime.h), one per line. Runs on the worker thread.
 // The word lists of the card: IC-705\\CWDICT\\*.TXT, plain text. Without them only a few abbreviations are known.
@@ -1289,9 +1187,6 @@ unsigned cw_lab_work(unsigned budget) {
         const unsigned setting = FIXED_AUTO_LEVEL | MIN_LEVEL << 16;
         unsigned pitch = s->fix_hz;
         const int16_t *slot = audio_queue[s->read++ & (QUEUE-1)];
-#ifdef CW_RX_DIAGNOSTICS
-        ++rx_diag->live.processed;
-#endif
         for (unsigned i = 0; i < 6; ++i) {
             samples[i] = slot[i];
         }
@@ -1449,32 +1344,6 @@ static void digits(char *end, unsigned number) {
     }
 }
 
-#ifdef CW_RX_DIAGNOSTICS
-static void draw_diagnostics(const RxWindow *d) {
-    static const char *const guard[] = {"", "MODE", "UI", "PTT", "REQ", "WAIT", "DSP", "KEY"};
-    const char *status = !d->raw && !d->tap ? "D4 RX: NO PCM" :
-                         !d->tap || ((d->flags & DIAG_RAW_SIGNAL) && !(d->flags & DIAG_TAP_SIGNAL)) ? "D4 RX: NO TAP SIGNAL" :
-                         d->guard && !d->processed ? "D4 RX: TX BLOCK" :
-                         d->queued && !d->processed ? "D4 RX: QUEUE STALL" :
-                         d->flags & DIAG_DROP ? "D4 RX: QUEUE DROP" :
-                         !(d->flags & DIAG_TAP_SIGNAL) ? "D4 RX: PCM ZERO" :
-                         d->guard ? "D4 RX: INTERMITTENT" : d->processed ? "D4 RX: AUDIO OK" : "D4 RX: WAITING";
-    unsigned n = 0;
-    while (status[n]) ++n;
-    draw_line(status, n, 8, 220, 11);
-    if (d->guard) {
-        const char *reason = guard[d->guard];
-        for (n = 0; reason[n]; ++n) {}
-        draw_line(reason, n, 154, 220, 11);
-    }
-    char counters[] = "RAW 000 TAP 000 IN 000 OUT 000";
-    digits(counters+7, d->raw > 999 ? 999 : d->raw);
-    digits(counters+15, d->tap > 999 ? 999 : d->tap);
-    digits(counters+22, d->queued > 999 ? 999 : d->queued);
-    digits(counters+sizeof counters-1, d->processed > 999 ? 999 : d->processed);
-    draw_line(counters, sizeof counters-1, 8, 233, 11);
-}
-#endif
 
 static unsigned receive_advance(unsigned char ch) {
     // J140's stock size-15 typeface advances in 1/64 pixels, measured at the text renderer.
@@ -1773,11 +1642,7 @@ static void fall_draw(void) {
     if (stamp.generation == old->generation && stamp.hz == old->hz &&
         stamp.live == old->live) {
         // RF frames also call us. Cap actual raster work, not just dirty requests.
-#ifdef CW_RTX
         if (stamp.fed == old->fed || now - session->fall_at < FALL_INTERVAL_MS) {
-#else
-        if (stamp.fed == old->fed) {
-#endif
             unlock(status);
             return;
         }
@@ -1815,19 +1680,16 @@ static void fall_draw(void) {
         for (unsigned y = 6; y < FALL_H; y += 4)
             canvas[y][marker] = 0xffff;
     }
-#if defined(CW_RTX) && defined(CW_STOCK_CANVAS)
     // Stock 0x20148164 cleans CPU pixels before vgWritePixels consumes them.
     uintptr_t end = (uintptr_t)canvas + sizeof(FallCanvas);
     for (uintptr_t line = (uintptr_t)canvas & ~(uintptr_t)31; line < end; line += 32)
         __asm__ volatile ("mcr p15, 0, %0, c7, c10, 1\n\tdmb sy" :: "r"(line) : "memory");
     __asm__ volatile ("dsb sy" ::: "memory");
-#endif
     // These keys describe the snapshot, even if the worker advanced while drawing.
     session->fall_stamp = stamp;
     session->fall_at = now;
 }
 
-#ifdef CW_RTX
 // Only the waterfall needs RGB565 scratch; the graphics backend fills the rest.
 static void fill_rect(const float *rgba, int x, int y, int w, int h) {
     ((void (*)(unsigned, unsigned, const float *))0x202632d7)(0x1121, 4, rgba);
@@ -1850,7 +1712,6 @@ void cw_rtx_draw(void) {
     const unsigned display = ((unsigned (*)(void))0x20194cf4)();
     if (!offscreen || !display)
         return;
-#ifdef CW_STOCK_CANVAS
     FallCanvas **fall = (FallCanvas **)(STATE_BASE+0x714);
     if (!session->active && *fall) {
         ((void (*)(void *))0x20127b5c)(canvas_allocation);
@@ -1858,25 +1719,7 @@ void cw_rtx_draw(void) {
         *fall = 0;
         session->fall_stamp.live = 0;
     }
-#endif
     if (!session->active) {
-#ifndef CW_MERGED_ENTRY
-        if (!cw_mode() || U8(0x203807dd) != 5 || U8(0x204bab5d) != 2 || U8(0x204bd24b) != 1 ||
-            U8(0x203e84c9) || U8(0x203e84ca) || !((Select)0x20195290)(offscreen, 18))
-            return;
-        float saved[4];
-        const float border[] = {77/255.0f, 77/255.0f, 77/255.0f, 1};
-        const float background[] = {26/255.0f, 26/255.0f, 26/255.0f, 1};
-        ((void (*)(unsigned, unsigned, float *))0x20263385)(0x1121, 4, saved);
-        fill_rect(border, 9, 229, 141, 37);
-        fill_rect(background, 10, 230, 139, 35);
-        ((void (*)(unsigned, unsigned, const float *))0x202632d7)(0x1121, 4, saved);
-        draw_line("CW DECODE", 9, 32, 252, 15);
-        if (((Select)0x20194cfc)(display, U8(0x20380cbc))) {
-            const uint16_t *target = *(const uint16_t **)((unsigned (*)(unsigned))0x20195274)(18);
-            blit(target + 265*WIDTH + 9, -WIDTH*2, 3, 9, 272-266, 141, 37);
-        }
-#endif
         return;
     }
 
@@ -1884,7 +1727,6 @@ void cw_rtx_draw(void) {
     if (U8(0x204bab5d) != 1 || stock_popup())
         return;
 
-#ifdef CW_STOCK_CANVAS
     if (!*fall) {
         void *raw = ((void *(*)(unsigned))0x20127b0c)(sizeof(FallCanvas) + FALL_ALIGN_EXTRA);
         if (raw) {
@@ -1895,7 +1737,6 @@ void cw_rtx_draw(void) {
     }
     if (!*fall)
         return;
-#endif
     fall_draw();
     if (!((Select)0x20195290)(offscreen, 18))
         return;
@@ -1968,9 +1809,6 @@ void cw_rtx_draw(void) {
     if (left)
         blit_cw_rect(target, 0, TITLE_TOP, left, AF_TOP);
     // Match stock copy/restore ordering; the original final finish precedes VDC submit.
-#ifdef CW_MERGED_ENTRY
     // The next original frame creates its text objects in the offscreen context.
     ((Select)0x20195290)(offscreen, 18);
-#endif
 }
-#endif

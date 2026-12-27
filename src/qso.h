@@ -62,7 +62,7 @@ static unsigned dot_low(void) {
     static const uint8_t dots[] = {0, 174, 139, 116, 99, 87};
     return dots[ext->rx_max];
 }
-static unsigned noise_reject(void) { return 2-ext->reject; }
+static unsigned noise_reject(void) { return 3-ext->reject; }
 static int rx_limits_fit(void) { return !ext->rx_min || !ext->rx_max || rx_mins[ext->rx_min] < rx_maxs[ext->rx_max]; }
 
 static unsigned size_of(const char *s) { unsigned n = 0; while (s[n]) ++n; return n; }
@@ -157,6 +157,7 @@ static void clear_fields(void) {
 }
 
 static void wake_worker(void);
+static int partner_read(void);
 static int differs(const char *a, const char *b) { while (*a && *a == *b) ++a, ++b; return *a != *b; }
 
 static int found_station(const char *call, const char **name, const char **qth);
@@ -311,7 +312,7 @@ static void recognise(RxPage *page, const char *out, unsigned count, unsigned re
     own_words();
     if (e->lead == ' ') line_add(l, " ", 1);
     if (line_add(l, out, count)) {
-        ++e->words;
+        if (!partner_read()) ++e->words;
         correct(page, 0);
     }
 }
@@ -325,7 +326,7 @@ static void second_due(void) {
     own_words();
     unsigned had = l->shown_n;
     correct(&page, 0);
-    if (l->shown_n != had) ++ext->words;
+    if (l->shown_n != had && !partner_read()) ++ext->words;      // the report is that of the station in the fields
     if (!l->over && l->shown_n && l->sec.now-l->end > SEC_OVER) {
         l->over = 1;                        // SK or 73 and silence: the next words begin a new line.
         contact_heard(l);

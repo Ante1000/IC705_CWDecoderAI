@@ -27,18 +27,21 @@ int16_t *sec_at(Second *s, uint32_t t) {
     return s->iq[s->at >= back ? s->at-back : s->at+SEC_RING-back];
 }
 void sec_reset(Second *s) { s->start = s->now; s->mix.phase = 0; }
+void sec_turn(Second *s, uint32_t from, uint32_t to, int d) {
+    uint32_t turn = (uint32_t)(d*21474836), p = 0;           /* 2^32/200 per Hz and sample */
+    while (to-- != from) {
+        int16_t *z = sec_at(s, to);
+        p += turn;
+        int c = wave((p >> 24)+64), n = wave(p >> 24), x = z[0], y = z[1];
+        z[0] = (x*c-y*n) >> 8; z[1] = (x*n+y*c) >> 8;
+    }
+}
 void sec_tune(Second *s, unsigned hz) {
     if (hz == s->mix.hz) return;
     int d = (int)hz-s->mix.hz;
-    if (s->mix.hz && d < 60 && d > -60) {       /* the same station: turn what is kept to the new pitch */
+    if (s->mix.hz && d < SEC_JUMP && d > -SEC_JUMP) {       /* the same station: turn what is kept to the new pitch */
         if (d < 25 && d > -25) return;      /* sec_read finds the rest */
-        uint32_t turn = (uint32_t)(d*21474836), p = 0;       /* 2^32/200 per Hz and sample */
-        for (uint32_t i = s->now; i-- != s->start;) {
-            int16_t *z = sec_at(s, i);
-            p += turn;
-            int c = wave((p >> 24)+64), n = wave(p >> 24), x = z[0], y = z[1];
-            z[0] = (x*c-y*n) >> 8; z[1] = (x*n+y*c) >> 8;
-        }
+        sec_turn(s, s->start, s->now, d);
     } else sec_reset(s);
     s->mix.hz = hz;
     s->mix.step = hz*536871u;               /* 2^32/8000 */
