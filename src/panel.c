@@ -657,6 +657,26 @@ static void tx_poll(Session *s) {
 static void cw_open_panel(void);
 #include "gpstime.h"
 
+// 60 m lies in the range 2..6 MHz of the spectrum's edges, which has only four: there it uses EDGE 4, and when the band
+// is left by whatever way the one used before comes back.
+#define EDGE_3M5 U8(0x203e8507+U8(0x20307a9c+24*4+6))   // EDGE of that range, from 0
+static void edge_poll(void) {
+    Ext *e = ext;
+    int on = on_m60() && !(U8(0x203ebc2e + 73*(U8(0x203e84c0) >> 3 & 1)) & 1);
+    if (on == e->on60 || e->io) return;         // the settings file first, if there is a card
+    if (!e->loaded && (U8(0x20380172)-3u < 2 || hold_now()-gps->begun < 8000)) return;
+    unsigned range = U8(0x20307a9c+24*4+6);
+    e->on60 = on;
+    if (on) {
+        if (!e->edge) e->edge = EDGE_3M5+1;     // else the radio was switched off on 60 m
+        ((void (*)(unsigned, unsigned))0x200ec648)(3, range);
+    } else if (e->edge) {
+        ((void (*)(unsigned, unsigned))0x200ec648)(e->edge-1, range);
+        e->edge = 0;
+    }
+    e->unsaved = 1;
+}
+
 // Every main-loop pass, panel open or not.
 static void qso_poll(Session *s) {
     Ext *e = ext;
@@ -681,6 +701,7 @@ static void qso_poll(Session *s) {
         e->io = IO_SAVE;
     }
     gps_poll(now);
+    edge_poll();
     if (e->io || e->log_close)
         wake_worker();
     if (s->active) {
@@ -1027,23 +1048,24 @@ static void lock_state(void) {
     }
 }
 static int lock_near(unsigned hz) { return finder->home && hz+LOCK_HZ >= finder->home && hz <= finder->home+LOCK_HZ; }
-static void lock_on(const Spectrum *s) {
+static void lock_on(Spectrum *s) {
     Find *f = finder;
     if (!f->due || f->settle) return;
+    // The call is known a little after it was sent: if the other station has begun meanwhile, back to the one with the call.
+    if (f->before && f->age < TONE_NEW) s->pitch = f->before;
     f->home = s->pitch;
-    f->loud = s->strength;
     f->due = f->away = 0;
     f->locked = 1;
 }
-// A spectrum while locked: 1 when the station is in it.
-static int lock_track(Spectrum *s, const uint8_t *levels) {
+// The station under the cursor: 1 when it is in this spectrum. It is followed in steps of 10 Hz; noise in its pauses does not count.
+static int tone_follow(Spectrum *s, const uint8_t *levels) {
     Find *f = finder;
-    unsigned at = pitch_bin(f->home), best = at;
+    unsigned at = pitch_bin(f->locked ? f->home : s->pitch), best = at;
     if (at && levels[at-1] > levels[best]) best = at-1;
     if (at+1 < CW_SPECTRUM_BINS && levels[at+1] > levels[best]) best = at+1;
     unsigned peak = levels[best], top = (!best || levels[best] >= levels[best-1]) && (best+1 == CW_SPECTRUM_BINS || levels[best] >= levels[best+1]);
     unsigned hz = peak_pitch(levels, best);
-    if (peak < 78 || peak+LOCK_FADE < f->loud || (top && !lock_near(hz))) {
+    if (peak < 78 || peak+LOCK_FADE < f->loud || (top && f->locked && !lock_near(hz))) {
         // It may come back weaker: what counts as its signal goes down by 4 a second.
         if (++f->away >= 6) { f->away = 0; if (f->loud > 78) --f->loud; }
         return 0;
@@ -1051,60 +1073,70 @@ static int lock_track(Spectrum *s, const uint8_t *levels) {
     f->away = 0;
     if (peak > f->loud) f->loud = peak;
     else if (peak < f->loud) --f->loud;
-    if (top) {  // The same station a little beside the cursor: follow it in steps of 10 Hz.
+    if (top) {
         unsigned side = hz > s->pitch+5 ? 2 : hz+5 < s->pitch ? 1 : 0;
         if (side && side == s->side) s->pitch += side == 2 ? 10 : -10;
         s->side = side;
     }
-    s->strength = peak;
     return 1;
 }
+// Another station: over the last 0.6 s one tone stands clearly above all others, that of the cursor included.
+// Noise never does, whatever the filter of the radio; a strong station does within 0.2 s, a weak one within a second or two.
+static unsigned tone_other(const Spectrum *s, const uint8_t *levels) {
+    Find *f = finder;
+    unsigned best = 0, next = 0, at = pitch_bin(s->pitch);
+    for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) if (f->mean[i] > f->mean[best]) best = i;
+    int here = best+1 >= at && best <= at+1;
+    for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i)
+        if ((i+1 < best || i > best+1) && (here || i+1 < at || i > at+1) && f->mean[i] > next) next = f->mean[i];
+    if (f->mean[best] < next+TONE_CLEAR) return 0;
+    if (here) { f->kept = TONE_KEPT; return 0; }
+    if (levels[best] < 78 || levels[best]*16 < f->mean[best]) return 0;
+    // Between the words of the station under the cursor only a much stronger one takes over.
+    if (s->quiet < TONE_GAP ? levels[best] < s->strength+24 : f->mean[best] < f->mean[at]+TONE_MORE) return 0;
+    f->kept = TONE_KEPT;
+    return peak_pitch(levels, best);
+}
 static void track_pitch(Spectrum *s, const uint8_t *levels) {
+    Find *f = finder;
     lock_state();
-    if (finder->locked) {
-        if (!s->pitch) s->pitch = finder->home;
-        if (lock_track(s, levels)) s->quiet = 0;
-        else if (s->quiet < 10) ++s->quiet;
-        s->candidate = 0;
-        return;
-    }
-    unsigned best = 0, sum = 0;
-    for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
-        if (levels[i] > levels[best])
-            best = i;
-        sum += levels[i];
-    }
-    unsigned peak = levels[best];
-    if (s->strength > 2)
-        s->strength -= 2;
-    if (peak < 78 || peak < sum/CW_SPECTRUM_BINS + 42) {
-        if (s->quiet < 10)
-            ++s->quiet;
-        s->candidate = 0;
-        return;
-    }
-    unsigned previous = s->pitch ? pitch_bin(s->pitch) : 0;
-    // Hold the incumbent through Morse gaps; do not chase weaker marks between its elements.
-    if (!s->pitch || s->quiet == 10 ||
-        (peak >= s->strength + 24 && s->candidate == best+1)) {
-        s->pitch = peak_pitch(levels, best);
-        s->strength = peak;
-        s->candidate = 0;
-    } else {
-        if (levels[previous] > s->strength)
-            s->strength = levels[previous];
-        // The same station a little beside the cursor: follow it in steps of 10 Hz.
-        if (best+1 >= previous && best <= previous+1 && peak+6 >= s->strength) {
-            unsigned at = peak_pitch(levels, best);
-            unsigned side = at > s->pitch+5 ? 2 : at+5 < s->pitch ? 1 : 0;
-            if (side && side == s->side)
-                s->pitch += side == 2 ? 10 : -10;
-            s->side = side;
+    for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) f->mean[i] += levels[i]-(f->mean[i] >> 4);
+    if (f->age < 255) ++f->age;
+    if (s->strength > 2) s->strength -= 2;
+    if (s->pitch && levels[pitch_bin(s->pitch)] > s->strength) s->strength = levels[pitch_bin(s->pitch)];
+    unsigned next = 0;
+    if (f->locked && !s->pitch) s->pitch = f->home;
+    if (!f->locked) {
+        unsigned hz = 0;
+        if (f->settle || !s->pitch) f->kept = 0;
+        else if (f->kept) --f->kept;
+        if (s->pitch) hz = tone_other(s, levels);
+        if (!f->kept && !hz) {      // No station yet, or none for 10 s: the strongest tone at once.
+            unsigned best = 0, sum = 0;
+            for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
+                if (levels[i] > levels[best]) best = i;
+                sum += levels[i];
+            }
+            if (levels[best] >= 78 && levels[best] >= sum/CW_SPECTRUM_BINS+42) {
+                unsigned louder = levels[best] >= s->strength+24;
+                if (!s->pitch || s->quiet >= 10 || (louder && s->candidate == best+1)) hz = peak_pitch(levels, best);
+                next = louder ? best+1 : 0;
+            }
         }
-        s->candidate = peak >= s->strength + 24 ? best+1 : 0;
+        if (hz) {
+            if (f->settle || !s->pitch) f->before = 0;
+            else if (distance(pitch_bin(hz), pitch_bin(s->pitch)) > 1) { f->before = s->pitch; f->age = 0; }
+            s->pitch = hz;
+            f->loud = s->strength = levels[pitch_bin(hz)];
+            f->away = s->side = 0;
+        }
     }
-    s->quiet = 0;
-    lock_on(s);
+    s->candidate = next;
+    if (s->pitch) {
+        if (tone_follow(s, levels)) s->quiet = 0;
+        else if (s->quiet < TONE_GAP) ++s->quiet;
+        if (!f->locked) lock_on(s);
+    }
 }
 
 // C:\\IC-705\\CWQSO.TXT: NAME=, QTH=, AUTO=, RST599= ... TIME= (gpstime.h), one per line. Runs on the worker thread.
@@ -1173,12 +1205,14 @@ static void settings_file(void) {
         *p++ = '0'+e->rx_max;
         p = put(p, "\r\nREJ=");
         *p++ = '0'+e->reject;
-        if (gps->known) {
-            uint32_t v = gps->last;
+        {
+            uint32_t v = gps->known ? gps->last : 0;
             p = put(p, "\r\nTIME=");
             for (unsigned i = 9; i--; p[i] = '0'+v%10, v /= 10) ;
             p += 9;
         }
+        p = put(p, "\r\nEDGE=");
+        *p++ = '0'+e->edge;
         p = put(p, "\r\n");
     }
     if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(
@@ -1201,14 +1235,15 @@ static void settings_file(void) {
     e->file[count] = 0;
     p = e->file;
     uint32_t last = 0;
-    for (unsigned i = 0; i < 10; ++i) {
+    for (unsigned i = 0; i < 11; ++i) {
         while (*p && *p != '=') ++p;
         if (!*p++) break;
         char *to = i ? e->my_qth : e->my_name;
         unsigned n = 0;
         for (; (unsigned char)*p >= ' '; ++p) {
             char c = *p >= 'a' && *p <= 'z' ? *p-32 : *p;
-            if (i == 9) {
+            if (i == 10) { if (!e->on60 && c-'0' < 5u) e->edge = c-'0'; }
+            else if (i == 9) {
                 if (c-'0' < 10u) last = last*10+(c-'0');
             } else if (i == 4) e->ai = e->unsaved ? e->ai : c == '0' || c == '2' ? c-'0' : 1;
             else if (i > 5) {

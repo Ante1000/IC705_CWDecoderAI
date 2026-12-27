@@ -310,6 +310,15 @@ cw_clock_label_bridge:
     ldr ip, =cw_clock_label
     blx ip
     ldr pc, =0x2015c834
+.global cw_clock_dot_bridge         // r4 as above; the clock has just been drawn
+cw_clock_dot_bridge:
+    push {r3, lr}
+    ldrb r0, [r4, #0x3f]
+    tst r0, #0x40
+    ldrne ip, =cw_clock_dot
+    blxne ip
+    ldrb r0, [r4, #0x40]
+    pop {r3, pc}
 .global cw_clock_set_bridge
 cw_clock_set_bridge:
     push {r4, lr}

@@ -92,6 +92,7 @@ static void width_auto(Session *s) {
 }
 
 // Another filter came by itself (band change, FIL key): narrow reception is over.
+static int on_m60(void) { return U32(VFO_HZ)-M60_LOW < M60_HIGH-M60_LOW; }
 static void narrow_poll(Session *s, uint32_t now) {
     if (ext->fil_back && cw_mode()) {
         ext->fil_back = 0;
@@ -103,7 +104,6 @@ static void narrow_poll(Session *s, uint32_t now) {
 // Every band change passes here instead of 0x200845c0. Icom has no 60 m band: 5 MHz belongs to GENE.
 // Band 15 borrows a GENE register for the length of the call; the GENE registers are then put back.
 void cw_band_stock(unsigned band);
-static int on_m60(void) { return U32(VFO_HZ)-M60_LOW < M60_HIGH-M60_LOW; }
 static void copy(uintptr_t to, uintptr_t from, unsigned n) { while (n--) W8(to++) = W8(from++); }
 void cw_band(unsigned band) {
     static const uint32_t start[3] = {5352000, 5357000, 5360000};
@@ -186,6 +186,7 @@ static void nr_off(void) {
 static void scope_edge(void) {
     uint8_t fixed[3] = {0x14, 0, 1 | (U8(0x203e8dc9) & 1) << 1}, edge[3] = {0x16, 0, 1};  // CAT 27 14, 27 16
     if (!U8(0x203e8505)) cat(0x20023630, fixed, 3);
+    if (on_m60()) edge[2] = 4;
     cat(0x20023760, edge, 3);
 }
 

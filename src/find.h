@@ -1,6 +1,7 @@
 // Looking through the log a piece at a time, from the newest contact back, while the decoder goes on:
 // name and QTH of a station worked before, and the contacts of the FIND key. Also the copy CWLOG_old.txt.
-enum { FIND_AT = 0x2ca00, FIND_PIECE = 4096, FIND_LAP = 64, LOCK_HZ = 40, LOCK_FADE = 24, LOCK_SETTLE = 40 };
+enum { FIND_AT = 0x2ca00, FIND_PIECE = 4096, FIND_LAP = 64, LOCK_HZ = 40, LOCK_FADE = 24, LOCK_SETTLE = 40,
+       TONE_CLEAR = 14*16, TONE_MORE = 8*16, TONE_NEW = 60, TONE_KEPT = 250, TONE_GAP = 25 };   // see track_pitch
 typedef struct {
     char own[CWQ_CALL+1], call[CWQ_CALL+1], name[CWQ_NAME+1], qth[CWQ_QTH+1];   // looked for; found
     char want[CWQ_CALL+1];                  // part of a call: the list shows only these contacts
@@ -9,6 +10,8 @@ typedef struct {
     uint8_t loud, calls, due, settle;       // its level; ext->calls then; lock at the next signal, but not yet
     uint8_t wait, heard;                    // after a turn of the VFO: until the call is read once more than so many times
     uint32_t hz;                            // the VFO then
+    uint16_t mean[20], before;              // level of each bin over the last 0.6 s, in 1/16; the tone before the last jump
+    uint8_t age, kept;                      // spectra since that jump; for how many the tone still counts as a station's
     uint32_t own_at, at, copy_at;
     char data[FIND_PIECE];
 } Find;

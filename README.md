@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.2** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.3** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -77,10 +77,12 @@ Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whet
 
 **`NOISE REJECT`** on page `< 3 >`: how strictly text made of noise (`ME E E T T A EE TE T M`) is hidden in `AIF` and `AIF+AC`. `HIGH` (default), `NORMAL` (only runs of `E`, `T`, `I`) or `LOW` (such runs are shown).
 
+**In pauses** the second reading may see letters in noise. A word of `E`, `T`, `I`, `S`, `A`, `N`, `M` in which the first reading has not found a single letter is dropped, and so are such letters stuck to the `K` or `TU` at the end of an over (`PSE KEEE` becomes `PSE K`). `LOW` turns off the first of these rules.
+
 MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` (press key `< 1 >` twice) with a QWERTY keyboard.
 
 ### BW key
-In `Auto` the decoder follows the tone of the station. Once a call has been read it stays within ±40 Hz of that tone and shows `Lock`: noise and a stronger station beside it are ignored. It has no time limit, because the station may send again. The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ` and when the width is changed with `BW`. After a turn of the VFO it returns when the call has been read once more.
+In `Auto` the decoder looks for the tone of the station, then follows it in steps of 10 Hz. Pauses do not move the cursor; it goes to another station only if that one is clearly stronger, or after 10 s without the first. Once a call has been read `Lock` is shown: the cursor stays with the tone of that station, and noise and a stronger station beside it are ignored. It has no time limit, because the station may send again. The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ` and when the width is changed with `BW`. After a turn of the VFO it returns when the call has been read once more.
 
 - **Short:** `Wide`, `Auto`, or a narrow filter at your `CW PITCH`.
 - **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. Touching `BW` or leaving the decoder returns to `FIL1` and the previous width; touching the audio waterfall returns to `FIL1` and `Auto`.
@@ -92,7 +94,7 @@ In `Auto` the decoder follows the tone of the station. Once a call has been read
 | `MPAD` | band up, 1.8-50 MHz | writes to the memo pad (as before) |
 | `SCAN` | band down, 1.8-50 MHz | scan menu (as before) |
 | `SPEECH/LOCK` | tuning step (the `▼` of the kHz digits) on or off | dial lock (as before) |
-| `CALL/DR` | next of the three band stacking registers | CW mode with `FIL1` and the decoder, small spectrum scope above it in `FIX` mode with `EDGE 1`, `Auto` width, NR off |
+| `CALL/DR` | next of the three band stacking registers | CW mode with `FIL1` and the decoder, small spectrum scope above it in `FIX` mode with `EDGE 1` (`EDGE 4` on 60 m), `Auto` width, NR off |
 
 Holding `CALL/DR` replaces a full-screen scope by the small one and switches the small one on if there was none.
 
@@ -132,6 +134,7 @@ With a tuning step of 1 Hz all values are a tenth of these.
 ### 60 m band
 - Tile `5.35` on the band page with three registers of its own: 5.352 CW, 5.357 USB, 5.360 USB. Changes to them last until power-off.
 - Transmitting is enabled for **5351.5-5366.5 kHz** only, in the European band settings.
+- The spectrum scope uses `EDGE 4` of the range 2-6 MHz on 60 m. When you leave the band, that range returns to the `EDGE` you last used on 80 m. The edges matter in `FIX` mode; the scope is not switched to it.
 - Not measured on a real radio: make the first test into a dummy load at low power, check power and SWR, and **follow the rules and power limit of your country**.
 
 ### Contact log on the SD card
@@ -169,6 +172,8 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 2. Otherwise it turns GPS on, if it is not on already, and waits until date and time have been set.
 3. A green `TIME SET` then stands in place of the clock for 15 s, and GPS is turned off again.
 4. If the clock cannot be set within 30 minutes, GPS is turned off and there is no other attempt until the radio is switched on again.
+
+**A green dot behind the minutes** (`19:38.`) means that the clock was set from GPS less than 12 h before the radio was switched on, or since then. It stays until the radio is switched off.
 
 - A GPS that you have turned on yourself stays on. If you change the GPS setting during the search, the radio leaves it alone.
 - Your own GPS setting is what the radio remembers, even if it is switched off during the search.
@@ -266,22 +271,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.2.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.3.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.2.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.3.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.2.dat`.
-5. The start screen shows `A CWL6.8.2` or `B CWL6.8.2`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.3.dat`.
+5. The start screen shows `A CWL6.8.3` or `B CWL6.8.3`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.2.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.3.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

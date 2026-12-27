@@ -31,6 +31,7 @@ typedef struct {
     Second sec;
     uint16_t cut, tail;                     // cut: a place in next[] that line_quiet() follows; tail: letters after the read words
     char firm[2][CWQ_CALL+1];               // calls read the same way twice or more
+    uint32_t weighed;                       // words up to here have been compared with the first reading
 } Line;
 _Static_assert(sizeof(SecWork) <= sizeof(((Lm *)0)->cell), "the second detection works where lm_read will");
 
@@ -100,6 +101,33 @@ static void line_letter(Line *l, char ch) {
 }
 
 static unsigned noise_reject(void);     // 0 low, 1 normal, 2 high
+static int line_noise(const char *s, unsigned n, unsigned more);
+// In a pause the second reading makes letters of noise. A word of E, T, I, S, A, N, M where the first reading has not found
+// a single letter is not one. Each word is judged once, when its marks are final.
+static void second_weigh(Line *l) {
+    Marks *m = &l->two;
+    char w[8];
+    for (unsigned i = 0, k; i < l->sure; i = k) {
+        unsigned n = 0, marks, heard = 0;
+        for (k = i; k < l->sure; ++k) {
+            if (m->b[k].ch) { if (n < sizeof w) w[n] = m->b[k].ch; ++n; }
+            if (m->b[k].gap >= 5*m->b[k].dot) { ++k; break; }
+        }
+        marks = k-i;
+        if (before(m->at[i], l->weighed)) continue;
+        if (k == l->sure && m->b[k-1].gap < 5*m->b[k-1].dot) return;     // not all of it is final
+        l->weighed = m->at[k-1]+1;
+        for (unsigned j = 0; j < l->one.n; ++j)
+            if (l->one.b[j].ch && !before(l->one.at[j]+60, m->at[i]) && before(l->one.at[j], l->weighed+60)) heard = 1;
+        if (heard || !noise_reject() || !n || (n == 4 && w[0] == 'T' && w[1] == 'E' && w[2] == 'S' && w[3] == 'T')) continue;
+        if (n < 4 ? !line_noise(w, n, 1) : 20*marks > 33*n) continue;
+        for (unsigned j = k; j < m->n; ++j) { m->b[j-marks] = m->b[j]; m->at[j-marks] = m->at[j]; }
+        m->n -= marks;
+        l->sure -= marks;
+        if (i) m->b[i-1].gap = 255;
+        k = i;
+    }
+}
 static unsigned sec_fit(void) { return noise_reject() > 1 ? SEC_FIT_HIGH : SEC_FIT; }
 // Second reading of a piece; its marks that begin in from..to follow those of two.
 static void second_piece(Line *l, uint32_t from, uint32_t to, uint32_t last) {
@@ -165,6 +193,7 @@ static void second_run(Line *l, int final) {
         m->b[i].ch = letter_of(bits);
         if (!m->b[i].ch) m->b[i].ch = '~';
     }
+    second_weigh(l);
 }
 // Reception was interrupted.
 static void line_break(Line *l) {
@@ -317,6 +346,33 @@ static void line_keep(Line *l) {
     }
 }
 
+static int only_of(const char *s, unsigned n, const char *set) {
+    for (; n; --n, ++s) { const char *p = set; while (*p && *p != *s) ++p; if (!*p) return 0; }
+    return 1;
+}
+// Noise behind the K of an over (PSE KEEEI, SP9ABC KTE) and behind TU; a call sent as IK3/ UY7LA or OK3KLM /P.
+static void line_over(Line *l) {
+    char w[CWQ_CALL+1], p[CWQ_CALL+1];
+    unsigned at = 0, k, n = 0;              // n: size of the word before, p[]
+    while ((k = line_word(l->next, l->next_n, &at, w))) {
+        unsigned from = at-k, keep = 0, i;
+        if (n && n+k <= CWQ_CALL && (p[n-1] == '/' || w[0] == '/')) {
+            for (i = 0; i < k; ++i) p[n+i] = w[i];
+            p[n+k] = 0;
+            if (cwq_is_call(p) && line_swap(l, from-1, 1, "", 0)) { --at; n += k; continue; }
+            p[n] = 0;
+        }
+        if (l->level == FIX_AI && k > 1 && k <= CWQ_CALL) {
+            int pse = n == 3 && p[0] == 'P' && p[1] == 'S' && p[2] == 'E';
+            if (w[0] == 'K' && ((pse && only_of(w+1, k-1, "EITSANU")) || (n && cwq_is_call(p) && only_of(w+1, k-1, "EIT")))) keep = 1;
+            else if (k > 3 && w[0] == 'T' && w[1] == 'U' && only_of(w+2, k-2, "EIT")) keep = 2;
+        }
+        if (keep && line_swap(l, from+keep, k-keep, "", 0)) { at = from+keep; k = keep; w[k] = 0; }
+        for (i = 0; i <= CWQ_CALL; ++i) p[i] = w[i];
+        n = k <= CWQ_CALL ? k : 0;
+    }
+}
+
 static void line_put(Line *l, char c) { if (l->next_n < LINE_OUT) l->next[l->next_n++] = c; }
 
 // The marks of the second reading into next[], then what only the first has.
@@ -357,6 +413,7 @@ static int second_fix(Line *l, int all) {
     for (k = 0; k < lm->outs; ++k) line_put(l, lm->out[k]);
     line_quiet(l);
     line_keep(l);
+    line_over(l);
     l->view = l->base;
     line_feed(&l->view, l->next, l->next_n);
     if (all && l->good) return end;
@@ -386,6 +443,7 @@ static void line_fix(Line *l, int all) {
         for (k = 0; k < l->next_n; ++k) l->next[k] = m->out[k];
         line_quiet(l);
         line_keep(l);
+        line_over(l);
         l->view = l->base;
         line_feed(&l->view, l->next, l->next_n);
     } else {
@@ -418,6 +476,7 @@ static void line_trim(Line *l) {
     l->cut = cut;
     line_quiet(l);
     line_keep(l);
+    line_over(l);
     for (k = l->cut; k < l->next_n; ++k) if (l->next[k] != ' ' && (k == l->cut || l->next[k-1] == ' ')) ++words;
     skip = l->shown_n > l->tail ? l->shown_n-l->tail : 0;
     for (; words && skip; --words) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.2.patch.
+"""Compile src/ and write patch/cwl6.8.3.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -84,7 +84,7 @@ def image(stock):
     # The place of RFG is wider in every layout, so that the whole of "RF 80%" is cleared. (site of the width, new, Icom's)
     for a,w,was in((0x2031c3da,49,30),(0x2031cb58,43,30),(0x2031cf10,43,30),(0x2031ded0,49,26),(0x2031e64e,49,27),(0x2031ea06,49,27)):
         at4=a&~3;old4=stock[at4-B:at4-B+4];o=a-at4;assert old4[o:o+2]==bytes((was,0));put(at4,old4[:o]+bytes((w,0))+old4[o+2:],old4)
-    put(0x200956e4,bl(0x200956e4,sym['cw_clock_state_bridge']),h('3f00c4e5'));put(0x2015c818,bl(0x2015c818,sym['cw_clock_label_bridge']),h('3f20d4e5'))
+    put(0x200956e4,bl(0x200956e4,sym['cw_clock_state_bridge']),h('3f00c4e5'));put(0x2015c818,bl(0x2015c818,sym['cw_clock_label_bridge']),h('3f20d4e5'));put(0x2015c828,bl(0x2015c828,sym['cw_clock_dot_bridge']),h('4000d4e5'))
     put(0x20213534,bl(0x20213534,sym['cw_clock_set_bridge']),bl(0x20213534,0x200e4698));put(0x2014284c,bl(0x2014284c,sym['cw_colour_bridge']),bl(0x2014284c,0x20141c10))
     put(0x200b4798,bl(0x200b4798,sym['cw_meter_bridge']),h('b070c4e1'))
     # A touch of the spectrum tunes there, without the magnifying window (SCOPE_ZOOM in gain.c brings it back).
@@ -132,7 +132,7 @@ def patch(s,m,code,old):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.2.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.3.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -147,4 +147,4 @@ if __name__=='__main__':
     m,code,old=image(stock);info,blob=patch(stock,m,code,old)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.2.patch');print('written: patch/cwl6.8.2.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.3.patch');print('written: patch/cwl6.8.3.patch')

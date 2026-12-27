@@ -10,7 +10,7 @@ enum { GPS_AT = 0x2dd40, GPS_START = 30000, GPS_MOST = 30*60000, GPS_SHOWN = 150
 typedef struct {
     uint32_t begun, at, shown_at, set_at, last; // last: when the clock was set, in minutes; it is kept on the card
     volatile uint8_t set;                       // Icom's code has just set the clock from GPS
-    uint8_t state, ours, before, known, seen, show, pending;
+    uint8_t state, ours, before, known, seen, show, pending, right, read;  // right: set from GPS since power-on, or less than 12 h before it; read: that was looked up
 } GpsTime;
 _Static_assert(GPS_AT+sizeof(GpsTime) <= PAIR_AT, "allocation of STATE_SIZE in bridge.s");
 #define gps ((GpsTime *)(STATE_BASE+GPS_AT))
@@ -51,6 +51,8 @@ static void gps_poll(uint32_t now) {
     }
     if (g->pending && now-g->set_at >= 2000) {                  // the clock shows the new time by now
         g->pending = 0;
+        g->right = 1;
+        request_refresh();
         uint32_t minutes = clock_minutes();
         // Also when a GPS that is always on was quicker than the 30 s.
         if (g->state == GPS_ON || (g->state == GPS_WAIT && e->loaded && (!g->known || minutes-g->last >= GPS_OLD))) {
@@ -65,6 +67,10 @@ static void gps_poll(uint32_t now) {
             g->last = minutes;
             e->unsaved = 1;
         }
+    }
+    if (g->known && !g->read && !g->pending) {
+        g->read = 1;
+        if (!g->right && clock_minutes()-g->last < GPS_OLD) { g->right = 1; request_refresh(); }
     }
     if (g->state == GPS_WAIT) {
         int card = U8(0x20380172)-3u < 2, sending = U8(0x203809a1) & 0x30;
@@ -84,5 +90,5 @@ static void gps_poll(uint32_t now) {
 }
 // From Icom's code, right after it has set the clock from GPS.
 void cw_clock_set(void) { if (cw_state_anchor) gps->set = 1; }
-// Is TIME SET shown in place of the clock?
-unsigned cw_clock_state(unsigned icom) { return cw_state_anchor && gps->show ? icom | 0x80 : icom; }
+// TIME SET in place of the clock (0x80), or a green dot behind it (0x40)?
+unsigned cw_clock_state(unsigned icom) { return cw_state_anchor ? icom | gps->show << 7 | gps->right << 6 : icom; }

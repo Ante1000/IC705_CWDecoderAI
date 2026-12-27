@@ -21,7 +21,7 @@ unsigned cw_colour(unsigned mode, unsigned colour, uint32_t *rgb) {
     return ((unsigned (*)(unsigned, unsigned, uint32_t *))0x20141c10)(mode, colour, rgb);
 }
 // Text on Icom's main screen, from the left of one of its places.
-static void label(unsigned place, const char *text, unsigned n, unsigned size, unsigned colour, unsigned x, unsigned y) {
+static void label(unsigned place, const char *text, unsigned n, unsigned size, unsigned colour, int x, int y) {
     unsigned theme = U8(0x204bab61);
     int16_t at[2] = {x, y};
     ((void (*)(unsigned, uint32_t, const char *, unsigned, unsigned, unsigned, unsigned, const int16_t *, unsigned, unsigned))0x2014277c)
@@ -43,6 +43,12 @@ void cw_gain_label(uint32_t place, unsigned state) {
 // Over the clock and the function indicator beside it.
 void cw_clock_label(void) {
     label(((uint32_t (*)(unsigned))0x2015afe4)(0x16), "TIME SET", 8, 17, OUR_GREEN, 0, 0);
+}
+
+// Behind the minutes: the clock has been set from GPS lately.
+void cw_clock_dot(void) {
+    uint32_t place = ((uint32_t (*)(unsigned))0x2015afe4)(0x18);
+    for (unsigned i = 0; i < 4; ++i) label(place, ".", 1, 17, OUR_GREEN, 20+(i & 1), -(i >> 1));       // 3 by 3
 }
 
 // The S-meter with the RF gain turned down. Measured on the radio: S9 at 100 % is S1 at 50 %, S9+20 dB is S1 at 30 %.

@@ -31,6 +31,7 @@ typedef struct {
     volatile uint8_t pick;                  // the operator touched a word: the worker shall keep it as the call
     char touched[CWQ_CALL+1], picked[CWQ_CALL+1];
     uint16_t pick_x, pick_y;
+    uint8_t edge, on60;                     // EDGE of 2..6 MHz before 60 m, 1..4, 0: not on 60 m; on60: 60 m now
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;
 #define ext ((Ext *)(STATE_BASE+EXT_AT))

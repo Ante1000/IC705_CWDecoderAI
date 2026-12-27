@@ -54,13 +54,15 @@ int cwq_is_call(const char *s) {
     while (k < n && s[k] != '/') k++;
     if (k == n) return base_call(s, n);
     m = n - k - 1;
-    if (base_call(s, k)) {                   /* SP9ABC/P /M /MM /QRP /3 */
-        if (m < 1 || m > 3) return 0;
+    if (base_call(s, k) && m <= 3) {         /* SP9ABC/P /M /MM /QRP /3; but VP2M/G3ABC */
+        if (m < 1) return 0;
         for (int i = k + 1; i < n; i++) if (!alpha(s[i]) && !digit(s[i])) return 0;
         return 1;
     }
-    if (k < 1 || k > 4) return 0;            /* DL/SP9ABC, DL/SP9ABC/P */
-    for (int i = 0; i < k; i++) if (!alpha(s[i]) && !digit(s[i])) return 0;
+    if (k < 1 || k > 4) return 0;            /* DL/SP9ABC, DL/SP9ABC/P; four letters are no country */
+    int figures = 0;
+    for (int i = 0; i < k; i++) { if (!alpha(s[i]) && !digit(s[i])) return 0; figures += digit(s[i]); }
+    if (k == 4 && !figures) return 0;
     s += k + 1;
     for (k = 0; k < m && s[k] != '/'; k++) {}
     return base_call(s, k) && (k == m || (n <= CWQ_CALL && m - k >= 2 && m - k <= 4));
@@ -94,8 +96,10 @@ static int marked(const char *w) {
 }
 
 static void add_call(Cwq *q, const char *c, int pts, int strong) {
-    int i, at = -1, low = 0, cur = -1;
+    int i, at = -1, low = 0, cur = -1, n = len(c);
     if (q->fixed) return;
+    /* read first as DF40ABFK, now as DF40ABF: it was a K stuck to it, for hardly any call has four letters behind the figure */
+    if (n > 4 && alpha(c[n-3])) for (i = 0; i <= n; i++) if (i == n ? q->call[i] == 'K' && !q->call[i+1] : c[i] != q->call[i]) { if (i == n) q->call[n] = 0, q->changed = 1; break; }
     if (same(c, q->mycall) || extends(q->mycall, c) || extends(c, q->mycall)) return;
     if (extends(c, q->call)) c = q->call;                    /* the same station, this time without its /P */
     int more = extends(q->call, c) && marked(c);
@@ -161,12 +165,31 @@ static int slashed(Cwq *q, const char *w, char *t) {
     return 0;
 }
 
+/* DF40ABFK: the K of the over stuck to the call, if that call has been read without it as well. 1: n without the K */
+static int stuck(const Cwq *q, const char *w, char *t) {
+    int n = len(w);
+    if (n < 6 || n > CWQ_CALL || w[n-1] != 'K' || !alpha(w[n-2]) || !alpha(w[n-3])) return 0;
+    copy(t, w, n - 1);
+    if (!cwq_is_call(t)) return 0;
+    if (same(q->call, t) || same(q->prev[0], t)) return 1;
+    for (int i = 0; i < CWQ_CANDS; i++) if (q->cand[i].score && same(q->cand[i].c, t)) return 1;
+    return 0;
+}
+/* Not a known name: noise, or a piece of something else? A second time makes it one. */
+static int odd_name(const Cwq *q, const char *w) {
+    int n = len(w), vowels = 0, common = 1;
+    if ((q->known_name && q->known_name(w)) || same(w, q->prev[0])) return 0;
+    for (int i = 0; i < n; i++) { vowels += one_of(w[i], "AEIOUY"); if (!one_of(w[i], "EITSANMH")) common = 0; }
+    return n < 3 || !vowels || common || (w[0] == 'B' && w[1] == 'K');
+}
+
 static void look_for_call(Cwq *q, const char *w, int v) {
-    char t[3*CWQ_WORD+1];
+    char t[3*CWQ_WORD+1], u[CWQ_CALL+1];
     int was = q->joined, add = q->join_add;
     q->joined = 0;
     if (v) return;
     const char *p1 = q->prev[0];
+    if (stuck(q, w, u)) w = u;
     if (cwq_is_call(w)) {
         int p = vocab_at(p1), s = q->pieced || marked(w) || p == V_DE || p == V_CQ || p == V_DX || p == V_TEST || p == V_QRZ;
         add_call(q, w, s ? 4 : same(w, p1) ? 3 : 2, s);
@@ -184,6 +207,7 @@ static void look_for_call(Cwq *q, const char *w, int v) {
     /* no gap before the repetition: E70NE70NK, DEON6FTON6FTPSE */
     const char *g = w;
     while ((g[0] == 'D' && g[1] == 'E') || (g[0] == 'C' && g[1] == 'Q')) g += 2;
+    if (g == w) for (int i = 1; i+10 <= n; i++) if (w[i] == 'D' && w[i+1] == 'E') { g = w+i+2; break; }   /* FQCQDER1BLR1BLK */
     for (int k = 4, m = len(g); k <= CWQ_CALL && 2*k <= m; k++) {
         int i = 0;
         while (i < k && g[i] == g[k+i]) i++;
@@ -225,6 +249,7 @@ static int plain(const char *w, int lo, int hi) {
 }
 static void put_name(Cwq *q, const char *w) {
     int k = q->known_name && q->known_name(w);
+    if (odd_name(q, w)) return;
     if (same(w, q->name)) { if (q->name_hits < 9) q->name_hits++; return; }
     if (q->name[0] && (q->name_known > k || (q->name_known == k && q->name_hits > 1))) return;
     copy(q->name, w, CWQ_NAME); q->name_hits = 1; q->name_known = k; q->changed = 1;
@@ -329,10 +354,14 @@ static void word(Cwq *q) {
             char t[2*CWQ_WORD+1]; copy(t, q->prev[0], CWQ_WORD); copy(t + len(t), w, CWQ_WORD);
             if (len(t) <= CWQ_NAME && q->known_name(t)) { put_name(q, t); goto done; }
         }
+        if (x == X_NAME && q->known_name && !q->known_name(w) && q->prev[0][0]) {     /* MY KOLA */
+            char t[2*CWQ_WORD+1]; copy(t, q->prev[0], CWQ_WORD); copy(t + len(t), w, CWQ_WORD);
+            if (len(t) <= CWQ_NAME && q->known_name(t)) { put_name(q, t); goto done; }
+        }
         if (plain(w, 2, CWQ_NAME) && (x == X_NAME || close_to(w, q->prev[0]))) { put_name(q, w); q->expect = X_NAME2; }
     } else if (x == X_QTH) {
         q->expect = X_NONE;
-        if (plain(w, 3, 15)) {
+        if (plain(w, 3, 15) && !(w[0] == 'B' && w[1] == 'K')) {
             int l = len(w), i = 0;
             while (i < l && q->qth[i] == w[i]) i++;
             if (i < l || (q->qth[l] && q->qth[l] != ' ')) { copy(q->qth, w, 15); q->changed = 1; }
