@@ -39,6 +39,8 @@ In simulated difficult signals (weak, fading, uneven keying, interference) the s
 
 **What was read right stays.** A word is corrected only while it is fresh. Once 2 s of sound have followed it, or the station has paused, its dots and dashes are final. A call sign that was read the same way twice is not replaced by a damaged copy. How this works in detail: [below](#rules-that-protect-text-already-read).
 
+**Calls that run together** are separated: `E70NE70NK` gives `E70N`, and `S58MUPSEK` gives `S58MU` if that call has just been read or stands behind `DE` or `CQ`.
+
 **Touch a word in the RX window for 150 ms** to put it into the call sign field. Only letters, digits and `/` are taken; signs such as `~` for an unread letter and prosigns are left out. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
 
 ### Filling in the fields
@@ -112,7 +114,7 @@ A **short touch of the frequency digits** does not switch the tuning step, so it
 
 How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` than for `P.AMP`. The areas of `P.AMP`, `NB` and `NR` reach a third higher than the indicators; above `AGC` is the clock. With the wide spectrum scope, where the frequency stands in this place, these keys do nothing.
 
-- **RF gain below 100 %** is shown in orange between `NR` and `AGC`, for example `50%`. At 100 % the place is empty. In DV Icom's own labels (`EMR`, `BK` ...) stand there.
+- **RF gain below 100 %** is shown in orange beside the S-meter in place of Icom's `RFG`, for example `RF 80%`. At 100 % the place is empty.
 - **The S-meter is corrected for the RF gain**, on the screen and in the report sent. It follows measurements on one radio: a signal of S9 at 100 % reads S1 at 50 %, one of S9+20 dB reads S1 at 30 %. That is about 1 dB for each percent. What falls below the reduced sensitivity stays S0. The squelch works as before.
 - **A touch of the spectrum scope or its waterfall tunes there at once**, without Icom's magnifying window. The frequency is rounded to 10 Hz, 100 Hz from a span of ±50 kHz, 1 kHz from ±500 kHz. In the build this is `SCOPE_ZOOM` in [`src/gain.c`](src/gain.c).
 
@@ -159,7 +161,18 @@ Finished contacts go to `IC-705/CWLOG.ADI`, an ADIF file for logging programs: f
 **Stations worked before:** when a call is read that is in the log, name and QTH come from its last contact that has them. What the station sends now, and `STATIONS.TXT`, go first.
 
 ### Date and time from GPS
-Icom's `GPS Time Correct` is now also in `MENU > GPS > GPS Set`. With `Auto` the radio sets date and time from GPS whenever GPS is on and receiving.
+Icom's `GPS Time Correct` is now also in `MENU > GPS > GPS Set`. With `Auto` the radio sets date and time from GPS whenever GPS is on and receiving. With `OFF` nothing below happens.
+
+With `Auto` the radio also looks after the clock by itself, once each time it is switched on:
+
+1. After 30 s it checks when the clock was last set from GPS. If that was less than 12 h ago, it does nothing.
+2. Otherwise it turns GPS on, if it is not on already, and waits until date and time have been set.
+3. A green `TIME SET` then stands in place of the clock for 15 s, and GPS is turned off again.
+4. If the clock cannot be set within 30 minutes, GPS is turned off and there is no other attempt until the radio is switched on again.
+
+- A GPS that you have turned on yourself stays on. If you change the GPS setting during the search, the radio leaves it alone.
+- Your own GPS setting is what the radio remembers, even if it is switched off during the search.
+- The time of the last setting is kept on the SD card. Without a card the radio tries each time it is switched on.
 
 **The clock runs in UTC**, on the screen as well as in the log: `UTC Offset` is always kept at 0:00. When you set the clock by hand, enter UTC.
 

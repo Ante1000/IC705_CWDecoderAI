@@ -7,7 +7,7 @@ enum { LOG_BUF = 2800, LOG_FIELDS = 5, LOG_IDLE = 6000, LOG_PAUSE = 1500, LOG_SA
 typedef struct {
     uint32_t retry_at, sum, same_at;        // sum: of the words that have been read; same_at: when it last changed
     uint16_t n, done;                       // done: words of the window that are in the file already
-    uint8_t failed;
+    uint8_t failed, whole;                  // whole: the letters after the read words are in the file too
     char path[32], said[LOG_FIELDS][CWQ_QTH+1];
     Cwq q;
     char buf[LOG_BUF];
@@ -85,6 +85,7 @@ static void log_final(Line *l, unsigned n, int gone, uint32_t to) {
         log_char(' ');
         if (l->level) log_fields();
     }
+    if (gone) g->whole = 0;
     g->done = !gone ? word : g->done > word ? g->done-word : 0;
     if (l->level) p->fixed = 1;
     for (i = 0; i < p->n && before(p->at[i], to); ++i) pair_char(p->line_a, &p->a, PAIR_A, p->raw[i]);
@@ -96,6 +97,7 @@ static void log_final(Line *l, unsigned n, int gone, uint32_t to) {
 static void log_forget(void) { for (unsigned i = 0; i < LOG_FIELDS; ++i) rxlog->said[i][0] = 0; }
 
 static void log_all(unsigned n) {
+    rxlog->whole = n == window->shown_n && window->tail;
     log_final(window, n, 0, window->sec.now+1);
     log_line();
 }
@@ -135,6 +137,7 @@ static void log_poll(void) {
     Line *l = window;
     uint32_t quiet = U32(0x20381e08)-l->at;
     int closing = e->log_close;
+    e->log_close = 0;       // once for each time the panel is left
     // The letters after the read words are those of the first reading: they may still change.
     unsigned read = l->pair && !closing ? l->shown_n > l->tail ? l->shown_n-l->tail : 0 : l->shown_n, words = 0;
     uint32_t sum = 0;
@@ -143,7 +146,8 @@ static void log_poll(void) {
         words += l->shown[i] != ' ' && (!i || l->shown[i-1] == ' ');
     }
     if (sum != rxlog->sum) { rxlog->sum = sum; rxlog->same_at = U32(0x20381e08); }
-    if (rxlog->done > words) rxlog->done = words;       // a word already in the file has turned out to be noise
+    if (rxlog->done <= words) rxlog->whole = 0;
+    else if (!rxlog->whole) rxlog->done = words;       // a word already in the file has turned out to be noise
     if (e->tx_log) log_sent();
     // RAW_MANY: noise that is not shown.
     if (closing || rxpair->n >= RAW_MANY ||

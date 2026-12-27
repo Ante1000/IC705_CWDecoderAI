@@ -79,8 +79,13 @@ def image(stock):
     hook(0x200845c0,'cw_band_bridge',h('f0472de9'));put(0x2013088c,bl(0x2013088c,sym['cw_tile_bridge']),bl(0x2013088c,0x20147c58))
     # The TX frame and RIT on the main screen.
     for a,name,was in((0x20145588,'cw_image_bridge',0x201454d4),(0x2015e440,'cw_rit_bridge',0x2014277c),(0x2015e538,'cw_rit_value_bridge',0x2014252c)): put(a,bl(a,sym[name]),bl(a,was))
-    # RF gain in % at the place of EMR, and the S-meter corrected for it.
-    put(0x200946e8,bl(0x200946e8,sym['cw_gain_state_bridge']),h('5840c0e5'));put(0x2015de1c,bl(0x2015de1c,sym['cw_gain_label_bridge']),h('5800dae5'))
+    # RF gain in % at the place of RFG, and the S-meter corrected for it. TIME SET over the clock, after GPS has set it.
+    put(0x20096054,bl(0x20096054,sym['cw_gain_state_bridge']),h('5200c8e5'));put(0x2015d778,bl(0x2015d778,sym['cw_gain_label_bridge']),h('5200d6e5'))
+    # The place of RFG is wider in every layout, so that the whole of "RF 80%" is cleared. (site of the width, new, Icom's)
+    for a,w,was in((0x2031c3da,49,30),(0x2031cb58,43,30),(0x2031cf10,43,30),(0x2031ded0,49,26),(0x2031e64e,49,27),(0x2031ea06,49,27)):
+        at4=a&~3;old4=stock[at4-B:at4-B+4];o=a-at4;assert old4[o:o+2]==bytes((was,0));put(at4,old4[:o]+bytes((w,0))+old4[o+2:],old4)
+    put(0x200956e4,bl(0x200956e4,sym['cw_clock_state_bridge']),h('3f00c4e5'));put(0x2015c818,bl(0x2015c818,sym['cw_clock_label_bridge']),h('3f20d4e5'))
+    put(0x20213534,bl(0x20213534,sym['cw_clock_set_bridge']),bl(0x20213534,0x200e4698));put(0x2014284c,bl(0x2014284c,sym['cw_colour_bridge']),bl(0x2014284c,0x20141c10))
     put(0x200b4798,bl(0x200b4798,sym['cw_meter_bridge']),h('b070c4e1'))
     # A touch of the spectrum tunes there, without the magnifying window (SCOPE_ZOOM in gain.c brings it back).
     put(0x202e3004,struct.pack('<I',sym['cw_scope_touch']|1),struct.pack('<I',0x20088d68));put(0x20108d9c,bl(0x20108d9c,sym['cw_scope_bridge']),bl(0x20108d9c,0x20108c10))

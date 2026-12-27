@@ -28,6 +28,7 @@ static int vocab_at(const char *w) { /* 1-based word number, 0 = not in the list
 }
 enum { V_DE = 1, V_CQ, V_NAME, V_OP, V_OPR, V_OPERATOR, V_QTH, V_RST, V_UR, V_URS, V_RPT, V_IS, V_FILL_END = V_IS + 10, V_DX = V_FILL_END, V_TEST, V_QRZ, V_TU, V_HI = V_TU + 10, V_NR = V_IS + 5, V_RIG = 51, V_PWR = 53 };
 
+static int one_of(char c, const char *set) { while (*set && *set != c) set++; return *set != 0; }
 static int base_call(const char *s, int n) { /* PFX digit(s) SUFFIX */
     int i, d;
     if (n < 4 || n > 8) return 0;
@@ -38,11 +39,9 @@ static int base_call(const char *s, int n) { /* PFX digit(s) SUFFIX */
         i = 1;
         if (alpha(s[1])) i = s[0] == 'Q' ? 9 : 2;
         else if (digit(s[1]) && digit(s[2]) && n > 4) i = 2; /* E77AB, S57AB; also R100A below */
-        else {                               /* one letter prefixes that exist */
-            const char *p = "BFGIKMNRW";
-            while (*p && *p != s[0]) p++;
-            if (!*p) return 0;
-        }
+        else if (n == 4 && digit(s[1]) && digit(s[2]) && s[1] > '1' && one_of(s[0], "ACDEHJLPSTVYZ")
+                 && !(s[1] == '7' && s[2] == '3') && !(s[1] == '8' && s[2] == '8')) i = 2;  /* E70N, S50A; not 73 and 88 with something stuck to them */
+        else if (!one_of(s[0], "BFGIKMNRW")) return 0;       /* one letter prefixes that exist */
     }
     for (d = 0; i < n && digit(s[i]); i++) d++;
     if (d < 1 || d > 3) return 0;
@@ -181,6 +180,23 @@ static void look_for_call(Cwq *q, const char *w, int v) {
     if (n >= 8 && !(n & 1)) {                                  /* SP9ABCSP9ABC */
         copy(t, w, n / 2);
         if (same(t, w + n/2) && cwq_is_call(t)) { add_call(q, t, 4, 0); q->joined = 0; return; }
+    }
+    /* no gap before the repetition: E70NE70NK, DEON6FTON6FTPSE */
+    const char *g = w;
+    while ((g[0] == 'D' && g[1] == 'E') || (g[0] == 'C' && g[1] == 'Q')) g += 2;
+    for (int k = 4, m = len(g); k <= CWQ_CALL && 2*k <= m; k++) {
+        int i = 0;
+        while (i < k && g[i] == g[k+i]) i++;
+        if (i < k) continue;
+        copy(t, g, k);
+        if (cwq_is_call(t)) { add_call(q, t, 4, g != w); q->joined = 0; return; }
+    }
+    /* no gap behind it: S58MUPSEK; only a call that has been read before, or one behind DE or CQ */
+    for (int k = 4; k <= CWQ_CALL && k+3 <= n; k++) {
+        if (w[k] != 'P' || w[k+1] != 'S' || w[k+2] != 'E') continue;
+        copy(t, w, k);
+        int p = vocab_at(p1), s = p == V_DE || p == V_CQ;
+        if (cwq_is_call(t) && (s || same(t, p1) || same(t, q->call))) { add_call(q, t, s ? 4 : 3, s); q->joined = 0; return; }
     }
     /* call sent with gaps: SP9 ABC, SP 9 ABC */
     for (int k = 1; k <= 2; k++) {
