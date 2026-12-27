@@ -3,11 +3,11 @@
 #ifndef PROSIGN_H
 #define PROSIGN_H
 enum { BITS_BK = 197 };                     // -...-.- , the only one with seven marks; the others are in the Morse tables
-#define PROSIGN_TABLE [42] = '+', [54] = '(', [69] = '>', [40] = '&', [34] = '!', [53] = '<'
+#define PROSIGN_TABLE [42] = '+', [54] = '$', [69] = '>', [40] = '&', [34] = '!', [53] = '<'
 static inline const char *prosign(char c) {
     switch (c) {
     case '+': return "AR";
-    case '(': return "KN";
+    case '$': return "KN";
     case '>': return "SK";
     case '&': return "AS";
     case '!': return "SN";
