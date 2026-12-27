@@ -40,6 +40,26 @@ void cw_gain_label(uint32_t place, unsigned state) {
     text[n++] = '0'+p; text[n++] = '%';
     label(place, text, n, 12, OUR_ORANGE, 0, big ? 11 : 9);
 }
+// HI SWR! in red and in the letters of P.AMP. With the large S-meter: right behind its bar, where P.AMP has its place in
+// the layout with a call sign (there it stands in place of P.AMP). Returns what is still to be drawn of P.AMP.
+unsigned cw_swr_label(uint32_t place, unsigned state) {
+    unsigned called = U8(0x204bab80), high = state & 0x80;
+    if (U8(0x204bab61)) return state & 0x7f;
+    if (!called) ((void (*)(unsigned, unsigned, unsigned))0x201431c8)(11, place = 0xaa, 0);     // cleared by us
+    if (high) label(place, "HI SWR!", 7, 14, 9, 0, 11);
+    return high && called ? 0 : state & 0x7f;
+}
+// With the small S-meter: right above it, in place of COMP; below P.AMP the digits of the frequency leave no room.
+void cw_swr_small(uint32_t place) {
+    unsigned theme = U8(0x204bab61), wide = U32(0x20380714) >= 100000000;      // the digits begin at 157 then, else at 180
+    if (!theme || U8(0x204bab80)) return;
+    // Icom has cleared the place of COMP, up to 146.
+    int16_t rest[4] = {146, 46, wide ? 11 : 22, 13};
+    uint32_t black;
+    ((int (*)(unsigned, unsigned, uint32_t *))0x20141c10)(U8(0x20380cdc), 0, &black);
+    ((void (*)(unsigned, const int16_t *, uint32_t))0x2014775c)(theme == 2 ? 15 : 13, rest, black);
+    if (U8(0x204babac) & 0x80) label(place, "HI SWR!", 7, 13, 9, wide && U8(0x204babab) != 3 ? 0 : 10, 10);     // clear of F-BKIN
+}
 // Over the clock and the function indicator beside it.
 void cw_clock_label(void) {
     label(((uint32_t (*)(unsigned))0x2015afe4)(0x16), "TIME SET", 8, 17, OUR_GREEN, 0, 0);

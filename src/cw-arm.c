@@ -333,13 +333,12 @@ uint32_t cw_feed(Decoder *d, const int16_t *pcm) {
 
 #if defined(CW_FILTER_TRIAL) || defined(CW_SESSION)
 enum { FIXED_PITCH_MASK = 2047, FIXED_AUTO_TRACK = 1u << 14, FIXED_AUTO_LEVEL = 1u << 15 };
+enum { FILTER_KEEP = 4, WIDE_DOT = 5, WIDE_BELOW = 60 };   // blocks of 10 ms kept; see filter_width
 typedef struct {
-    int16_t previous[2][80];
+    int16_t previous[FILTER_KEEP][80];
     uint64_t peak;
-    uint32_t next, noise, marks;
+    uint32_t next, noise, marks, wide;      // wide: the window is 50 ms long, else 30
 } FixedFilter;
-
-_Static_assert(sizeof(FixedFilter) == 344, "filter trial ABI");
 
 static int32_t fixed_coeff(unsigned hz) {
     // Include guard bands beyond the selectable 300–1250 Hz range.
@@ -360,7 +359,7 @@ static inline __attribute__((always_inline)) uint32_t fixed_mark_mode(const int1
                                                                       uint32_t setting, unsigned auto_threshold,
                                                                       unsigned acquiring) {
     // Specialize the hot loop so manual threshold does not pay for local noise estimates.
-    // 30 ms symmetric Hann window, updated every 10 ms. Threshold in input peak PCM units.
+    // Symmetric Hann window over the last 30 or 50 ms, updated every 10 ms. Threshold in input peak PCM units.
     static const uint16_t hann[120] = {
         0,0,0,0,1,1,2,2,3,4,4,5,6,7,9,10,11,13,14,16,
         17,19,21,23,25,27,29,31,33,35,38,40,43,45,48,50,53,56,59,62,
@@ -381,11 +380,13 @@ static inline __attribute__((always_inline)) uint32_t fixed_mark_mode(const int1
         side[1] = fixed_coeff(edge || hz <= 1170 ? hz+80 : hz-160);
     }
     int32_t a = 0, b = 0, sa[2] = {0}, sb[2] = {0};
-    unsigned at = 0;
-    for (unsigned part = 0; part < 3; ++part) {
-        const int16_t *input = part == 2 ? pcm : f->previous[f->next ^ part];
+    // step, 3/5 for the wide one: the table is stretched, and its sum stays the same.
+    unsigned at = 0, wide = f->wide, last = wide ? 399 : 239, step = wide ? 154 : 256;
+    for (unsigned part = wide ? 0 : FILTER_KEEP-2; part <= FILTER_KEEP; ++part) {
+        const int16_t *input = part == FILTER_KEEP ? pcm : f->previous[(f->next+part) & (FILTER_KEEP-1)];
         for (unsigned i = 0; i < 80; ++i, ++at) {
-            int32_t weighted = (input[i] * hann[at < 120 ? at : 239-at]) >> 13;
+            unsigned k = at <= last/2 ? at : last-at;
+            int32_t weighted = (input[i] * (int32_t)(hann[k*step >> 8]*step >> 8)) >> 13;
             if (auto_threshold) {
                 for (unsigned j = 0; j < 2; ++j) {
                     int32_t next = weighted + (int32_t)(((int64_t)side[j]*sa[j]) >> 12) - sb[j];
@@ -400,7 +401,7 @@ static inline __attribute__((always_inline)) uint32_t fixed_mark_mode(const int1
     }
     for (unsigned i = 0; i < 80; ++i)
         f->previous[f->next][i] = pcm[i];
-    f->next ^= 1;
+    f->next = (f->next+1) & (FILTER_KEEP-1);
     // Coherent gain is about 60/32. A different floor can be tested without changing Morse timing.
     uint64_t minimum = threshold*15/8;
     minimum *= minimum;
@@ -418,12 +419,14 @@ static inline __attribute__((always_inline)) uint32_t fixed_mark_mode(const int1
             f->noise += (background - f->noise) >> (strict ? 2 : 4);
         else
             f->noise -= (f->noise - background) >> 6;
-        uint64_t floor = (uint64_t)f->noise * 8u;
+        // Less noise passes the wide window: 7 times it for 8, 3/32 for 1/16 of the peak, 3/4 of the local limit.
+        uint64_t floor = (uint64_t)f->noise * (wide ? 7u : 8u), low = wide ? f->peak*3 >> 5 : f->peak >> 4;
         // A noise burst can outrun the average. Check the current window too;
         // relax this check after timing is established to keep weak marks.
         if (tracking) {
             uint64_t instant = local * (strict ? 12u : 9u);
-            weak = !edge && level >= minimum && level >= (f->peak >> 4) &&
+            if (wide) instant = instant*3 >> 2;
+            weak = !edge && level >= minimum && level >= low &&
                    local * 4u <= level && (uint64_t)f->noise * 3u <= level;
             if (instant > floor)
                 floor = instant;
@@ -433,10 +436,16 @@ static inline __attribute__((always_inline)) uint32_t fixed_mark_mode(const int1
         f->peak -= f->peak >> 6;
         if (level >= minimum && level > f->peak)
             f->peak = level;
-        if ((f->peak >> 4) > minimum)
-            minimum = f->peak >> 4;
+        low = wide ? f->peak*3 >> 5 : f->peak >> 4;
+        if (low > minimum)
+            minimum = low;
     }
     return level >= minimum ? 1 : weak ? 2 : 0;
+}
+
+// The next window: wide for a slow station (up to about 26 WPM) that is weak. A strong one is read better with the short one.
+static void filter_width(FixedFilter *f, const Decoder *d) {
+    f->wide = d->trained != FIT_INITIAL && d->dot >= WIDE_DOT && f->peak <= (uint64_t)f->noise*WIDE_BELOW;
 }
 
 static uint32_t fixed_mark(const int16_t *pcm, FixedFilter *f, uint32_t setting, unsigned acquiring) {
@@ -460,6 +469,7 @@ __attribute__((noinline)) uint32_t cw_feed_fixed(Decoder *d, const int16_t *pcm,
         d->confirmed = 0;
     }
     unsigned mark = fixed_mark(pcm, f, setting, d->trained == FIT_INITIAL || d->reacquiring);
+    filter_width(f, d);
     if (tracking && hz >= 380 && hz <= 1170) {
         // Decide two blocks late. Only fill weak blocks flanked by confirmed tone.
         f->marks = (f->marks << 2) | mark;

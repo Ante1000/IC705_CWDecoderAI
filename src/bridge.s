@@ -138,14 +138,14 @@ cw_sim_boot:
     cmp r0, #0xee
     bne 2f
 
-    ldr r0, =0x2e800            @ panel state 6400, then Line (dictionary, text window) and the audio queue
+    ldr r0, =0x2eb00            @ panel state 6400, then Line (dictionary, text window) and the audio queue
     ldr ip, =0x20127b0c
     blx ip
     cmp r0, #0
     beq 2f
     mov r5, r0
     mov r1, #0
-    ldr r2, =0x2e800
+    ldr r2, =0x2eb00
 3:
     subs r2, r2, #4
     str r1, [r5, r2]
@@ -295,6 +295,35 @@ cw_gain_label_bridge:
     ldr ip, =cw_gain_label
     blx ip
     ldr pc, =0x2015d818
+.global cw_swr_state_bridge         // the state of the main screen is complete: P.AMP at r8+0x53
+cw_swr_state_bridge:
+    push {r4, lr}
+    ldrb r0, [r8, #0x53]
+    ldr ip, =cw_swr_state
+    blx ip
+    strb r0, [r8, #0x53]
+    ldrb r0, [r8, #0x50]            @ COMP; Icom draws nothing for more than 1
+    ldr ip, =cw_swr_state
+    blx ip
+    strb r0, [r8, #0x50]
+    pop {r4, lr}
+    cmp r9, #0
+    bx lr
+.global cw_swr_label_bridge         // r4: the place of P.AMP, already cleared
+cw_swr_label_bridge:
+    push {r3, lr}
+    ldrb r1, [r6, #0x53]
+    mov r0, r4
+    ldr ip, =cw_swr_label
+    blx ip
+    pop {r3, pc}
+.global cw_swr_small_bridge         // r0: the place of COMP, already cleared; the rest of Icom's function follows
+cw_swr_small_bridge:
+    push {r0, lr}
+    ldr ip, =cw_swr_small
+    blx ip
+    pop {r0, lr}
+    ldr pc, =0x2015d328
 .global cw_clock_state_bridge       // r0: 1, the clock is shown
 cw_clock_state_bridge:
     push {r4, lr}

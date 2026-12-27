@@ -18,7 +18,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
 - One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 wpm`. Speed and threshold always adjust themselves.
 - Text appears at once and is corrected backwards in the line. Call signs are orange, your own transmission has its own colour and line.
-- **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known.
+- **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
 - Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
 
@@ -36,6 +36,8 @@ The level is kept on the SD card and is still set after power-off.
 The **second reading** goes back over the last seconds of sound. It finds the exact pitch, fits its filter to the speed of the station and lets the threshold follow the fading. Dots, dashes and pauses then go to a small statistical reader with word lists. Where it finds only noise, the characters of the first reading disappear. It works with the `Auto` and `CW PITCH` widths and in `Narrow`, not with `Wide`. All of it runs in the radio.
 
 In simulated difficult signals (weak, fading, uneven keying, interference) the share of correctly read words was 67 % with the first reading and correction, and 85 % with both readings. On the air it can be lower. **Check the call sign before you answer.**
+
+The **first reading** listens through a window of 30 ms. For a weak signal of up to about 26 WPM the window is 50 ms long, which lets less noise through. In simulated signals this raised the share of correct words in `AIF` from 54 % to 63 % for weak and fading ones; strong and fast ones are read as with the short window.
 
 **What was read right stays.** A word is corrected only while it is fresh. Once 2 s of sound have followed it, or the station has paused, its dots and dashes are final. A call sign that was read the same way twice is not replaced by a damaged copy. How this works in detail: [below](#rules-that-protect-text-already-read).
 
@@ -122,6 +124,7 @@ How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` tha
 
 - **RF gain below 100 %** is shown in orange beside the S-meter in place of Icom's `RFG`, for example `RF 80%`. At 100 % the place is empty.
 - **The S-meter is corrected for the RF gain**, on the screen and in the report sent. It follows measurements on one radio: a signal of S9 at 100 % reads S1 at 50 %, one of S9+20 dB reads S1 at 30 %. That is about 1 dB for each percent. What falls below the reduced sensitivity stays S0. The squelch works as before.
+- **`HI SWR!`** in red while transmitting with an SWR of 5 or more, as Icom's own SWR meter measures it. With the small S-meter it stands right above the meter (in place of `COMP`), with the large one right behind the bar. It needs three readings in a row and goes out 1.5 s after the last one, so it does not flicker between the letters. On the call sign screens of D-STAR (`DR`) with the small S-meter there is no room for it.
 - **A touch of the spectrum scope or its waterfall tunes there at once**, without Icom's magnifying window. The frequency is rounded to 10 Hz, 100 Hz from a span of ±50 kHz, 1 kHz from ±500 kHz. In the build this is `SCOPE_ZOOM` in [`src/gain.c`](src/gain.c).
 
 ### Faster tuning

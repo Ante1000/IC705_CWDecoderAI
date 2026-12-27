@@ -81,6 +81,9 @@ def image(stock):
     for a,name,was in((0x20145588,'cw_image_bridge',0x201454d4),(0x2015e440,'cw_rit_bridge',0x2014277c),(0x2015e538,'cw_rit_value_bridge',0x2014252c)): put(a,bl(a,sym[name]),bl(a,was))
     # RF gain in % at the place of RFG, and the S-meter corrected for it. TIME SET over the clock, after GPS has set it.
     put(0x20096054,bl(0x20096054,sym['cw_gain_state_bridge']),h('5200c8e5'));put(0x2015d778,bl(0x2015d778,sym['cw_gain_label_bridge']),h('5200d6e5'))
+    # HI SWR!: the states of P.AMP and COMP carry it in bit 7; it is drawn with them.
+    put(0x200960f8,bl(0x200960f8,sym['cw_swr_state_bridge']),h('000059e3'));put(0x2015d890,bl(0x2015d890,sym['cw_swr_label_bridge']),h('5300d6e5'))
+    put(0x2015d494,struct.pack('<I',0xea000000|((sym['cw_swr_small_bridge']-0x2015d494-8)>>2&0xffffff)),h('a3ffffea'))
     # The place of RFG is wider in every layout, so that the whole of "RF 80%" is cleared. (site of the width, new, Icom's)
     for a,w,was in((0x2031c3da,49,30),(0x2031cb58,43,30),(0x2031cf10,43,30),(0x2031ded0,49,26),(0x2031e64e,49,27),(0x2031ea06,49,27)):
         at4=a&~3;old4=stock[at4-B:at4-B+4];o=a-at4;assert old4[o:o+2]==bytes((was,0));put(at4,old4[:o]+bytes((w,0))+old4[o+2:],old4)

@@ -453,6 +453,24 @@ static int second_fix(Line *l, int all) {
     return end;
 }
 
+// The first reading's marks for the reader. A prosign stands apart: one close to other letters is two of them that lost
+// their gap (CARL, not C<AR>L), and is given as those.
+static void line_marks(Line *l, unsigned n) {
+    Beat *b = l->lm.beat;
+    unsigned k, e, first;
+    l->lm.n = n;
+    for (k = 0; k < n; ++k) b[k] = l->one.b[k];
+    for (k = 0; k < n; k = e) {
+        const char *sign = prosign(b[k].ch);
+        for (e = k+1; e < n && !b[e].ch; ++e) {}
+        if (!sign || ((!k || b[k-1].gap >= 3*b[k].dot) && (e == n || b[e-1].gap >= 3*b[k].dot))) continue;
+        first = *sign == 'A' ? 2 : *sign == 'B' ? 4 : 3;
+        if (k+first >= e) continue;
+        b[k].ch = sign[0];
+        b[k+first].ch = sign[1];
+    }
+}
+
 // Read the window into next[]; all: also the last word (the station paused).
 static void line_fix(Line *l, int all) {
     l->tail = 0;
@@ -462,8 +480,7 @@ static void line_fix(Line *l, int all) {
     l->fresh = 0;
     if (l->pair) { second_fix(l, all); return; }
     if (l->level) {
-        m->n = end;
-        for (k = 0; k < end; ++k) m->beat[k] = l->one.b[k];
+        line_marks(l, end);
         l->next_n = lm_read(m, l->blind ? 2 : l->level == FIX_SPACES, all);
         for (k = 0; k < l->next_n; ++k) l->next[k] = m->out[k];
         line_quiet(l);
@@ -490,10 +507,8 @@ static void line_trim(Line *l) {
     Marks *m = l->pair ? &l->two : &l->one;
     if (m->n < LINE_FULL) return;
     if (!l->level) { log_final(l, l->shown_n, 1, l->sec.now+1); line_drop(l); return; }
-    if (!l->pair) {
-        l->lm.n = m->n;
-        for (k = 0; k < m->n; ++k) l->lm.beat[k] = m->b[k];
-    } else if (l->lm.n < m->n/2) return;    // Not read yet: a long word at the end.
+    if (!l->pair) line_marks(l, m->n);
+    else if (l->lm.n < m->n/2) return;    // Not read yet: a long word at the end.
     cut = lm_trim(&l->lm, &at);
     // shown[] is out[] without the noise, some calls put right, and the unfinished word: count the words from the end.
     unsigned words = 0;

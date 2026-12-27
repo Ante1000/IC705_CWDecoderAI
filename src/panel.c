@@ -54,7 +54,7 @@ typedef struct {
     unsigned head, pitch, strength, candidate, quiet, side;
 } Spectrum;
 #define spectrum ((Spectrum *)(STATE_BASE+0x780))
-#define rx_filter ((FixedFilter *)(STATE_BASE+0xe00))
+#define rx_filter ((FixedFilter *)(STATE_BASE+FILTER_AT))
 
 // Additional display history follows the unchanged 4 KiB capture/decoder ABI.
 // The one startup allocation owns it for the whole session; no UI-owned frees.
@@ -81,7 +81,7 @@ _Static_assert((FALL_W*sizeof(uint16_t)) % 16 == 0 &&
                ((FALL_H-1)*FALL_W*sizeof(uint16_t)) % 32 == 16,
                "RGB565 pitch and last-row alignment");
 _Static_assert(sizeof(Session) <= 0x700, "state block");
-_Static_assert(sizeof(Spectrum) <= 0x680 && sizeof(FixedFilter) <= 0x200, "separate capture buffers");
+_Static_assert(sizeof(Spectrum) <= 0x680, "separate capture buffers");
 
 // The offline profile runs ARM System mode on a single core. Guard sharing
 // against interrupt-driven preemption; never run the detector with IRQ masked.
@@ -590,6 +590,7 @@ static void tx_poll(Session *s) {
 
 static void cw_open_panel(void);
 #include "gpstime.h"
+#include "swr.h"
 
 // 60 m lies in the range 2..6 MHz of the spectrum's edges, which has only four: there it uses EDGE 4, and when the band
 // is left by whatever way the one used before comes back.
@@ -635,6 +636,7 @@ static void qso_poll(Session *s) {
         e->io = IO_SAVE;
     }
     gps_poll(now);
+    swr_poll(now);
     edge_poll();
     if (e->io || e->log_close)
         wake_worker();

@@ -21,7 +21,7 @@ typedef struct {
     char raw[RAW], line_a[PAIR_A], line_b[PAIR_B];
 } Pair;
 #define rxpair ((Pair *)(STATE_BASE+PAIR_AT))
-_Static_assert(PAIR_AT+sizeof(Pair) <= STATE_SIZE, "allocation of STATE_SIZE in bridge.s");
+_Static_assert(PAIR_AT+sizeof(Pair) <= FILTER_AT && FILTER_AT+sizeof(FixedFilter) <= STATE_SIZE, "allocation of STATE_SIZE in bridge.s");
 
 static void log_put(const char *s, unsigned n) {
     Log *g = rxlog;
