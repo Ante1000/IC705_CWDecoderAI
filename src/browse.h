@@ -1,6 +1,6 @@
 // Page < 2 >: the contacts of IC-705\CWLOG.ADI, newest first. The worker reads only the few records shown,
 // and changes a record where it is in the file: nothing else is written.
-enum { BROWSE_AT = 0x28600, LOG_ROWS = 5, REC_MAX = 1000,
+enum { BROWSE_AT = 0x2b600, LOG_ROWS = 5, REC_MAX = 1000,
        B_NEWEST = 1, B_OLDER, B_NEWER, B_RECORD, B_CHANGE, B_DELETE, B_FIND,
        V_LIST = 0, V_RECORD, V_DELETE, N_EMPTY = 1, N_CARD, N_FAILED, N_NONE, F_CALL = 0, F_FREQ = 5, F_BAND, F_MODE, F_DATE = 10, F_TIME, F_DATE_OFF, F_TIME_OFF, F_COUNT };
 typedef struct {

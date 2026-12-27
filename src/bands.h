@@ -42,7 +42,7 @@ static unsigned tone_now(const Session *s) {
     }
     for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
         top[i] = 0;
-        for (unsigned k = 1; k <= 25 && k <= spectrum->count; ++k) {
+        for (unsigned k = 1; k <= 9 && k <= spectrum->count; ++k) {
             unsigned at = spectrum->next >= k ? spectrum->next-k : spectrum->next+HISTORY-k;
             if (spectrum->row[at][i] > top[i]) top[i] = spectrum->row[at][i];
         }

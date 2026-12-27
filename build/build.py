@@ -85,6 +85,9 @@ def image(stock):
     put(0x2030a22c+4*12,struct.pack('<I',0xf0069),bytes(4))  # touch code 12 is used by nothing
     hook(0x200a1cd0,'cw_gps_page',h('000059e3'))
     hook(0x20164750,'slot_label_boot',stock[0x20164750-B:0x20164754-B]);hook(0x20180f44,'slot_label_page',bl(0x20180f44,0x2014277c))
+    # Touch on P.AMP, NB, NR and AGC of the main screen: four codes no zone has get Icom's keys 0x21, 0x49, 0x4a and 0x82.
+    put(0x20107f20,bl(0x20107f20,sym['cw_home_bridge']),bl(0x20107f20,0x20107c08))
+    for code_,key_,was in((25,0x82,0x10022),(26,0x21,0x23),(27,0x49,0x24),(28,0x4a,0x10025)): put(0x2030a22c+4*code_,struct.pack('<I',key_),struct.pack('<I',was))
     # MAIN DIAL Auto TS: a fourth choice, Highest.
     a=0x202ef9c4;opt=struct.unpack_from('<6I',stock,0x202ed6a8-B);assert stock[opt[2]-B:opt[2]-B+5]==b'High\0' and stock[a-B:a-B+4]==struct.pack('<I',0x203eaaab)
     text=B+len(m);m+=b'Highest\0'+struct.pack('<8I',*opt[:3],text,*opt[3:],text)

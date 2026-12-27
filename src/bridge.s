@@ -138,14 +138,14 @@ cw_sim_boot:
     cmp r0, #0xee
     bne 2f
 
-    ldr r0, =0x2ae00            @ panel state 6400, then Line (dictionary, text window) and the audio queue
+    ldr r0, =0x2de00            @ panel state 6400, then Line (dictionary, text window) and the audio queue
     ldr ip, =0x20127b0c
     blx ip
     cmp r0, #0
     beq 2f
     mov r5, r0
     mov r1, #0
-    ldr r2, =0x2ae00
+    ldr r2, =0x2de00
 3:
     subs r2, r2, #4
     str r1, [r5, r2]
@@ -323,24 +323,22 @@ cw_gps_page:
     ldr pc, =0x200a1cd4
 .ltorg
 
-// MAIN DIAL Auto TS = Highest (3). r7: the setting, 0 when the dial turns slowly; r4: tuning step, 0: 1 Hz, 1: 10 Hz;
-// 0x20380459: speed measured by Icom. It calls 134 fast (560 pulses a second) and 170, unused, very fast (1000);
-// here 150 (730). Out: r1, the step. Fast: as Low; very fast: ten times.
+// MAIN DIAL Auto TS: how fast the dial turns is measured in cw_dial(). r4: tuning step, 0: 1 Hz, 1: 10 Hz ...; r0: its row
+// of steps, the usual one at r0+1; r2 is still needed by what follows. Out: r1, the step.
 .global cw_dial_bridge
 cw_dial_bridge:
-    cmp r7, #3
-    bne 1f
-    ldr r1, =0x20380459
-    ldrb r1, [r1]
-    cmp r1, #150
-    movlo r7, #1
-    blo 1f
-    mov r7, #2
-    cmp r4, #1
-    movlo r1, #3
-    moveq r1, #6
-    bls 2f
-1:  add r0, r0, r7
-    ldrb r1, [r0, #1]
-2:  ldr pc, =0x20043cec
+    push {r0, r2, r3, ip}
+    mov r1, r0
+    mov r0, r4
+    bl cw_dial
+    mov r1, r0
+    pop {r0, r2, r3, ip}
+    ldr pc, =0x20043cec
+.ltorg
+
+// A touch on the main screen that met none of Icom's zones: P.AMP, NB, NR and AGC above the frequency.
+.global cw_home_bridge
+cw_home_bridge:
+    ldr ip, =cw_home_zone
+    bx ip
 .ltorg

@@ -11,14 +11,14 @@ static void letter_in(char ch);
 #define U16(a) (*(volatile const uint16_t *)(a))
 #define U32(a) (*(volatile const uint32_t *)(a))
 
-enum { TEXT = 128, QUEUE = 1024, QUEUE_AT = 0x23a00, LOG_AT = 0x26a00, TITLE_TOP = 149, BODY_BOTTOM = 238, PANEL_BOTTOM = 272,
+enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP = 149, BODY_BOTTOM = 238, PANEL_BOTTOM = 272,
        SET_Y = 241, KEY_STEP = 96, KEY_W = 93, KEY_H = 29, HOLD_X = 98,
        FALL_X = 387, FALL_Y = 176, FALL_W = 88, FALL_H = 60,  // audio spectrum with its waterfall below
        FFT_W = 87, FFT_H = 27, HISTORY = FALL_H-FFT_H,
-       SAVE_X = 368, SAVE_W = 42, MULTI_LEFT = 361,
+       SAVE_X = 387, SAVE_W = 42, MULTI_LEFT = 361,
        AF_RIGHT = 118, AF_TOP = 157,
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
-       FALL_INTERVAL_MS = 80 };
+       FALL_INTERVAL_MS = 240, FALL_SPECTRA = 6 };
 enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD };
 enum { MIN_LEVEL = 350 };
 enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
@@ -51,7 +51,7 @@ extern const uintptr_t cw_state_anchor;
 #define STATE_BASE 0x21001000u
 #endif
 #define session ((Session *)STATE_BASE)
-#define audio_queue ((int16_t (*)[6])(STATE_BASE+QUEUE_AT))  // 768 ms: a long correction or a slow card must not lose sound
+#define audio_queue ((int16_t (*)[6])(STATE_BASE+QUEUE_AT))  // 1.5 s: a long correction or a slow card must not lose sound
 typedef struct {
     uint32_t next, count;
     uint8_t row[HISTORY][CW_SPECTRUM_BINS];
@@ -264,7 +264,6 @@ static void rx_page_append(RxPage *p, char ch) {
 static void discontinuity(Session *s) {
     ++s->generation;
     s->read = s->write;
-    spectrum->next = spectrum->count = 0;
     s->tracked_hz = 0;
     s->auto_dot = 0;
     s->separate = s->text_length != 0;
@@ -408,8 +407,7 @@ static int word_at(unsigned x, unsigned y, char *to) {
             char w[CWQ_CALL+1];
             unsigned k = 0, from = left, ch;
             for (; at < n && (ch = line[at] & 0x7f) > ' ' && ch != '=' && ch != '?'; ++at) {
-                if (k <= CWQ_CALL) w[k < CWQ_CALL ? k : CWQ_CALL-1] = ch;
-                ++k;
+                if ((ch-'A' < 26 || ch-'0' < 10 || ch == '/') && ++k <= CWQ_CALL) w[k-1] = ch;     // only what a call consists of
                 left += receive_advance(ch);
             }
             unsigned a = from >> 6, b = left >> 6, dx = x < a ? a-x : x > b ? x-b : 0;
@@ -771,6 +769,7 @@ void cw_lab_input(void) {
             session->frame_at = 0;
 #endif
             discontinuity(session);
+            spectrum->next = spectrum->count = 0;
             rx_text_reset();
             unlock(status);
 #ifdef CW_RTX
@@ -940,11 +939,12 @@ void cw_lab_pcm(const int16_t *block) {
         return;
     }
     if (s->write - s->read == QUEUE) {
-        s->drops += QUEUE;
+        // The worker is late: give up the oldest 0.2 s, not the station, its text and the waterfall.
+        s->drops += QUEUE/8;
+        s->read += QUEUE/8;
 #ifdef CW_RX_DIAGNOSTICS
         rx_diag->live.flags |= DIAG_DROP;
 #endif
-        discontinuity(s);
     }
 #ifdef CW_RTX
     int wake = s->read == s->write;
@@ -983,29 +983,51 @@ static unsigned pitch_bin(unsigned pitch) {
     return (pitch-300+25)/50;
 }
 
-// AUTO stays on the station whose call has been read until it is silent for 5 s, 30 s in a contact. Its tone is kept:
-// noise in the pauses neither moves the cursor nor counts as the station. After a turn of the VFO it is looked for again.
+// How often the call of the field stands in the text.
+static unsigned calls_shown(void) {
+    const Line *l = window;
+    const char *call = ext->call;
+    unsigned size = size_of(call), count = 0;
+    for (unsigned i = 0; size && i+size <= l->shown_n; ++i) {
+        unsigned k = 0;
+        while (k < size && l->shown[i+k] == call[k]) ++k;
+        if (k == size && (!i || l->shown[i-1] == ' ') && (i+k == l->shown_n || l->shown[i+k] == ' ')) ++count;
+    }
+    return count;
+}
+// AUTO stays on the station whose call has been read, however long it is silent: it may send again. Only a turn of the VFO,
+// a new CQ or another BW forgets the tone; then the call has to be read again.
 static void lock_state(void) {
     Find *f = finder;
     uint32_t hz = U32(0x20380714);
-    if (f->locked && hz == f->hz) f->calls = ext->calls;    // a call read from the tone kept
-    if (f->calls != ext->calls || hz != f->hz) {
-        f->settle = hz != f->hz ? LOCK_SETTLE : 0;
-        f->calls = ext->calls;
+    if (hz != f->hz || !ext->call[0]) {
+        f->settle = hz != f->hz && f->hz ? LOCK_SETTLE : 0;
         f->hz = hz;
-        f->due = 1;
-        f->locked = f->home = 0;
-    } else if (f->settle) --f->settle;
-    if (!ext->call[0]) f->locked = f->home = 0;
+        f->calls = ext->calls;
+        f->locked = f->home = f->due = 0;
+        f->wait = 1;
+        f->heard = calls_shown();
+        return;
+    }
+    if (f->calls != ext->calls) {
+        f->calls = ext->calls;
+        if (!f->locked) { f->due = 1; f->wait = 0; }
+    }
+    if (f->settle) { --f->settle; if (f->wait) f->heard = calls_shown(); }
+    else if (f->wait) {
+        unsigned n = calls_shown();
+        if (n > f->heard) { f->due = 1; f->wait = 0; }
+        else f->heard = n;
+    }
 }
 static int lock_near(unsigned hz) { return finder->home && hz+LOCK_HZ >= finder->home && hz <= finder->home+LOCK_HZ; }
 static void lock_on(const Spectrum *s) {
     Find *f = finder;
-    if (!ext->call[0] || f->settle) return;
-    if (f->due) { f->home = s->pitch; f->loud = s->strength; f->due = 0; }
-    else if (!lock_near(s->pitch) || s->strength+LOCK_FADE < f->loud) return;
+    if (!f->due || f->settle) return;
+    f->home = s->pitch;
+    f->loud = s->strength;
+    f->due = f->away = 0;
     f->locked = 1;
-    f->away = 0;
 }
 // A spectrum while locked: 1 when the station is in it.
 static int lock_track(Spectrum *s, const uint8_t *levels) {
@@ -1016,11 +1038,11 @@ static int lock_track(Spectrum *s, const uint8_t *levels) {
     unsigned peak = levels[best], top = (!best || levels[best] >= levels[best-1]) && (best+1 == CW_SPECTRUM_BINS || levels[best] >= levels[best+1]);
     unsigned hz = peak_pitch(levels, best);
     if (peak < 78 || peak+LOCK_FADE < f->loud || (top && !lock_near(hz))) {
-        // Marks fill nearly half of the time: chance peaks of noise do not hold the lock.
-        if (++f->away >= (contact->worked && !contact->saved ? LOCK_WORKED : LOCK_ROWS)) f->locked = 0;
+        // It may come back weaker: what counts as its signal goes down by 4 a second.
+        if (++f->away >= 6) { f->away = 0; if (f->loud > 78) --f->loud; }
         return 0;
     }
-    f->away = f->away > 4 ? f->away-4 : 0;
+    f->away = 0;
     if (peak > f->loud) f->loud = peak;
     else if (peak < f->loud) --f->loud;
     if (top) {  // The same station a little beside the cursor: follow it in steps of 10 Hz.
@@ -1264,7 +1286,7 @@ unsigned cw_lab_work(unsigned budget) {
                     for (unsigned j = 0; j < 80; ++j)
                         delayed[j] = s->pcm[j];
                     spectrum->head = (spectrum->head+1) % TRACK_DELAY;
-                } else if (pitch) {
+                } else if (finder->hz = 0, pitch) {     // back in AUTO the station is looked for again
                     line_sound(window, s->pcm, pitch);
                     n = cw_feed_fixed(&s->decoder, s->pcm, rx_filter, setting | pitch, 0);
                 } else {
@@ -1278,7 +1300,9 @@ unsigned cw_lab_work(unsigned budget) {
                     if (changed_station && s->text_length)
                         s->separate = 1;
                     if (new_row) {
-                        unsigned at = spectrum->next, fresh = ext->half ^= 1;  // Two spectra per line: half speed.
+                        // One line and one picture each 240 ms: the processor time is needed for the text.
+                        unsigned at = spectrum->next, fresh = !ext->half;
+                        ext->half = ext->half == FALL_SPECTRA-1 ? 0 : ext->half+1;
                         if (!fresh)
                             at = at ? at-1 : HISTORY-1;
                         for (unsigned bin = 0; bin < CW_SPECTRUM_BINS; ++bin)
@@ -1437,7 +1461,7 @@ static void draw_fit(const char *text, unsigned x, unsigned y, unsigned width, u
     draw_rgb_line(text, n, x, y, size, rgb);
 }
 
-static const uint16_t field_x[] = {2, 125, 193, 287, 325, 363};
+static const uint16_t field_x[] = {2, 125, 197, 306, 344, 382};
 enum { WHITE = 0xffffffff };
 
 // Call signs in the received text: orange like the report.
@@ -1626,7 +1650,7 @@ void cw_lab_draw(void) {
         mark_calls(line, n, rgb);
         draw_painted(line, n, 8, first_row+row_step*row, 15, rgb);
     }
-    char speed[] = " -- WPM";
+    char speed[] = " --";
     if (dot) {
         // The detector has 10 ms resolution. Avoid a division routine in the lab ELF.
         unsigned wpm = 0;
@@ -1652,14 +1676,18 @@ void cw_lab_draw(void) {
     } else {
         draw_key("< 1 >", 5, 0, 15);
         draw_key("HOLD/CLR", 8, 1, 15);
-        draw_key(ext->more ? "BACK" : "MORE", 4, 3, 15);
+        draw_center(ext->more ? "BACK" : "MORE", 4, 48+3*KEY_STEP, SET_Y+20, 15, 15);
         static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;
         draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, 15, ext->ai ? 15 : 6);
     }
-    if (own != PAGE_LOG) draw_key("BW", 2, 4, 15);
-    if (ext->rx_min || ext->rx_max) draw_rgb_line(speed+1, 6, 426, TITLE_TOP+12, 11, RGB_TX);  // RX SPEED is limited
-    else draw_center(speed + (speed[0] == ' '), speed[0] == ' ' ? 6 : 7, 449, TITLE_TOP+12, 11, 15);
+    if (own != PAGE_LOG) draw_center("BW", 2, 48+4*KEY_STEP, SET_Y+20, 15, 15);
+    unsigned right = 475*64;
+    for (const char *p = "wpm"; *p; ++p) right -= receive_advance(*p)*9/15u;
+    unsigned speed_rgb = ext->rx_min || ext->rx_max ? RGB_TX : WHITE, blank = speed[0] == ' ';     // orange: RX SPEED is limited
+    draw_rgb_line("wpm", 3, right>>6, TITLE_TOP+12, 9, speed_rgb);
+    for (unsigned i = blank; i < 3; ++i) right -= receive_advance(speed[i])*11/15u;
+    draw_rgb_line(speed+blank, 3-blank, (right>>6)-2, TITLE_TOP+12, 11, speed_rgb);
     draw_line_color("SAVE", 4, SAVE_X+7, TITLE_TOP+12, 11, !ext->call[0] ? 6 : contact->saved ? 53 : 15);
 }
 
@@ -1681,7 +1709,7 @@ static void fall_draw(void) {
     uint32_t status = lock();
     int live = receiving(session);
     unsigned hz = !live ? 0 : session->filter_mode == FILTER_AUTO ? session->tracked_hz : session->fix_hz;
-    unsigned history = live ? spectrum->count : 0;
+    unsigned history = spectrum->count;    // while sending the last picture stays
     uint16_t fft_color = rgb565(RGB_FFT);
     FallStamp stamp = {session->generation, session->fed, hz, live ? 2u : 1u};
     const FallStamp *old = &session->fall_stamp;
