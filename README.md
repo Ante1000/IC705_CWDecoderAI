@@ -256,7 +256,7 @@ The result is `705E140CWL6.8.1.dat`. The script checks all files and writes noth
 2. Copy `705E140CWL6.8.1.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
 4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.1.dat`.
-5. The start screen shows `SLOT A CWL6.8.1` or `SLOT B CWL6.8.1`.
+5. The start screen shows `A CWL6.8.1` or `B CWL6.8.1`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
