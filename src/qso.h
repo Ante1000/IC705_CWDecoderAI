@@ -19,7 +19,7 @@ typedef struct {
     uint8_t mean_n, words_seen, calls_seen;
     volatile uint8_t words, calls, ai;      // counted by the worker: words read, changes of the call field; ai: FIX_ level
     char lead;
-    char file[112];
+    char file[128];
     uint8_t narrow, narrow_mode, fil_back, m60_ready, m60_at, m60[3][0x24];
     uint32_t narrow_hz, retune_at, tried_at;
     volatile uint8_t unsaved, tries;       // own data and AI level changed but not on the card yet; tries to read them

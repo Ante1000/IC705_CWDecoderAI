@@ -13,20 +13,36 @@ static unsigned percent(void) {
     return p+(2*v >= 255);
 }
 
-// The label between NR and AGC: Icom's own (EMR ...), else the RF gain below 100 %.
-unsigned cw_gain_state(unsigned icom) {
-    unsigned p;
-    return icom || (p = percent()) >= 100 ? icom : 0x80 | p;
+// Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
+enum { OUR_ORANGE = 0x60, OUR_GREEN };
+unsigned cw_colour(unsigned mode, unsigned colour, uint32_t *rgb) {
+    if (colour == OUR_ORANGE) { *rgb = 0xff7d2dff; return 0; }
+    if (colour == OUR_GREEN) { *rgb = 0x00dc00ff; return 0; }
+    return ((unsigned (*)(unsigned, unsigned, uint32_t *))0x20141c10)(mode, colour, rgb);
 }
-// sp: of Icom's drawing function; [15] the label's place. big: its larger text size
-void cw_gain_label(const uint32_t *sp, unsigned state, unsigned big) {
-    char text[4];
-    unsigned p = state & 0x7f, n = 0, theme = U8(0x204bab61);
-    int16_t at[2] = {0, big ? 11 : 10};
-    if (p >= 10) { for (text[0] = '0'; p >= 10; p -= 10) ++text[0]; n = 1; }
-    text[n++] = '0'+p; text[n++] = '%';
+// Text on Icom's main screen, from the left of one of its places.
+static void label(unsigned place, const char *text, unsigned n, unsigned size, unsigned colour, unsigned x, unsigned y) {
+    unsigned theme = U8(0x204bab61);
+    int16_t at[2] = {x, y};
     ((void (*)(unsigned, uint32_t, const char *, unsigned, unsigned, unsigned, unsigned, const int16_t *, unsigned, unsigned))0x2014277c)
-        (theme == 2 ? 15 : theme == 1 ? 13 : 11, sp[15], text, n, 0, big ? 14 : 13, 0x17, at, 0, 0);    // 0x17: the orange of RFG
+        (theme == 2 ? 15 : theme == 1 ? 13 : 11, place, text, n, 1, size, colour, at, 0, 0);
+}
+// Beside the S-meter: "RF 80%" where Icom writes RFG, only while the gain is below 100 %.
+unsigned cw_gain_state(unsigned icom) {
+    unsigned p = icom ? percent() : 100;
+    return p < 100 ? 0x80 | p : 0;
+}
+void cw_gain_label(uint32_t place, unsigned state) {
+    char text[7] = "RF ";
+    // Two layouts of the large spectrum have another sign close by: no space there.
+    unsigned big = !U8(0x204bab61), narrow = big && U8(0x204bab80), p = state & 0x7f, n = narrow ? 2 : 3;
+    if (p >= 10) { for (text[n] = '0'; p >= 10; p -= 10) ++text[n]; ++n; }
+    text[n++] = '0'+p; text[n++] = '%';
+    label(place, text, n, 12, OUR_ORANGE, 0, big ? 11 : 9);
+}
+// Over the clock and the function indicator beside it.
+void cw_clock_label(void) {
+    label(((uint32_t (*)(unsigned))0x2015afe4)(0x16), "TIME SET", 8, 17, OUR_GREEN, 0, 0);
 }
 
 // The S-meter with the RF gain turned down. Measured on the radio: S9 at 100 % is S1 at 50 %, S9+20 dB is S1 at 30 %.

@@ -655,6 +655,7 @@ static void tx_poll(Session *s) {
 }
 
 static void cw_open_panel(void);
+#include "gpstime.h"
 
 // Every main-loop pass, panel open or not.
 static void qso_poll(Session *s) {
@@ -679,6 +680,7 @@ static void qso_poll(Session *s) {
         e->tried_at = now;
         e->io = IO_SAVE;
     }
+    gps_poll(now);
     if (e->io || e->log_close)
         wake_worker();
     if (s->active) {
@@ -1105,7 +1107,7 @@ static void track_pitch(Spectrum *s, const uint8_t *levels) {
     lock_on(s);
 }
 
-// C:\\IC-705\\CWQSO.TXT: NAME=, QTH=, AUTO=, RST599=, one per line. Runs on the worker thread.
+// C:\\IC-705\\CWQSO.TXT: NAME=, QTH=, AUTO=, RST599= ... TIME= (gpstime.h), one per line. Runs on the worker thread.
 // The word lists of the card: IC-705\\CWDICT\\*.TXT, plain text. Without them only a few abbreviations are known.
 static void load_words(int card) {
     static const char names[] = "ABBREV\0  PREFIX\0  WORDS\0   NAMES\0   PLACES\0  COUNTRY\0 STATIONS\0BUTTONS";
@@ -1171,6 +1173,12 @@ static void settings_file(void) {
         *p++ = '0'+e->rx_max;
         p = put(p, "\r\nREJ=");
         *p++ = '0'+e->reject;
+        if (gps->known) {
+            uint32_t v = gps->last;
+            p = put(p, "\r\nTIME=");
+            for (unsigned i = 9; i--; p[i] = '0'+v%10, v /= 10) ;
+            p += 9;
+        }
         p = put(p, "\r\n");
     }
     if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(
@@ -1192,14 +1200,17 @@ static void settings_file(void) {
         return;
     e->file[count] = 0;
     p = e->file;
-    for (unsigned i = 0; i < 9; ++i) {
+    uint32_t last = 0;
+    for (unsigned i = 0; i < 10; ++i) {
         while (*p && *p != '=') ++p;
         if (!*p++) break;
         char *to = i ? e->my_qth : e->my_name;
         unsigned n = 0;
         for (; (unsigned char)*p >= ' '; ++p) {
             char c = *p >= 'a' && *p <= 'z' ? *p-32 : *p;
-            if (i == 4) e->ai = e->unsaved ? e->ai : c == '0' || c == '2' ? c-'0' : 1;
+            if (i == 9) {
+                if (c-'0' < 10u) last = last*10+(c-'0');
+            } else if (i == 4) e->ai = e->unsaved ? e->ai : c == '0' || c == '2' ? c-'0' : 1;
             else if (i > 5) {
                 unsigned v = c-'0';
                 if (i == 6) e->rx_min = v < sizeof rx_mins ? v : 0;
@@ -1211,6 +1222,7 @@ static void settings_file(void) {
         }
         if (i < 2) to[n] = 0;
     }
+    if (last && !gps->state && !gps->known) { gps->last = last; gps->known = 1; }
 }
 
 // Single, non-reentrant decoder worker. It may be preempted by capture or EXIT.
