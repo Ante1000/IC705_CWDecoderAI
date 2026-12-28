@@ -11,10 +11,10 @@ static void letter_in(char ch);
 #define U16(a) (*(volatile const uint16_t *)(a))
 #define U32(a) (*(volatile const uint32_t *)(a))
 
-enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP = 149, BODY_BOTTOM = 238, PANEL_BOTTOM = 272,
-       SET_Y = 241, KEY_STEP = 96, KEY_W = 93, KEY_H = 29, HOLD_X = 98,
-       FALL_X = 387, FALL_Y = 176, FALL_W = 88, FALL_H = 60,  // audio spectrum with its waterfall below
-       FFT_W = 87, FFT_H = 27, HISTORY = FALL_H-FFT_H,
+enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP = 149, BAR_H = 19, BAR_TEXT = 13, BODY_TOP = TITLE_TOP+BAR_H, BODY_BOTTOM = 240, PANEL_BOTTOM = 272,
+       SET_Y = 242, KEY_STEP = 96, KEY_W = 93, KEY_H = 28, HOLD_X = 98,
+       FALL_X = 387, FALL_Y = 180, FALL_W = 88, FALL_H = 58,  // audio spectrum with its waterfall below
+       FFT_W = 87, FFT_H = 26, HISTORY = FALL_H-FFT_H,
        SAVE_X = 387, SAVE_W = 42, MULTI_LEFT = 361,
        AF_RIGHT = 118, AF_TOP = 157,
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
@@ -265,7 +265,7 @@ _Static_assert(sizeof grid_keys == GRID_N*GRID_ROWS+1, "four full rows of keys")
 static unsigned send_key(unsigned x, unsigned y) {
     if (ext->editing)
         return 0;
-    if (y >= TITLE_TOP && y < TITLE_TOP+21 && x < 306)
+    if (y >= TITLE_TOP && y < BODY_TOP+5 && x < 306)
         return x < 125 ? K_CALL : x < 197 ? K_FNAME : K_FQTH;
     if (browse_wide() || x < BTN_X-1 || x >= BTN_X+2*BTN_DX || y < BTN_Y || y >= BTN_Y+2*BTN_DY)
         return 0;
@@ -277,11 +277,11 @@ static void save_settings(void) {
     ext->unsaved = 1;
 }
 
-static unsigned row_at(unsigned y) { return (y-BTN_Y+1)/14 < MY_ROWS ? (y-BTN_Y+1)/14 : MY_ROWS-1; }
+static unsigned row_at(unsigned y) { return (y-BODY_TOP+1)/14 < MY_ROWS ? (y-BODY_TOP+1)/14 : MY_ROWS-1; }
 
 static int my_touch(unsigned col, unsigned y) {
     Ext *e = ext;
-    if (col > 3) e->row = row_at(y)+e->top;
+    if (col > 3) e->row = (y >= BODY_TOP+SET_PAD+SET_ROW_H) + (y >= BODY_TOP+SET_PAD+2*SET_ROW_H) + (y >= BODY_TOP+SET_PAD+3*SET_ROW_H)+e->top;
     else if (col > 1) e->row = col == 2 ? (e->row ? e->row-1 : MY_LINES-1) : e->row == MY_LINES-1 ? 0 : e->row+1;
     else if (e->row == 1 || e->row == 2) {
         e->editing = e->row;
@@ -301,7 +301,7 @@ static int my_touch(unsigned col, unsigned y) {
         save_settings();
     } else return 0;
     if (e->row < e->top) e->top = e->row;
-    if (e->row >= e->top+MY_ROWS) e->top = e->row-MY_ROWS+1;
+    if (e->row >= e->top+SET_ROWS) e->top = e->row-SET_ROWS+1;
     return 1;
 }
 
@@ -420,7 +420,7 @@ static int word_at(unsigned x, unsigned y, char *to) {
     my_call(mine);
     for (unsigned row = 0; row < p->rows; ++row) {
         const char *line = p->text+p->start[row];
-        unsigned n = p->length_at[row], top = 170+16*row, left = 8*64;
+        unsigned n = p->length_at[row], top = 171+16*row, left = 8*64;
         unsigned dy = y < top ? top-y : y > top+15 ? y-top-15 : 0;
         for (unsigned at = 0; at < n; ++at) {
             char w[CWQ_CALL+1];
@@ -590,14 +590,14 @@ unsigned cw_lab_touch(void) {
             contact_ask();
         } else if (s->own_page == PAGE_LOG && browse->view == V_LIST && x >= FALL_X-2 && y >= BTN_Y-1 && y < BTN_Y+22) {
             accepted = browse_touch(6, 0, x);
-        } else if (s->own_page == PAGE_LOG && (col < 5 ? col || browse->view : (x < 287 || browse_wide()) && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1)) {
+        } else if (s->own_page == PAGE_LOG && (col < 5 ? col || browse->view : (x < 287 || browse_wide()) && y >= BODY_TOP && y < BODY_BOTTOM-1)) {
             accepted = browse_touch(col, row_at(y), x);
-        } else if (s->own_page && ((col > 0 && col < 4) || (x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1))) {
+        } else if (s->own_page && ((col > 0 && col < 4) || (x < 287 && y >= BODY_TOP && y < BODY_BOTTOM-1))) {
             accepted = my_touch(col, y);
-        } else if (!s->own_page && x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM) {
+        } else if (!s->own_page && x < 287 && y >= BODY_TOP && y < BODY_BOTTOM) {
             // The received text. A short touch: HOLD on or off. A word held for 300 ms: the call. 1 s: CLR.
             accepted = 0;
-            if (y < TITLE_TOP+21 || !word_at(x, y, ext->touched)) ext->touched[0] = 0;
+            if (y < BODY_TOP+5 || !word_at(x, y, ext->touched)) ext->touched[0] = 0;
             ext->pick_x = x; ext->pick_y = y;
             ext->press_at = hold_now();
             s->touch = TOUCH_WORD;
@@ -1479,7 +1479,7 @@ static void draw_center(const char *text, unsigned length, unsigned x, unsigned 
 }
 
 static void draw_key(const char *text, unsigned length, unsigned column, unsigned color) {
-    draw_center(text, length, 48+column*KEY_STEP, SET_Y+20, length > 7 ? 15 : 17, color);
+    draw_center(text, length, 48+column*KEY_STEP, SET_Y+19, length > 7 ? 15 : 17, color);
 }
 
 static void draw_painted(const char *text, unsigned length, unsigned x, unsigned y, unsigned size, const uint32_t *rgb) {
@@ -1498,8 +1498,10 @@ static void draw_rgb_line(const char *text, unsigned length, unsigned x, unsigne
 }
 
 void cw_lab_title_strip(void) {
-    const uint16_t heading[2] = {2, TITLE_TOP};
-    ((void (*)(unsigned, unsigned, const uint16_t *))0x20145538)(18, 0x9a, heading);
+    const uint16_t low[2] = {2, TITLE_TOP+BAR_H-16}, heading[2] = {2, TITLE_TOP};
+    typedef void (*Tile)(unsigned, unsigned, const uint16_t *, unsigned, unsigned);
+    ((void (*)(unsigned, unsigned, const uint16_t *))0x20145538)(18, 0x9a, low);
+    ((Tile)0x2014831c)(18, 0x9a, heading, 477, BAR_H-15);
 }
 
 void cw_lab_softkeys(void) {
@@ -1597,10 +1599,10 @@ static void draw_strip(const Session *s) {
     unsigned no_name = !field[1][0];
     if (no_name) put(field[1], "OM");
     for (unsigned i = 0; i < 5; ++i)
-        draw_fit(field[i], field_x[i]+4, TITLE_TOP+12, field_x[i+1]-field_x[i]-8, 14,
+        draw_fit(field[i], field_x[i]+4, TITLE_TOP+BAR_TEXT, field_x[i+1]-field_x[i]-8, 14,
                    (i == 2 && land) || (i == 1 && no_name) ? 0x909090ff : i < 3 ? WHITE : i == 3 ? RGB_RX : RGB_TX);  // grey: the country, or no name yet
     // Switched off: an orange H at the end of the country field during HOLD (the frame below shows it instead).
-    // if (s->held) draw_fit("H", field_x[3]-13, TITLE_TOP+12, 11, 14, RGB_TX);
+    // if (s->held) draw_fit("H", field_x[3]-13, TITLE_TOP+BAR_TEXT, 11, 14, RGB_TX);
 }
 
 static void draw_buttons(void) {
@@ -1628,10 +1630,10 @@ static void draw_my_page(void) {
                                   // where AUTO has it now: 50 is NORMAL, 100 is HIGH
                                   !window->au.up ? "Auto (50)" : window->au.up == 1 ? "Auto (75)" : "Auto (100)",
                                   night->state ? "ON" : "OFF", "OPEN"};
-    for (unsigned i = 0, first = e->top; i < MY_ROWS; ++i) {
+    for (unsigned i = 0, first = e->top; i < SET_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
-        draw_line(label, size_of(label), 9, 178+14*i, 12);
-        draw_line(value, size_of(value), 135, 178+14*i, 12);
+        draw_line(label, size_of(label), 9, BODY_TOP+SET_PAD+11+SET_ROW_H*i, 12);
+        draw_line(value, size_of(value), 135, BODY_TOP+SET_PAD+11+SET_ROW_H*i, 12);
     }
 }
 
@@ -1653,13 +1655,13 @@ static void draw_log(void) {
     static const char notes[] = "NO CONTACTS\0NO SD CARD\0 CARD ERROR\0 NOT FOUND";
     const Browse *b = browse;
     if (b->note || !b->rows) {
-        if (b->note) draw_line(notes+12*(b->note-1), size_of(notes+12*(b->note-1)), 9, 178, 12);
+        if (b->note) draw_line(notes+12*(b->note-1), size_of(notes+12*(b->note-1)), 9, BODY_TOP+11, 12);
         return;
     }
     if (b->view == V_RECORD) {
         for (unsigned i = 0; i < F_COUNT && b->ask != B_RECORD; ++i) {
             char value[CWQ_QTH+1];
-            unsigned column = field_column(i), at = column_x[column], y = 178+14*(i-LOG_ROWS*column), wide = i < LOG_ROWS ? 64 : 68;
+            unsigned column = field_column(i), at = column_x[column], y = BODY_TOP+11+14*(i-LOG_ROWS*column), wide = i < LOG_ROWS ? 64 : 68;
             uint32_t status = lock();
             put(value, b->value[i]);
             unlock(status);
@@ -1675,11 +1677,11 @@ static void draw_log(void) {
         unlock(status);
         pairs(date, r.date[0] && r.date[1] ? r.date+2 : r.date, '-');
         pairs(time, r.time, ':');
-        draw_fit(date, 7, 178+14*i, 56, 11, WHITE);
-        draw_fit(time, 67, 178+14*i, 36, 11, WHITE);
-        draw_fit(r.call, 107, 178+14*i, 82, 12, RGB_TX);
-        draw_fit(r.band, 193, 178+14*i, 34, 11, WHITE);
-        draw_fit(r.name, 231, 178+14*i, 53, 11, WHITE);
+        draw_fit(date, 7, BODY_TOP+11+14*i, 56, 11, WHITE);
+        draw_fit(time, 67, BODY_TOP+11+14*i, 36, 11, WHITE);
+        draw_fit(r.call, 107, BODY_TOP+11+14*i, 82, 12, RGB_TX);
+        draw_fit(r.band, 193, BODY_TOP+11+14*i, 34, 11, WHITE);
+        draw_fit(r.name, 231, BODY_TOP+11+14*i, 53, 11, WHITE);
     }
 }
 static void draw_log_keys(void) {
@@ -1746,14 +1748,14 @@ void cw_lab_draw(void) {
     if (find_shown()) {
         const char *text = browse->ask == B_FIND ? "..." : finder->want[0] ? finder->want : "FIND";
         draw_center(text, size_of(text), FALL_X+FFT_W/2, BTN_Y+14, 13, 15);
-    } else if (!wide && night->state) draw_line(night->state == SCAN_STAY ? "RX 80" : "Scan", night->state == SCAN_STAY ? 5 : 4, 387, 177, 12);
-    else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 177, 12);
+    } else if (!wide && night->state) draw_line(night->state == SCAN_STAY ? "RX 80" : "Scan", night->state == SCAN_STAY ? 5 : 4, 387, 181, 12);
+    else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 181, 12);
     draw_strip(s);
     if (own) {
         if (own == PAGE_LOG) draw_log(); else draw_my_page();
         page.rows = 0;
     }
-    const unsigned first_row = 182, row_step = 16;
+    const unsigned first_row = 183, row_step = 16;
     for (unsigned row = 0; row < page.rows; ++row) {
         unsigned n = page.length_at[row];
         char *line = page.text+page.start[row];
@@ -1796,19 +1798,19 @@ void cw_lab_draw(void) {
     } else {
         draw_key("< 1 >", 5, 0, 15);
         draw_key("-", 1, 1, 15);
-        draw_center(ext->more ? "BACK" : "MORE", 4, 48+3*KEY_STEP, SET_Y+20, 15, 15);
+        draw_center(ext->more ? "BACK" : "MORE", 4, 48+3*KEY_STEP, SET_Y+19, 15, 15);
         static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;
-        draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+20, 15, ext->ai ? 15 : 6);
+        draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+19, 15, ext->ai ? 15 : 6);
     }
-    if (own != PAGE_LOG) draw_center("BW", 2, 48+4*KEY_STEP, SET_Y+20, 15, 15);
+    if (own != PAGE_LOG) draw_center("BW", 2, 48+4*KEY_STEP, SET_Y+19, 15, 15);
     unsigned right = 475*64;
     for (const char *p = "wpm"; *p; ++p) right -= receive_advance(*p)*9/15u;
     unsigned speed_rgb = ext->rx_min || ext->rx_max ? RGB_TX : WHITE, blank = speed[0] == ' ';     // orange: RX SPEED is limited
-    draw_rgb_line("wpm", 3, right>>6, TITLE_TOP+12, 9, speed_rgb);
+    draw_rgb_line("wpm", 3, right>>6, TITLE_TOP+BAR_TEXT, 9, speed_rgb);
     for (unsigned i = blank; i < 3; ++i) right -= receive_advance(speed[i])*11/15u;
-    draw_rgb_line(speed+blank, 3-blank, (right>>6)-2, TITLE_TOP+12, 11, speed_rgb);
-    draw_line_color("SAVE", 4, SAVE_X+7, TITLE_TOP+12, 11, !ext->call[0] ? 6 : contact->saved ? 53 : 15);
+    draw_rgb_line(speed+blank, 3-blank, (right>>6)-2, TITLE_TOP+BAR_TEXT, 11, speed_rgb);
+    draw_line_color("SAVE", 4, SAVE_X+7, TITLE_TOP+BAR_TEXT, 11, !ext->call[0] ? 6 : contact->saved ? 53 : 15);
 }
 
 #include "cw-fall-pixels.h"
@@ -1940,12 +1942,13 @@ void cw_rtx_draw(void) {
     const float title[] = {41/255.0f, 40/255.0f, 41/255.0f, 1};
     const float border[] = {74/255.0f, 73/255.0f, 74/255.0f, 1};
     ((void (*)(unsigned, unsigned, float *))0x20263385)(0x1121, 4, saved);
-    fill_rect(background, 0, TITLE_TOP, WIDTH, 16);
-    fill_rect(background, 0, TITLE_TOP+16, WIDTH, PANEL_BOTTOM-TITLE_TOP-16);
+    fill_rect(background, 0, TITLE_TOP, WIDTH, BAR_H);
+    fill_rect(background, 0, BODY_TOP, WIDTH, PANEL_BOTTOM-BODY_TOP);
     cw_lab_title_strip();  // Stock RTTY title strip.
+    fill_rect(border, 2, TITLE_TOP, WIDTH-4, 1);        // its top line, for the taller bar
     const unsigned dividers[] = {2, 287, 382, 478};
     for (unsigned i = 0; i < 4; ++i)
-        fill_rect(border, dividers[i], TITLE_TOP+16, 1, BODY_BOTTOM-TITLE_TOP-16);
+        fill_rect(border, dividers[i], BODY_TOP, 1, BODY_BOTTOM-BODY_TOP);
     fill_rect(border, 2, BODY_BOTTOM-1, WIDTH-3, 1);
     static const float edge[] = {.35f, .51f, .71f, 1}, tile[] = {.15f, .227f, .33f, 1}, hot[] = {.59f, .314f, 0, 1},
                        row[] = {.157f, .275f, .43f, 1},
@@ -1953,10 +1956,10 @@ void cw_rtx_draw(void) {
     const unsigned lit = ext->tx_on ? ext->tx_key : ext->press;
     if (session->held && !session->own_page && !ext->editing) {    // HOLD: an orange frame around the standing text
         static const float still[] = {.9f, .55f, 0, 1};
-        fill_rect(still, 2, TITLE_TOP+16, 286, 1);
+        fill_rect(still, 2, BODY_TOP, 286, 1);
         fill_rect(still, 2, BODY_BOTTOM-1, 286, 1);
-        fill_rect(still, 2, TITLE_TOP+16, 1, BODY_BOTTOM-TITLE_TOP-16);
-        fill_rect(still, 287, TITLE_TOP+16, 1, BODY_BOTTOM-TITLE_TOP-16);
+        fill_rect(still, 2, BODY_TOP, 1, BODY_BOTTOM-BODY_TOP);
+        fill_rect(still, 287, BODY_TOP, 1, BODY_BOTTOM-BODY_TOP);
     }
     if (ext->editing) {
         fill_rect(background, 0, TITLE_TOP, WIDTH, PANEL_BOTTOM-TITLE_TOP);
@@ -1967,7 +1970,7 @@ void cw_rtx_draw(void) {
             for (unsigned x = 0; x < GRID_N; ++x)
                 fill_rect(title, GRID_X+x*GRID_W, GRID_Y+y*GRID_H, GRID_W-1, GRID_H-1);
     } else if (browse_wide()) {
-        fill_rect(background, 0, TITLE_TOP+16, WIDTH, BODY_BOTTOM-TITLE_TOP-17);
+        fill_rect(background, 0, BODY_TOP, WIDTH, BODY_BOTTOM-BODY_TOP-1);
     } else for (unsigned i = 0; i < 4; ++i) {
         unsigned x = BTN_X+(i&1)*BTN_DX, y = BTN_Y+(i>>1)*BTN_DY;
         fill_rect(edge, x, y, BTN_W, BTN_H);
@@ -1979,18 +1982,18 @@ void cw_rtx_draw(void) {
     }
     if (!ext->editing) {
         if (lit == K_CALL)
-            fill_rect(hot, 2, TITLE_TOP, field_x[1]-3, 16);
+            fill_rect(hot, 2, TITLE_TOP, field_x[1]-3, BAR_H);
         if (lit == K_FNAME || lit == K_FQTH)
-            fill_rect(hot, field_x[1+lit-K_FNAME]+1, TITLE_TOP, field_x[2+lit-K_FNAME]-field_x[1+lit-K_FNAME]-1, 16);
+            fill_rect(hot, field_x[1+lit-K_FNAME]+1, TITLE_TOP, field_x[2+lit-K_FNAME]-field_x[1+lit-K_FNAME]-1, BAR_H);
         for (unsigned i = 1; i < 6; ++i)
-            fill_rect(border, field_x[i], TITLE_TOP+1, 1, 14);
-        fill_rect(edge, SAVE_X, TITLE_TOP+1, SAVE_W, 14);
-        fill_rect(contact->n ? hot : tile, SAVE_X+1, TITLE_TOP+2, SAVE_W-2, 12);
+            fill_rect(border, field_x[i], TITLE_TOP+1, 1, BAR_H-2);
+        fill_rect(edge, SAVE_X, TITLE_TOP+2, SAVE_W, BAR_H-4);
+        fill_rect(contact->n ? hot : tile, SAVE_X+1, TITLE_TOP+3, SAVE_W-2, BAR_H-6);
     }
-    const unsigned lit_column = field_column(browse->field), lit_row = session->own_page == PAGE_LOG ? browse_line() : ext->row-ext->top < MY_ROWS ? ext->row-ext->top : MY_ROWS-1;
+    const unsigned lit_column = field_column(browse->field), lit_row = session->own_page == PAGE_LOG ? browse_line() : ext->row-ext->top < SET_ROWS ? ext->row-ext->top : SET_ROWS-1;
     if (!ext->editing && session->own_page && lit_row < MY_ROWS)
-        fill_rect(browse->view == V_DELETE && session->own_page == PAGE_LOG ? warn : row, browse_wide() ? column_x[lit_column] : 4, BTN_Y+14*lit_row,
-                  browse_wide() ? column_x[lit_column+1]-column_x[lit_column]-2 : 282, 14);
+        fill_rect(browse->view == V_DELETE && session->own_page == PAGE_LOG ? warn : row, browse_wide() ? column_x[lit_column] : 4, (session->own_page == PAGE_LOG ? BODY_TOP+14*lit_row : BODY_TOP+SET_PAD+SET_ROW_H*lit_row),
+                  browse_wide() ? column_x[lit_column+1]-column_x[lit_column]-2 : 282, session->own_page == PAGE_LOG ? 14 : SET_ROW_H);
     ((void (*)(unsigned, unsigned, const float *))0x202632d7)(0x1121, 4, saved);
     if (!ext->editing && !browse_wide())
         blit(canvas[FALL_H-1], -FALL_W*2, 3, FALL_X, 272-FALL_Y-FALL_H, FFT_W, find_shown() ? FALL_H-12 : FALL_H);
