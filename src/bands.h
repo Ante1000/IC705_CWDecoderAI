@@ -1,7 +1,7 @@
 // Narrow reception (BW held), the 60 m band and band stepping inside 1.8-50 MHz.
 #define W8(a) (*(volatile uint8_t *)(uintptr_t)(a))
 enum { VFO_HZ = 0x203e20fc, BAND_LOW = 0x2030120c, REGS = 0x203e632f+0x132b, REG_AT = 0x203e632f+0x197f,
-       REG = 0x24, GENE = 14, M60 = 15, M60_LOW = 5250000, M60_HIGH = 5450000, NARROW_MS = 500, RETUNE_MS = 700 };
+       REG = 0x24, GENE = 14, M60 = 15, M60_LOW = 5250000, M60_HIGH = 5450000, NARROW_MS = 500, WIDE_MS = 1500, RETUNE_MS = 700 };
 
 // CAT command 05 or 06 through Icom's own handler, which checks and applies it like one from a computer.
 static void cat(unsigned handler, const uint8_t *data, unsigned n) {
@@ -65,10 +65,12 @@ static void narrow_on(Session *s) {
     e->narrow_hz = s->fix_hz;
     e->narrow = 1;
     e->retune_at = hold_now();
+    e->narrow_from = 0;
     if (tone && tone != pitch) {
         // CW with Normal Side LSB: a higher dial gives a higher tone. CW-R, or the other side: the opposite.
         int higher = (U8(0x203e2128) >> 4 == 2) == !U8(0x203eaab0);
-        set_hz(U32(VFO_HZ) + (higher ? pitch-tone : tone-pitch));
+        e->narrow_from = U32(VFO_HZ);
+        set_hz(e->narrow_from + (higher ? pitch-tone : tone-pitch));
     }
     set_filter(2);
     decoder_setting(s, FILTER_FIX, pitch);
@@ -89,6 +91,33 @@ static void width_auto(Session *s) {
     ext->narrow_hz = 0;
     if (ext->narrow) narrow_off(s, 1);
     else decoder_setting(s, FILTER_AUTO, 0);
+}
+
+// BW held long: Wide. In the same hold that went to Narrow, the dial also goes back to where it was.
+static void width_wide(Session *s, int same_hold) {
+    Ext *e = ext;
+    if (!e->narrow) {
+        decoder_setting(s, FILTER_WIDE, 0);
+        return;
+    }
+    if (same_hold && e->narrow_from) {
+        set_hz(e->narrow_from);
+        e->retune_at = hold_now();
+    }
+    e->narrow_mode = FILTER_WIDE;
+    e->narrow_hz = 0;
+    narrow_off(s, 1);
+}
+
+// Tuned elsewhere: the fixed filter would listen beside the station.
+static void leave_fix(Session *s) {
+    if (ext->narrow) {
+        if (ext->narrow_mode == FILTER_FIX) {
+            ext->narrow_mode = FILTER_AUTO;
+            ext->narrow_hz = 0;
+        }
+    } else if (s->filter_mode == FILTER_FIX)
+        decoder_setting(s, FILTER_AUTO, 0);
 }
 
 // Another filter came by itself (band change, FIL key): narrow reception is over.

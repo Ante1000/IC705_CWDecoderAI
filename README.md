@@ -120,8 +120,9 @@ In `Auto` the decoder looks for the tone of the station, then follows it in step
 
 The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ` and when the width is changed with `BW`. After a turn of the VFO it returns when the call has been read once more.
 
-- **Short:** `Wide`, `Auto`, or a fixed narrow filter. The fixed filter **freezes the frequency that `Auto` is on** and shows it in Hz; if `Auto` has no tone yet, it uses your `CW PITCH`.
+- **Short:** `Auto` or a fixed narrow filter. The fixed filter **freezes the frequency that `Auto` is on** and shows it in Hz; if `Auto` has no tone yet, it uses your `CW PITCH`. After a turn of the VFO by more than 100 Hz, or a touch of the spectrum scope, it is `Auto` again.
 - **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. Touching `BW` or leaving the decoder returns to `FIL1` and the previous width; touching the audio waterfall returns to `FIL1` and `Auto`.
+- **Held on (1.5 s), or held again while in `Narrow`: `Wide`,** with no filter in the decoder, on `FIL1`. When you keep holding from the start, the VFO goes back to where it was before `Narrow` retuned it. A short touch returns to `Auto`.
 
 ### Front keys
 

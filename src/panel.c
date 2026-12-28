@@ -19,7 +19,7 @@ enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP
        AF_RIGHT = 118, AF_TOP = 157,
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
        FALL_INTERVAL_MS = 240, FALL_SPECTRA = 6 };
-enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD };
+enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD, TOUCH_WIDE };
 enum { MIN_LEVEL = 350 };
 enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
 enum { RGB_FFT = 0x5ae7ffff, RGB_TX = (int)0xffaa28ff, RGB_RX = 0x00dc00ff, RGB_SIGN = (int)0xffff00ff };
@@ -396,9 +396,9 @@ static void touch_done(void) {
     request_refresh();
 }
 
-// Wide > Auto > fixed: the fixed filter freezes the tone AUTO is on (without one: the CW PITCH setting).
+// Auto <> fixed; from Wide to Auto. The fixed filter freezes the tone AUTO is on (without one: the CW PITCH setting).
 static void next_width(Session *s) {
-    unsigned next = s->filter_mode == FILTER_FIX ? FILTER_WIDE : s->filter_mode+1;
+    unsigned next = s->filter_mode == FILTER_AUTO ? FILTER_FIX : FILTER_AUTO;
     decoder_setting(s, next, next != FILTER_FIX ? 0 : s->tracked_hz ? s->tracked_hz : cw_pitch());
     touch_done();
 }
@@ -476,7 +476,13 @@ unsigned cw_lab_touch(void) {
             end_hold_touch(s, 0);           // a short touch of the received text: HOLD on or off
             ((void (*)(unsigned))0x2007d3e0)(1);
         }
-        if (s->touch == TOUCH_BW) next_width(s);
+        if (s->touch == TOUCH_BW) {
+            if (!ext->narrow) next_width(s);
+            else {
+                narrow_off(s, 1);
+                touch_done();
+            }
+        }
         if (s->touch == TOUCH_SEND && ext->press && !ext->editing && hold_now()-ext->press_at < SEND_MS) {
             open_editor(ext->press);                                // a short touch
             touch_done();
@@ -530,14 +536,26 @@ unsigned cw_lab_touch(void) {
             ext->touched[0] = 0;                        // once; the touch goes on towards CLR
             touch_done();
         }
-    } else if (s->touch == TOUCH_BW) {
+    } else if (s->touch == TOUCH_BW || s->touch == TOUCH_WIDE) {
         if (x < 2+4*KEY_STEP || y < SET_Y || y >= SET_Y+KEY_H) {
             s->touch = TOUCH_OTHER;
-        } else if (hold_now()-s->hold_started >= NARROW_MS) {
-            s->touch = TOUCH_OTHER;
-            if (!ext->tx_on && !(U8(0x203809a1) & 0x30)) {
-                narrow_on(s);
+        } else if (s->touch == TOUCH_WIDE) {
+            if (hold_now()-s->hold_started >= WIDE_MS) {      // held on: Wide instead of Narrow
+                s->touch = TOUCH_OTHER;
+                width_wide(s, 1);
                 touch_done();
+            }
+        } else if (hold_now()-s->hold_started >= NARROW_MS) {
+            if (ext->narrow) {                                // held again, in Narrow: Wide
+                s->touch = TOUCH_OTHER;
+                width_wide(s, 0);
+                touch_done();
+            } else {
+                s->touch = TOUCH_WIDE;
+                if (!ext->tx_on && !(U8(0x203809a1) & 0x30)) {
+                    narrow_on(s);
+                    touch_done();
+                }
             }
         }
     } else if (s->touch == TOUCH_IDLE) {
@@ -577,10 +595,8 @@ unsigned cw_lab_touch(void) {
             ext->pick_x = x; ext->pick_y = y;
             ext->press_at = hold_now();
             s->touch = TOUCH_WORD;
-        } else if (col == 4) {  // BW: short = next width, 500 ms = narrow; from narrow any press goes back
-            if (ext->narrow) {
-                narrow_off(s, 1);
-            } else {
+        } else if (col == 4) {  // BW: short = Auto/fixed or out of Narrow, 500 ms = Narrow, on or again = Wide
+            {
                 s->hold_started = hold_now();
                 s->touch = TOUCH_BW;
                 accepted = 0;
@@ -712,6 +728,9 @@ unsigned cw_ruler_due(void) {
     return 1;
 }
 
+// A touch of the spectrum tuned, by however little.
+void cw_tapped(void) { if (ext->ready) leave_fix(session); }
+
 // Every main-loop pass, panel open or not.
 static void qso_poll(Session *s) {
     Ext *e = ext;
@@ -763,6 +782,7 @@ static void qso_poll(Session *s) {
             clear_fields();
             e->rx_newline = 1;
             unlock(status);
+            leave_fix(s);
         }
         if (U8(0x203809a1) & 0x30 && (!e->tx_on || e->tx_key != K_CQ)) contact_begin();  // with the key as well
         meter_poll(now);

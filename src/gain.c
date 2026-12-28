@@ -113,6 +113,7 @@ unsigned cw_meter(unsigned raw) {
     return to > RAW_FULL ? RAW_FULL : to;
 }
 
+void cw_tapped(void);
 // The spectrum was touched: tune there at once.
 // Icom's function gets the whole width in place of the window: x, centre, half of the span, 0. Round values, finer than a finger.
 unsigned cw_scope_place(unsigned x) {
@@ -122,6 +123,7 @@ unsigned cw_scope_place(unsigned x) {
     for (; rest >= 10000; ) rest -= 10000;
     while (rest >= step) rest -= step;
     up = 2*rest >= step ? step-rest : 0;
+    cw_tapped();
     return up ? f+up : f-rest;
 }
 unsigned cw_scope_touch(void) {

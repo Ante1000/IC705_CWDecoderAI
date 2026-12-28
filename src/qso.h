@@ -25,7 +25,7 @@ typedef struct {
     uint8_t rfg_band, rfg_dirty;
     uint32_t rfg_at;
     uint8_t narrow, narrow_mode, fil_back, m60_ready, m60_at, m60[3][0x24];
-    uint32_t narrow_hz, retune_at, tried_at;
+    uint32_t narrow_hz, retune_at, tried_at, narrow_from;
     volatile uint8_t unsaved, tries;       // own data and AI level changed but not on the card yet; tries to read them
     uint8_t reject;                         // NOISE REJECT, 0: AUTO, 1: NORMAL, 2: LOW, 3: HIGH
     uint8_t rx_min, rx_max, top;            // RX SPEED: places in rx_mins and rx_maxs; first line shown of page < 3 >
