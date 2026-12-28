@@ -1,5 +1,5 @@
-// HI SWR! near P.AMP while sending with an SWR of 5 or more, by Icom's own calculation of the SWR meter.
-enum { SWR_AT = 0x2dd80, SWR_HIGH = 13197,      // its value at 5 (at 3: 8191), the full scale is 16383
+// HI SWR! near P.AMP while sending with an SWR of 4 or more, by Icom's own calculation of the SWR meter.
+enum { SWR_AT = 0x2dd80, SWR_HIGH = 10800,      // its value at 4 (at 3: 8191, at 5: 13197), the full scale is 16383
        SWR_SURE = 3, SWR_EACH = 20, SWR_HOLD = 1500 };     // readings, 20 ms apart; ms: between dots and words there is no power to measure
 typedef struct { uint32_t at; uint8_t high, shown; } Swr;
 #define swr ((Swr *)(STATE_BASE+SWR_AT))

@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.4** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.5** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -17,7 +17,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 ### Decoder screen
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
 - One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 wpm`. Speed and threshold always adjust themselves.
-- Text appears at once and is corrected backwards in the line. Call signs are orange, your own transmission has its own colour and line.
+- Text appears at once and is corrected backwards in the line, but only the last three words (as many as make nine letters, if they are short). Older words are final and stay on the screen as they are. Call signs are orange, your own transmission has its own colour and line.
 - **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
 - Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
@@ -124,7 +124,7 @@ How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` tha
 
 - **RF gain below 100 %** is shown in orange beside the S-meter in place of Icom's `RFG`, for example `RF 80%`. At 100 % the place is empty.
 - **The S-meter is corrected for the RF gain**, on the screen and in the report sent. It follows measurements on one radio: a signal of S9 at 100 % reads S1 at 50 %, one of S9+20 dB reads S1 at 30 %. That is about 1 dB for each percent. What falls below the reduced sensitivity stays S0. The squelch works as before.
-- **`HI SWR!`** in red while transmitting with an SWR of 5 or more, as Icom's own SWR meter measures it. With the small S-meter it stands right above the meter (in place of `COMP`), with the large one right behind the bar. It needs three readings in a row and goes out 1.5 s after the last one, so it does not flicker between the letters. On the call sign screens of D-STAR (`DR`) with the small S-meter there is no room for it.
+- **`HI SWR!`** in red while transmitting with an SWR of 4 or more, as Icom's own SWR meter measures it. With the small S-meter it stands right above the meter (in place of `COMP`), with the large one right behind the bar. It needs three readings in a row and goes out 1.5 s after the last one, so it does not flicker between the letters. On the call sign screens of D-STAR (`DR`) with the small S-meter there is no room for it.
 - **A touch of the spectrum scope or its waterfall tunes there at once**, without Icom's magnifying window. The frequency is rounded to 10 Hz, 100 Hz from a span of ±50 kHz, 1 kHz from ±500 kHz. In the build this is `SCOPE_ZOOM` in [`src/gain.c`](src/gain.c).
 
 ### Faster tuning
@@ -256,6 +256,14 @@ protect(shown, new):
             if damaged_copy(W, C) and W not in shown:  replace W by C;  lost -= 1
 ```
 
+**Only the last three words are open.** Everything before them is taken out of the window and never read again. If these three have fewer than nine letters together, more words stay open until they do, so that noise (`E T`) does not count as text. Compared on the same 320 simulated transmissions (8956 words):
+
+| Words that may still change | 1 | 2 | **3** | 4 | 5 | 8 |
+|---|---|---|---|---|---|---|
+| Right words, `AIF+AC` | 91.4 % | 92.3 % | **92.5 %** | 92.7 % | 92.6 % | 92.7 % |
+| Right words, `AIF` | 79.2 % | 79.7 % | **79.8 %** | 80.0 % | 80.0 % | 80.5 % |
+| Words changed with three newer ones behind them | 0 | 50 | **159** | 249 | 335 | 542 |
+
 **Rules that were tried and left out**, because they made more errors than they repaired: joining pieces to a word shown before (`TO MATOES` is repaired, but `HERE IS` becomes `HEREIS`), keeping the older of two words that differ in one letter (the later reading is right more often), and a shorter window of text.
 
 **Measured** in simulated signals, before and after (another 192 transmissions with the rules: 1 of 177):
@@ -278,22 +286,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.4.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.5.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.4.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.5.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.4.dat`.
-5. The start screen shows `A CWL6.8.4` or `B CWL6.8.4`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.5.dat`.
+5. The start screen shows `A CWL6.8.5` or `B CWL6.8.5`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.4.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.5.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

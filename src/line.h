@@ -501,15 +501,34 @@ static void line_fix(Line *l, int all) {
     }
 }
 
-// Forget the older half of a long window; its fields stay in base. shown[] is up to date.
+#ifndef LINE_BACK
+#define LINE_BACK 3
+#define LINE_BACK_LETTERS 9
+#endif
+// The words that are final: all but the last LINE_BACK. Noise and pieces (E, 5, NN) are not much of a word, so those left
+// have LINE_BACK_LETTERS letters at least. Text once read must not change, nor vanish, long after it was received.
+static unsigned line_final(const Line *l) {
+    const Lm *m = &l->lm;
+    unsigned t = m->tokens, words = 0, letters = 0;
+    while (t && (words < LINE_BACK || letters < LINE_BACK_LETTERS)) letters += m->token[--t].len, ++words;
+    return t;
+}
+// Forget the final words; their fields stay in base. shown[] is up to date.
 static void line_trim(Line *l) {
     unsigned at, k, cut, skip = 0;
     Marks *m = l->pair ? &l->two : &l->one;
-    if (m->n < LINE_FULL) return;
-    if (!l->level) { log_final(l, l->shown_n, 1, l->sec.now+1); line_drop(l); return; }
-    if (!l->pair) line_marks(l, m->n);
-    else if (l->lm.n < m->n/2) return;    // Not read yet: a long word at the end.
-    cut = lm_trim(&l->lm, &at);
+    if (!l->level) {
+        if (m->n < LINE_FULL) return;
+        log_final(l, l->shown_n, 1, l->sec.now+1);
+        line_drop(l);
+        return;
+    }
+    unsigned old = l->lm.n ? line_final(l) : 0;
+    if (!old) {
+        if (m->n < LINE_FULL || !l->lm.tokens) return;
+        old = l->lm.tokens;                 // endless noise, or no gaps at all
+    }
+    cut = lm_trim(&l->lm, old, &at);
     // shown[] is out[] without the noise, some calls put right, and the unfinished word: count the words from the end.
     unsigned words = 0;
     for (k = l->next_n = 0; k < l->lm.outs; ++k) line_put(l, l->lm.out[k]);
