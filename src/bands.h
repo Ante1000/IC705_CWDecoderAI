@@ -277,7 +277,7 @@ unsigned cw_knob_value(const uint8_t *screen, char *out) {
     return length;
 }
 
-// The knob turned its assigned function: NR and NB come on with it, NB goes off at 0. The notch is switched
+// The knob turned its assigned function: NR and NB come on with it and go off at 0. The notch is switched
 // on (to the right) and off.
 unsigned cw_knob_turn(unsigned direction, unsigned steps) {
     if (knob_our_notch()) {
@@ -289,8 +289,8 @@ unsigned cw_knob_turn(unsigned direction, unsigned steps) {
     }
     unsigned changed = ((unsigned (*)(unsigned, unsigned))0x200b7c70)(direction, steps);
     if (U8(0x203e8503) && U8(0x203e8504) == KNOB_NR) {
-        static const uint8_t on[2] = {0x40, 1};                                        // CAT 16 40 01
-        if (changed && !((unsigned (*)(unsigned))0x2007f814)(U8(0x203e84c0) >> 3 & 1)) cat(0x2001f3a8, on, 2);
+        uint8_t set[2] = {0x40, U8(0x203eb12d) != 0};                                  // CAT 16 40
+        cat(0x2001f3a8, set, 2);
     } else if (U8(0x203e8503) && U8(0x203e8504) == KNOB_NB) {
         uint8_t set[2] = {0x22, U8(0x203eb12a) > 2};                              // CAT 16 22; up to 2 it shows 0
         cat(0x2001f39c, set, 2);
