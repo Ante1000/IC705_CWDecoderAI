@@ -25,11 +25,11 @@ def sections(path):
 LO,HI=0x2036a000,0x2037f000
 TABLE,STRIDE,COUNT=0x202e66b0,72,277
 REFS=(0x200cde6c,0x200cfc64,0x200d1a6c,0x200d35c0,0x20140c04)
-OLD=('cwlm','cwsecond','cwlists')
-OB=('bridge','worker','label','marks','gain','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists')
+OLD=('cwlm','cwsecond','cwlists','rtccal')
+OB=('bridge','worker','label','marks','gain','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists','rtccal')
 def bl(site,to): return struct.pack('<I',0xeb000000|((to-site-8)>>2)&0xffffff)
 def image(stock):
-    for f in('marks.c','gain.c','keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwsecond.c','cwlists.c'): sh(*C,*(['-O2'] if f in('cwlm.c','cwsecond.c') else []),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
+    for f in('marks.c','gain.c','keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwsecond.c','cwlists.c','rtccal.c'): sh(*C,*(['-O2'] if f in('cwlm.c','cwsecond.c') else []),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
     for f in('bridge','worker','label'): sh(*A,'-Wa,--defsym,LEAN=1',S+f'/{f}.s','-o',O+f'/{f}.o')
     items=[]
     for o in OB:
@@ -38,7 +38,7 @@ def image(stock):
             assert not(fl&1),('writable data',o,nm)
             items.append((o,nm))
     # Icom's selector table is used from our longer copy: its old place holds the modules OLD.
-    MAIN=('.text.sec_mix','.text.sec_feed','.text.sec_turn')     # no room for them in the old table
+    MAIN=('.text.sec_mix','.text.sec_feed','.text.sec_turn','.text.rtc_job')     # no room for them in the old table
     place=lambda old:''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items if (o in OLD and nm not in MAIN)==old)+' . = ALIGN(4); }\n'
     ld=f'SECTIONS {{ .old {TABLE:#x} : {{\n'+place(True)+f' .cw {LO:#x} : {{\n'+place(False)+' /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
     ld=ld.replace('*(.fix.*) ','')
@@ -115,7 +115,7 @@ def image(stock):
     # The ruler under the scope is drawn anew after the editor has lain over it.
     hook(0x2014b0b4,'cw_ruler_bridge',struct.pack('<I',0xea000000|((0x2014b178-0x2014b0b4-8)>>2)&0xffffff))
     put(0x200956e4,bl(0x200956e4,sym['cw_clock_state_bridge']),h('3f00c4e5'));put(0x2015c818,bl(0x2015c818,sym['cw_clock_label_bridge']),h('3f20d4e5'));put(0x2015c828,bl(0x2015c828,sym['cw_clock_dot_bridge']),h('4000d4e5'))
-    put(0x20213534,bl(0x20213534,sym['cw_clock_set_bridge']),bl(0x20213534,0x200e4698));put(0x2014284c,bl(0x2014284c,sym['cw_colour_bridge']),bl(0x2014284c,0x20141c10))
+    put(0x20213534,bl(0x20213534,sym['cw_clock_set_bridge']),bl(0x20213534,0x200e4698));put(0x2002b504,bl(0x2002b504,sym['cw_clock_hand_bridge']),bl(0x2002b504,0x200e4698));put(0x2014284c,bl(0x2014284c,sym['cw_colour_bridge']),bl(0x2014284c,0x20141c10))
     # The clock is set from GPS when it is 0.9 s off, either way (Icom: 1.5 to 3 s). r2: GPS ahead, r3: clock ahead, ms
     for at4,a,b in((0x202133b4,'dc3500e3','0320a0e1'),(0x202133d8,'b83b00e3','7d2ea0e3'),(0x202133fc,'b83b00e3','7d2ea0e3')): put(at4,h('e13fa0e3'),h(a));put(at4+4,h('e12fa0e3'),h(b))
     put(0x20213440,bl(0x20213440,sym['cw_clock_same_bridge']),bl(0x20213440,0x2021ec20))

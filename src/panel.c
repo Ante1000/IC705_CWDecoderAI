@@ -760,6 +760,11 @@ static void qso_poll(Session *s) {
         e->tried_at = now;
         e->io = IO_BUTTONS;
     }
+    RtcCal *cal = (RtcCal *)(STATE_BASE+RTC_AT);      // RTC_SYNC.TXT: read once, then a line for each setting
+    if (e->loaded && !e->io && (!cal->read || cal->state == 2) && U8(0x20380172)-3u < 2 && now-e->tried_at > 1500) {
+        e->tried_at = now;
+        e->io = IO_RTC;
+    }
     gps_poll(now);
     if (now-e->volt_at > 1000) {                // the voltage beside the battery: nothing else redraws it in time
         e->volt_at = now;
@@ -1261,6 +1266,7 @@ static void settings_file(void) {
     char *p = e->file;
     int fd;
     if (e->io == IO_BUTTONS) { buttons_file(); e->io = 0; return; }
+    if (e->io == IO_RTC) { rtc_job(e->file, sizeof e->file); e->io = 0; return; }
     if (!saving) {
         // Reading the lists begins the text again: a second time only if they are missing and nothing has been received.
         if (e->io == IO_WORDS || !e->tries || (window->blind && !window->one.n && !window->shown_n)) load_words(e->io == IO_LOAD);

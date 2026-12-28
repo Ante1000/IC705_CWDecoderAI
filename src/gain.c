@@ -66,9 +66,9 @@ void cw_clock_label(void) {
 }
 
 // Behind the minutes: the clock has been set from GPS lately.
-void cw_clock_dot(void) {
+void cw_clock_dot(unsigned flags) {      // orange: the chip's correction was changed
     uint32_t place = ((uint32_t (*)(unsigned))0x2015afe4)(0x18);
-    for (unsigned i = 0; i < 4; ++i) label(place, ".", 1, 17, OUR_GREEN, 20+(i & 1), -(i >> 1));       // 3 by 3
+    for (unsigned i = 0; i < 4; ++i) label(place, ".", 1, 17, flags & 0x20 ? OUR_ORANGE : OUR_GREEN, 20+(i & 1), -(i >> 1));       // 3 by 3
 }
 
 // The supply voltage behind the battery, where Icom writes "USB COM", and only while that sign (or T1 / M1 beside it) is

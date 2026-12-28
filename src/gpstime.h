@@ -15,17 +15,12 @@ typedef struct {
 _Static_assert(GPS_AT+sizeof(GpsTime) <= PAIR_AT, "allocation of STATE_SIZE in bridge.s");
 #define gps ((GpsTime *)(STATE_BASE+GPS_AT))
 
+#include "rtccal.h"
 // Minutes since 2000, from the radio's clock (UTC).
 static uint32_t clock_minutes(void) {
-    static const uint16_t before[] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
     uint8_t b[7];
     clock_now(b);
-#define DEC(v) (((v)>>4)*10u+((v)&15))
-    unsigned y = DEC(b[0]), m = DEC(b[1] & 0x1f), d = DEC(b[2] & 0x3f);
-    if (m-1 > 11) m = 1;
-    unsigned days = y*365+((y+3)>>2)+before[m-1]+d+(m > 2 && !(y & 3));
-    return (days*24+DEC(b[4] & 0x3f))*60+DEC(b[5] & 0x7f);
-#undef DEC
+    return rtc_minutes(b);
 }
 // Not for good: the EEPROM keeps the operator's choice, so switching the radio off in between leaves nothing behind.
 static void gps_select(unsigned to) {
@@ -46,13 +41,10 @@ static void gps_poll(uint32_t now) {
     if (g->show && now-g->shown_at >= GPS_SHOWN) { g->show = 0; request_refresh(); }
     if (g->set) {
         g->set = 0;
-        if (g->state == GPS_ON && g->ours) {                    // no longer needed: off at once
-            if (GPS_SETTING == 1) gps_select(g->before);
-            g->ours = 0;
-        }
         if (!g->pending) { g->pending = 1; g->set_at = now; }   // it comes every second while the clock is right
     }
-    if (g->pending && now-g->set_at >= 2000) {                  // the clock shows the new time by now
+    // The clock shows the new time by now. After a setting the GPS stays for the one comparison that says how well it was set.
+    if (g->pending && now-g->set_at >= 2000 && (((RtcCal *)(STATE_BASE+RTC_AT))->state != 1 || now-g->set_at >= 6000)) {
         g->pending = 0;
         if (!g->right) { g->right = 1; request_refresh(); }
         uint32_t minutes = clock_minutes();
@@ -93,4 +85,4 @@ static void gps_poll(uint32_t now) {
 // From Icom's code, right after it has set the clock from GPS, or has compared both and left the clock as it is: less than 1 s off.
 void cw_clock_set(void) { if (cw_state_anchor) gps->set = 1; }
 // TIME SET in place of the clock (0x80), or a green dot behind it (0x40)?
-unsigned cw_clock_state(unsigned icom) { return cw_state_anchor ? icom | gps->show << 7 | gps->right << 6 : icom; }
+unsigned cw_clock_state(unsigned icom) { return cw_state_anchor ? icom | gps->show << 7 | gps->right << 6 | ((RtcCal *)(STATE_BASE+RTC_AT))->corrected << 5 : icom; }

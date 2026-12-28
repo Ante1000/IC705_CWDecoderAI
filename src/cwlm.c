@@ -381,6 +381,7 @@ static void spell(Lm *m, const Fist *f, unsigned i) {
 
 /* the decoder's own idea of a dot a few marks later, when it has settled */
 static unsigned dot_at(const Lm *m, unsigned i) { return m->beat[i + 6 < m->n ? i + 6 : m->n - 1].dot; }
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
 static void units(Lm *m) {                                   /* speed around each mark */
     unsigned ds = 0, dn = 0, gs = 0, gn = 0, hs = 0, hn = 0;
     for (unsigned i = 0; i < m->n; i++) {
@@ -465,6 +466,7 @@ static void pass(Lm *m, int spaces_only) {
         spell(m, &f, i);
     }
 }
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
 static void trace(Lm *m) {
     unsigned at = m->n, s = 0, k = 0;
     struct { uint8_t at, s; } way[LM_TOKENS];
@@ -505,6 +507,7 @@ static void trace(Lm *m) {
 static unsigned root(unsigned v) { unsigned q = 0; while ((q+1)*(q+1) <= v) q++; return q; }
 static unsigned off(int x, int mid) { int d = x - mid; d = d < 0 ? -d : d; return d > 40 ? 1600 : d*d; }
 /* how far the marks and gaps are from the ideal ones */
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
 static void steadiness(Lm *m) {
     unsigned a = 36*4, an = 4, b = 81*4, bn = 4, u = m->unit[m->n/2], q, t;
     int L = lg(m->letter), W = lg(m->blank);
@@ -526,6 +529,7 @@ static void steadiness(Lm *m) {
     m->rest = t < 5 ? 5 : t > RESTMAX ? RESTMAX : t;
 }
 /* the operator's own spacing, from the reading just made */
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
 static void spacing(Lm *m) {
     unsigned ls = 0, ln = 0, ws = 0, wn = 0;
     for (unsigned t = 0; t < m->tokens; t++) {
@@ -547,6 +551,7 @@ static void spacing(Lm *m) {
     unsigned lo = m->letter*13/8;
     m->blank = q < lo ? lo : q > 160 ? 160 : q;
 }
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
 unsigned lm_read(Lm *m, int spaces_only, int ended) {
     (void)ended;
     if (!m->n) return m->outs = m->tokens = 0;

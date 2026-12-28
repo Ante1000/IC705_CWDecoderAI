@@ -36,6 +36,7 @@ void sec_turn(Second *s, uint32_t from, uint32_t to, int d) {
         z[0] = (x*c-y*n) >> 8; z[1] = (x*n+y*c) >> 8;
     }
 }
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
 void sec_tune(Second *s, unsigned hz) {
     if (hz == s->mix.hz) return;
     int d = (int)hz-s->mix.hz;
@@ -66,6 +67,7 @@ void sec_feed(Second *s, const int16_t *pcm) {
     if ((s->at += 2) == SEC_RING) s->at = 0;
     if (s->now-s->start > SEC_RING) s->start = s->now-SEC_RING;
 }
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
 static void window_of(uint16_t *w, unsigned n) {            /* Hann, sum 1024 */
     unsigned sum = 0;
     for (unsigned i = 0; i < n; i++) { int v = wave(over(128*(i+1)*2+n+1, 2*(n+1))); w[i] = (v*v+128) >> 8; sum += w[i]; }
@@ -210,6 +212,7 @@ static unsigned misfit(const uint16_t *e, unsigned n, unsigned dot) {
     return over(sum, n-1);
 }
 /* Word by word: those whose marks fit the speed within limit stay; shorts: what a word too short to judge gets. */
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
 static unsigned by_word(Second *s, SecWork *t, unsigned dot, unsigned limit, int shorts) {
     uint16_t *e = t->edge;
     unsigned out = 0;
@@ -220,6 +223,7 @@ static unsigned by_word(Second *s, SecWork *t, unsigned dot, unsigned limit, int
     }
     return s->edges = out;
 }
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
 unsigned sec_read(Second *s, SecWork *t, uint32_t from, uint32_t to, unsigned fixed, unsigned hint, unsigned low, unsigned high, unsigned fit, unsigned drop, unsigned rescue) {
     static const uint8_t start[] = { 51, 64, 80, 101, 128, 160, 202 };     /* 1/16 of 10 ms */
     unsigned tone, n = load(s, t, from, to, &tone), best = 65535, dot = 0;

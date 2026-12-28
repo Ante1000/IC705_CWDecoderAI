@@ -463,12 +463,25 @@ cw_clock_set_bridge:
     push {r4, lr}
     ldr ip, =0x200e4698
     blx ip
+    ldr ip, =rtc_written
+    blx ip
     ldr ip, =cw_clock_set
+    blx ip
+    pop {r4, pc}
+.global cw_clock_hand_bridge        // the clock set by hand, over CI-V or from the network
+cw_clock_hand_bridge:
+    push {r4, lr}
+    ldr ip, =0x200e4698
+    blx ip
+    ldr ip, =cw_rtc_manual
     blx ip
     pop {r4, pc}
 .global cw_clock_same_bridge        // GPS time and clock compared; r4: Icom's GPS time, r6, r7: too far off for the first, a later time
 cw_clock_same_bridge:
     push {r0-r2, lr}
+    mov r0, r4                      @ GPS time and the clock, side by side
+    ldr ip, =cw_gps_compare
+    blx ip
     ldrb r2, [r4, #0x12]
     tst r2, #1
     moveq r2, r6
