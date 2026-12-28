@@ -342,6 +342,11 @@ cw_volt_label_bridge:
     ldr ip, =cw_volt_label
     blx ip
     pop {r4, r5, r6, pc}            @ the end of Icom's painter
+.global cw_usb_place_bridge         // in the same painter: where "USB COM" goes in its widened place
+cw_usb_place_bridge:
+    adr r3, 1f
+    bx lr
+1:  .hword 4, 0, 0, 0, 0, 0
 .global cw_volt_clear_bridge        // in the painter of T1 / M1, which clears its empty places: r4 the state
 cw_volt_clear_bridge:
     ldrb r3, [r4, #0x31]

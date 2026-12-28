@@ -87,13 +87,23 @@ def image(stock):
     # The place of RFG is wider in every layout, so that the whole of "RF 80%" is cleared. (site of the width, new, Icom's)
     for a,w,was in((0x2031c3da,49,30),(0x2031cb58,43,30),(0x2031cf10,43,30),(0x2031ded0,49,26),(0x2031e64e,49,27),(0x2031ea06,49,27)):
         at4=a&~3;old4=stock[at4-B:at4-B+4];o=a-at4;assert old4[o:o+2]==bytes((was,0));put(at4,old4[:o]+bytes((w,0))+old4[o+2:],old4)
-    # The supply voltage in the place of "USB COM"; that place is widened for "13.8V" (T1, M1 are not shown with it).
+    # The supply voltage in the place of "USB COM" (T1, M1 are not shown with it).
     put(0x20095698,bl(0x20095698,sym['cw_volt_state_bridge']),h('3000c4e5'));put(0x2015b604,bl(0x2015b604,sym['cw_volt_label_bridge']),h('28089fe5'))
     for a in(0x2015b708,0x2015b72c): put(a,bl(a,sym['cw_volt_clear_bridge']),bl(a,0x201431c8))
+    # That place starts 4 pixels further left, next to the battery, and is as wide as "13.8V" needs; Icom's "USB COM"
+    # is drawn 4 pixels into it, where it always was.
+    edits={}
     for base in(0x2031c130,0x2031dc26):
         for n in(0x0b,0x50,0x94,0xd8):
-            a=base+14*n+10;at4=a&~3;old4=stock[at4-B:at4-B+4];o=a-at4
-            assert old4[o:o+2]==bytes((24,0)),hex(a);put(at4,bytes(m[at4-B:at4-B+o])+bytes((38,0))+bytes(m[at4-B+o+2:at4-B+4]),old4)
+            a=base+14*n
+            assert struct.unpack('<7H',stock[a-B:a-B+14])[1:6]==(133,1,133,1,24),hex(a)
+            edits.update({a+2:129,a+6:129,a+10:42})
+    for w in sorted({a&~3 for a in edits}):
+        old4=stock[w-B:w-B+4];new4=bytearray(old4)
+        for o in(0,2):
+            if w+o in edits: new4[o:o+2]=struct.pack('<H',edits[w+o])
+        put(w,bytes(new4),old4)
+    put(0x2015b638,bl(0x2015b638,sym['cw_usb_place_bridge']),h('f8379fe5'))
     put(0x200956e4,bl(0x200956e4,sym['cw_clock_state_bridge']),h('3f00c4e5'));put(0x2015c818,bl(0x2015c818,sym['cw_clock_label_bridge']),h('3f20d4e5'));put(0x2015c828,bl(0x2015c828,sym['cw_clock_dot_bridge']),h('4000d4e5'))
     put(0x20213534,bl(0x20213534,sym['cw_clock_set_bridge']),bl(0x20213534,0x200e4698));put(0x2014284c,bl(0x2014284c,sym['cw_colour_bridge']),bl(0x2014284c,0x20141c10))
     # The clock is set from GPS when it is 0.9 s off, either way (Icom: 1.5 to 3 s). r2: GPS ahead, r3: clock ahead, ms
