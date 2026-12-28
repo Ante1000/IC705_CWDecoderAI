@@ -247,7 +247,7 @@ cw_tile_zone: .hword 12, 284, 350, 222, 264
 .balign 4
 .ltorg
 
-@ RIT and its value in the red of the TX frame; delta-TX stays white. Icom's own drawing calls follow.
+@ RIT and its value in the red of the TX frame, delta-TX in Icom's yellow (39). Icom's own drawing calls follow.
 @ 0x204bab5c+0x5c: 1 RIT, 2 delta-TX. The colour number is on the stack.
 .global cw_gain_state_bridge        // r0: Icom's state of RFG
 cw_gain_state_bridge:
@@ -366,8 +366,9 @@ cw_clock_dot_bridge:
     ldrb r3, [r4, #0x42]
     cmp r3, #0
     beq 1f
-    cmp r0, #11                 @ a value of NB, NR or our notch: the orange picture of RF PWR carries it
+    cmp r0, #11                 @ a value of NB, NR, FIL or our notch: the orange picture of RF PWR carries it
     cmpne r0, #14
+    cmpne r0, #21
     beq 2f
     cmp r0, #15
     bne 1f
@@ -381,7 +382,8 @@ cw_popup_bridge:
     ldrb ip, [r4, #0x40]
     cmp ip, #11
     cmpne ip, #14
-    moveq r0, #0                @ not for NB and NR
+    cmpne ip, #21
+    moveq r0, #0                @ not for NB, NR and FIL
     cmp ip, #15                 @ nor for our notch
     bxne lr
     cmp r0, #2
@@ -390,6 +392,9 @@ cw_popup_bridge:
 .global cw_badge_text_bridge        // in the painter of the sign: r2 its text, r3 the length, r5 the screen's state
 cw_badge_text_bridge:
     ldr r2, [sp, #0x20]
+    ldrb ip, [r5, #0x40]
+    cmp ip, #21                 @ FIL: its name too is ours
+    beq 1f
     ldrb ip, [r5, #0x42]
     cmp ip, #0
     bxeq lr
@@ -486,6 +491,9 @@ cw_scope_bridge:
 cw_rit_bridge:
     ldr ip, =0x204babb8
     ldrb ip, [ip]
+    cmp ip, #2
+    moveq ip, #39
+    streq ip, [sp, #8]
     cmp ip, #1
     moveq ip, #9
     streq ip, [sp, #8]
@@ -494,6 +502,9 @@ cw_rit_bridge:
 cw_rit_value_bridge:
     ldr ip, =0x204babb8
     ldrb ip, [ip]
+    cmp ip, #2
+    moveq ip, #39
+    streq ip, [sp, #4]
     cmp ip, #1
     moveq ip, #9
     streq ip, [sp, #4]

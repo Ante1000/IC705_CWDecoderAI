@@ -59,6 +59,12 @@ unsigned cw_key_speech(void) {
     return ((Action)(uintptr_t)(icom ? 0x20081d54 : 0x20081168))();
 }
 
+// The clock: its menu opens when it is held, not on a touch (0x2007d2c0 does nothing).
+unsigned cw_key_clock(void) {
+    ((void (*)(unsigned, unsigned, unsigned, unsigned))0x2007d4ec)(0x2007d2c0, 0x20088bac, 0x7d, 0);
+    return 1;
+}
+
 // Touch codes 25 to 28 are used by nothing else; the build gives them Icom's own keys AGC, P.AMP/ATT, NB and NR.
 unsigned cw_home_zone(unsigned x, unsigned y) {
     unsigned (*icom)(unsigned, unsigned) = (unsigned (*)(unsigned, unsigned))0x20107c08;

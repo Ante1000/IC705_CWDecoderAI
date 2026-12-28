@@ -219,30 +219,39 @@ static void scope_edge(void) {
     cat(0x20023760, edge, 3);
 }
 
-// Icom's numbers of the knob's functions; the sign at the top right has the number plus 5.
-enum { KNOB_NB = 6, KNOB_NR = 9, KNOB_NOTCH = 10 };
+// Icom's numbers of the knob's functions; the sign at the top right has the number plus 5. Our two entries borrow
+// Icom's manual notch number; FIL takes sign 21, an empty record that no function of this radio uses.
+enum { KNOB_NB = 6, KNOB_NR = 9, KNOB_NOTCH = 10, SIGN_FIL = 21 };
+enum { OWN_NOTCH = 1, OWN_FIL = 2 };
 
 // Icom has the automatic notch only where a steady tone is noise: not in CW and RTTY.
 static int notch_auto_fits(void) {
     unsigned side = U8(0x203e84c0)>>3 & 1, mode = U8(0x203e2128 + 7*side) >> 4;
     return U8(0x202e2a56 + ((unsigned (*)(unsigned))0x2002e534)(mode)) & 1;
 }
-static int knob_our_notch(void) {
-    return U8(0x203e8503) && U8(0x203e8504) == KNOB_NOTCH && cw_state_anchor && ext->knob_notch;
+// The selected VFO: mode in the high half, filter 0..2 in the low one. Icom's own FIL sign does nothing in modes 8 and 10.
+static int filter_fits(void) {
+    unsigned mode = U8(VFO_HZ+4) >> 4;
+    return mode != 8 && mode != 10;
+}
+static unsigned knob_own(void) {
+    return U8(0x203e8503) && U8(0x203e8504) == KNOB_NOTCH && cw_state_anchor ? ext->knob_own : 0;
 }
 
-// MULTI held goes round: kHz, NR level, NB level, AUTO NOTCH (not in CW). With RIT or dTX Icom's own stays: the
-// offset is cleared. Any other function assigned to the knob is taken back, as Icom does.
+// MULTI held goes round: kHz, NR level, NB level, AUTO NOTCH (not in CW), FIL. With RIT or dTX Icom's own stays:
+// the offset is cleared. Any other function assigned to the knob is taken back, as Icom does.
 unsigned cw_knob_held(void) {
-    unsigned side = U8(0x203e84c0)>>3 & 1, to = 0;
+    unsigned side = U8(0x203e84c0)>>3 & 1, to = 0, own = 0;
     if (U8(0x203e8503)) {
         unsigned now = U8(0x203e8504);
         if (now == KNOB_NR) to = KNOB_NB;
-        else if (now == KNOB_NB && cw_state_anchor && notch_auto_fits()) to = KNOB_NOTCH;
+        else if (now == KNOB_NB && cw_state_anchor) own = notch_auto_fits() ? OWN_NOTCH : filter_fits() ? OWN_FIL : 0;
+        else if (knob_own() == OWN_NOTCH && filter_fits()) own = OWN_FIL;
+        if (own) to = KNOB_NOTCH;
     } else if (!((unsigned (*)(unsigned))0x2002ee0c)(side) && !((unsigned (*)(unsigned))0x2002e8e0)(side))
         to = KNOB_NR;
     if (!to) return ((unsigned (*)(void))0x2008313c)();
-    if (cw_state_anchor) ext->knob_notch = to == KNOB_NOTCH;
+    if (cw_state_anchor) ext->knob_own = own;
     *(volatile uint8_t *)0x203e8504 = to;
     *(volatile uint8_t *)0x203e8503 = 1;
     *(volatile uint8_t *)0x2038071f = 0;                // no value shown from before
@@ -251,16 +260,26 @@ unsigned cw_knob_held(void) {
 }
 
 // Icom's own menu has given the knob a function.
-void cw_knob_menu(void) { if (cw_state_anchor) ext->knob_notch = 0; }
+void cw_knob_menu(void) { if (cw_state_anchor) ext->knob_own = 0; }
 
-// A value is shown (or not) on the screen: for our notch it also says which, so that a change is drawn.
+// A value is shown (or not) on the screen: for our entries it also says which, so that a change is drawn.
 unsigned cw_knob_popup(unsigned visible) {
-    if (!visible || !knob_our_notch()) return visible;
+    unsigned own = knob_own();
+    if (own == OWN_FIL) *(volatile uint8_t *)0x204bab9c = SIGN_FIL;     // the sign's number in the screen's state
+    if (!visible || !own) return visible;
+    if (own == OWN_FIL) return 2 + (U8(VFO_HZ+4) & 15);
     return notch_auto_fits() && U8(0x203eb12e) == 1 ? 3 : 2;
 }
 
-// While a value of NR, NB or AUTO NOTCH is shown, the sign carries it alone. NB is 0..100 as Icom counts it.
+// What stands on the sign: its name FIL, or while a value is shown the value alone. NB is 0..100 as Icom counts it.
 unsigned cw_knob_value(const uint8_t *screen, char *out) {
+    if (screen[0x40] == SIGN_FIL) {
+        unsigned shown = screen[0x42];
+        out[0] = 'F'; out[1] = 'I'; out[2] = 'L';
+        out[3] = shown ? '1' + shown - 2 : 0;
+        out[4] = 0;
+        return shown ? 4 : 3;
+    }
     if (screen[0x40] == KNOB_NOTCH+5) {
         unsigned on = screen[0x42] == 3;
         const char *t = on ? "ON" : "OFF";
@@ -278,13 +297,19 @@ unsigned cw_knob_value(const uint8_t *screen, char *out) {
 }
 
 // The knob turned its assigned function: NR and NB come on with it and go off at 0. The notch is switched
-// on (to the right) and off.
+// on (to the right) and off; FIL goes one filter a step and stops at FIL1 and FIL3.
 unsigned cw_knob_turn(unsigned direction, unsigned steps) {
-    if (knob_our_notch()) {
+    if (knob_own() == OWN_NOTCH) {
         unsigned on = direction != 0, was = U8(0x203eb12e) == 1;
         if (!notch_auto_fits() || on == was) return 0;
         uint8_t set[2] = {0x41, on};                                                   // CAT 16 41
         cat(0x2001f510, set, 2);
+        return 1;
+    }
+    if (knob_own() == OWN_FIL) {
+        unsigned to = (U8(VFO_HZ+4) & 15) + (direction ? 1 : -1);
+        if (!filter_fits() || to > 2) return 0;
+        ((void (*)(unsigned, unsigned))0x20072468)(to, U8(0x203e84c0)>>3 & 1);   // as Icom's FIL sign does
         return 1;
     }
     unsigned changed = ((unsigned (*)(unsigned, unsigned))0x200b7c70)(direction, steps);
