@@ -2,24 +2,28 @@
 #define LINE_LOG
 #include "line.h"
 #include "cwlists.h"
-enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, FILTER_AT = 0x2e800, STATE_SIZE = 0x2eb00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, SEND_MS = 200, PICK_MS = 150, TX_MARK = 0x80,
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, FILTER_AT = 0x2e800, TEXTS_AT = 0x2eb00, STATE_SIZE = 0x2ee00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, K_FNAME = 10, K_FQTH, SEND_MS = 300, SLOT_CALL = 4, SLOT_EXTRA = 8, TEXT_MOST = 57, EDIT_TOP = 112, PICK_MS = 300, RFG_BANDS = 13, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
-       IO_LOAD = 1, IO_SAVE, IO_WORDS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, MY_LINES = 9,
-       GRID_X = 6, GRID_Y = 166, GRID_W = 36, GRID_H = 24, GRID_N = 13,
+       IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, MY_LINES = 9,
+       GRID_X = 6, GRID_Y = 150, GRID_W = 36, GRID_H = 22, GRID_N = 13, GRID_ROWS = 4,
        SLOTS = 4, SLOT_MS = 500, METER_MOST = 32, IDLE_MS = 1500, OVER_MS = 2200 };
 typedef struct {
     char call[CWQ_CALL+1], name[CWQ_NAME+1], qth[CWQ_QTH+1], rst[4], loc[7], land[CTY_NAME+1];  // published under the lock
-    char my_name[NAME_MAX+1], my_qth[QTH_MAX+1], edit[CWQ_QTH+1], tx[84];
+    char my_name[NAME_MAX+1], my_qth[QTH_MAX+1], edit[TEXT_MOST+1], tx[100];
     uint8_t ready, auto_on, rst_fixed, row, editing;
     volatile uint8_t io, clear_fields, tx_log, log_close;  // tx_log: characters sent, for the log
     uint8_t loaded, half, want_open, press, tx_on, tx_key, tx_len, tx_put, tx_echo, tx_left, rx_newline;
     uint32_t born, cw_at, cw_hz, press_at, slot_at, hz, commits, tx_seen, fresh_at;
     uint8_t peak[SLOTS], slot, level;       // S-meter: highest value in each half second, and now
-    uint16_t mean_sum;
+    uint16_t mean_sum, calm;                // calm: the S-meter smoothed, times 16, for page <3>
+    uint32_t calm_at;
     uint8_t mean_n, words_seen, calls_seen;
     volatile uint8_t words, calls, ai;      // counted by the worker: words read, changes of the call field; ai: FIX_ level
     char lead;
-    char file[128];
+    char file[192];
+    uint16_t rfg[RFG_BANDS];                // RF GAIN of every amateur band, plus 1; 0: none yet
+    uint8_t rfg_band, rfg_dirty;
+    uint32_t rfg_at;
     uint8_t narrow, narrow_mode, fil_back, m60_ready, m60_at, m60[3][0x24];
     uint32_t narrow_hz, retune_at, tried_at;
     volatile uint8_t unsaved, tries;       // own data and AI level changed but not on the card yet; tries to read them
@@ -27,17 +31,25 @@ typedef struct {
     uint8_t rx_min, rx_max, top;            // RX SPEED: places in rx_mins and rx_maxs; first line shown of page < 3 >
     uint8_t follow, fast;                   // send at the speed of the station; Icom's keyer runs at it now
     uint8_t more, extra_n, extra_at, extra_text;    // more: the other four buttons are shown (until the panel closes)
-    struct { char label[6], text[58]; } extra[4];   // their texts, from BUTTONS.TXT
     volatile uint8_t pick;                  // the operator touched a word: the worker shall keep it as the call
-    char touched[CWQ_CALL+1], picked[CWQ_CALL+1];
+    char touched[CWQ_CALL+1], picked[CWQ_CALL+1], picked_name[CWQ_NAME+1], picked_qth[CWQ_QTH+1];
+    volatile uint8_t bunsaved;              // a text was edited and BUTTONS.TXT has not been written since
+    uint8_t edit_slot, btries, bread, seen;  // bread: BUTTONS.TXT of the card is in memory; seen: slots it names
     uint16_t pick_x, pick_y;
     uint8_t edge, on60;                     // EDGE of 2..6 MHz before 60 m, 1..4, 0: not on 60 m; on60: 60 m now
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;
+typedef struct {
+    char tmpl[7][TEXT_MOST+1];              // own texts of CQ, RST, INFO, 73 and of the fields CALL, NAME, QTH; "": as delivered
+    char line_label[6], line_text[TEXT_MOST+1];     // the line of BUTTONS.TXT being read
+    struct { char label[6], text[TEXT_MOST+1]; } extra[4];  // the other four buttons, from BUTTONS.TXT
+} Texts;
+#define texts ((Texts *)(STATE_BASE+TEXTS_AT))
 #define ext ((Ext *)(STATE_BASE+EXT_AT))
 #define window ((Line *)(STATE_BASE+LINE_AT))
 #define lists ((Lists *)(STATE_BASE+LISTS_AT))
 _Static_assert(sizeof(Ext) <= LINE_AT-EXT_AT && LINE_AT+sizeof(Line) <= LISTS_AT && LISTS_AT+sizeof(Lists) <= QUEUE_AT && QUEUE_AT+QUEUE*12 <= LOG_AT, "allocation of STATE_SIZE in bridge.s");
+_Static_assert(TEXTS_AT+sizeof(Texts) <= STATE_SIZE, "allocation of STATE_SIZE in bridge.s");
 
 static void rx_page_copy(RxPage *to, const RxPage *from);
 static void rx_page_layout(RxPage *p);
@@ -119,6 +131,10 @@ static void meter_poll(uint32_t now) {
     if (raw > level) level = raw;  // The variable behind the S-meter on the screen.
     if (level > 255) level = 255;
     e->level = level;
+    if (now-e->calm_at >= 100) {            // a time constant of 1.6 s: the number can be read
+        e->calm_at = now;
+        e->calm = e->calm-e->calm/16+level;
+    }
     if (now-e->slot_at >= SLOT_MS) {
         e->slot = (e->slot+1)%SLOTS;
         e->peak[e->slot] = 0;
@@ -165,9 +181,9 @@ static void fields_of(const Cwq *q, const char **name, const char **qth) {
     const char *own = q->call[0] ? lists_find(lists, q->call) : 0;
     *name = q->name; *qth = q->qth;
     if (own) {                              // One of the operator's regular stations.
-        if (*own) *name = own;
+        if (*own && !(q->fixed & CWQ_FIXED_NAME)) *name = own;
         own += size_of(own)+1;
-        if (*own) *qth = own;
+        if (*own && !(q->fixed & CWQ_FIXED_QTH)) *qth = own;
     }
     const char *old_name, *old_qth;
     if (found_station(q->call, &old_name, &old_qth)) {  // Worked before: what the log knows and has not been heard now.
@@ -206,14 +222,18 @@ static void publish(void) {
 
 // Worker: the word touched in the RX window is the call now, whatever is recognised later.
 static void pick_poll(void) {
-    char call[CWQ_CALL+1];
+    char call[CWQ_CALL+1], name[CWQ_NAME+1], qth[CWQ_QTH+1];
     uint32_t status = lock();
-    unsigned due = ext->pick && !ext->clear_fields;
-    if (due) { put(call, ext->picked); ext->pick = 0; }
+    unsigned due = ext->clear_fields ? 0 : ext->pick;
+    if (due) { put(call, ext->picked); put(name, ext->picked_name); put(qth, ext->picked_qth); ext->pick = 0; }
     unlock(status);
     if (!due) return;
-    cwq_pick(&window->base, call);
-    cwq_pick(&window->view, call);
+    Cwq *const both[2] = {&window->base, &window->view};
+    for (unsigned i = 0; i < 2; ++i) {
+        if (due & 1) cwq_pick(both[i], call);
+        if (due & 2) cwq_set(both[i], CWQ_FIXED_NAME, name);
+        if (due & 4) cwq_set(both[i], CWQ_FIXED_QTH, qth);
+    }
     publish();
 }
 
@@ -421,25 +441,49 @@ static void tx_stop(void) {
     tx_over();
 }
 
-// BUTTONS.TXT, any pieces: LABEL=TEXT, * the station's call, @ the own one. Lines that begin with # are comments.
+// The texts of the buttons: * their call, & their name, ! their place, @ own call, $ own name, % own place, # report.
+static const char tx_names[] = "CQ\0\0\0RST\0\0INFO\0" "73\0\0\0CALL\0NAME\0QTH\0";
+static const char tx_default[7][16] = {"CQ CQ DE @ @ K", "* DE @ UR # # K", "NAME $ QTH % K", "* DE @ TU 73 SK", "* DE @ @ PSE K",
+                                       "R TNX & K", "R QTH ! K"};
+// CQ and the three fields are part of the program and send without a card; all other texts live on the card.
+static int tx_builtin(unsigned slot) { return slot == 0 || (slot >= SLOT_CALL && slot < SLOT_EXTRA); }
+static const char *tx_text_of(unsigned slot) {
+    return slot >= SLOT_EXTRA ? texts->extra[slot-SLOT_EXTRA].text : texts->tmpl[slot][0] || !tx_builtin(slot) ? texts->tmpl[slot] : tx_default[slot];
+}
+
+// BUTTONS.TXT, any pieces: LABEL=TEXT. Lines that begin with # are comments.
 static void extra_reset(void) {
     Ext *e = ext;
     e->extra_n = e->extra_at = e->extra_text = 0;
-    for (unsigned i = 0; i < 4; ++i) e->extra[i].label[0] = e->extra[i].text[0] = 0;
+    for (unsigned i = 0; i < 4; ++i) texts->extra[i].label[0] = texts->extra[i].text[0] = 0;
+    for (unsigned i = 0; i < 7; ++i) texts->tmpl[i][0] = 0;
+    e->seen = 0;
+}
+static void button_line(void) {
+    Ext *e = ext;
+    for (unsigned i = 0; i < 7; ++i)
+        if (!differs(texts->line_label, tx_names+5*i)) { put(texts->tmpl[i], texts->line_text); e->seen |= 1u << (i & 7); return; }
+    if (e->extra_n < 4) {
+        put(texts->extra[e->extra_n].label, texts->line_label);
+        put(texts->extra[e->extra_n].text, texts->line_text);
+        ++e->extra_n;
+    }
 }
 static void extra_feed(const char *s, unsigned n) {
     Ext *e = ext;
-    for (; n && e->extra_n < 4; --n, ++s) {
-        char c = *s >= 'a' && *s <= 'z' ? *s-32 : *s, *to = e->extra_text == 1 ? e->extra[e->extra_n].text : e->extra[e->extra_n].label;
+    for (; n; --n, ++s) {
+        char c = *s >= 'a' && *s <= 'z' ? *s-32 : *s;
         if (c == '\n') {
-            if (e->extra_text == 1) ++e->extra_n; else to[0] = 0;
+            if (e->extra_text == 1) button_line();
             e->extra_at = e->extra_text = 0;
         } else if (e->extra_text > 1 || (c == '#' && !(e->extra_at | e->extra_text))) {
             e->extra_text = 2;      // a comment
         } else if (c == '=' && !e->extra_text) {
             e->extra_text = 1;
             e->extra_at = 0;
-        } else if (((c >= '?' && c <= 'Z') || (c >= ',' && c <= '9') || c == ' ' || c == '*') && e->extra_at < (e->extra_text ? 57 : 5)) {
+            texts->line_text[0] = 0;
+        } else if (((c >= ' ' && c <= 'Z') || c == '^') && e->extra_at < (e->extra_text ? TEXT_MOST : 5)) {
+            char *to = e->extra_text ? texts->line_text : texts->line_label;
             to[e->extra_at++] = c;
             to[e->extra_at] = 0;
         }
@@ -447,16 +491,40 @@ static void extra_feed(const char *s, unsigned n) {
 }
 static unsigned first_button(void) { return ext->more ? K_MORE : K_CQ; }
 
+// "NAME " or "QTH " with nothing to follow it is left out.
+static char *drop_word(const char *from, char *p) {
+    if (p-from >= 5 && p[-5] == 'N' && p[-4] == 'A' && p[-3] == 'M' && p[-2] == 'E' && p[-1] == ' ') return p-5;
+    if (p-from >= 4 && p[-4] == 'Q' && p[-3] == 'T' && p[-2] == 'H' && p[-1] == ' ') return p-4;
+    return p;
+}
+static unsigned tx_expand(const char *t, const char *mine, const char *report) {
+    Ext *e = ext;
+    char *p = e->tx, *end = e->tx+sizeof e->tx-1;
+    for (; *t && p < end; ++t) {
+        const char *v = *t == '*' ? e->call : *t == '&' ? (e->name[0] ? e->name : "OM") : *t == '!' ? e->qth : *t == '@' ? mine
+                      : *t == '$' ? e->my_name : *t == '%' ? e->my_qth : *t == '#' ? report : 0;
+        if (v) {
+            if (!*v && (*t == '$' || *t == '%')) p = drop_word(e->tx, p);
+            while (*v && p < end) *p++ = *v++;
+        } else if (*t != ' ' || (p != e->tx && p[-1] != ' ')) *p++ = *t;    // no blank for a missing value
+    }
+    while (p != e->tx && p[-1] == ' ') --p;
+    *p = 0;
+    return p-e->tx;
+}
+
 static void tx_start(Session *s, unsigned key) {
     Ext *e = ext;
-    char mine[12], report[4], *p = e->tx;
-    if (!my_call(mine) || (key == K_INFO && !e->my_name[0] && !e->my_qth[0])) {
+    char mine[12], report[4];
+    if (!my_call(mine)) {
         s->own_page = PAGE_OWN;  // Show what is missing.
         return;
     }
+    unsigned slot = key >= K_FNAME ? SLOT_CALL+1+(key-K_FNAME) : key >= K_MORE ? SLOT_EXTRA+(key-K_MORE) : key == K_CALL ? SLOT_CALL : key-K_CQ;
+    const char *text = tx_text_of(slot);
     // A text memory (M1-M8) being keyed shares Icom's Morse generator.
-    const char *text = key >= K_MORE ? e->extra[key-K_MORE].text : "-";
-    if (!*text || (key == K_CALL && !e->call[0]) || (KEYER_FLAGS & 0x80) || (U8(0x20380237) & 0x80)) return;
+    if (!*text || (key == K_CALL && !e->call[0]) || (key == K_FQTH && !e->qth[0]) || (KEYER_FLAGS & 0x80) || (U8(0x20380237) & 0x80)) return;
+    if (key == K_INFO && !differs(text, tx_default[2]) && !e->my_name[0] && !e->my_qth[0]) return;    // nothing to tell
     sent_report(report);
     if (!report[0]) put(report, "599");
     if (key == K_CQ) {  // A new contact: forget the last station and its strength.
@@ -464,29 +532,12 @@ static void tx_start(Session *s, unsigned key) {
         clear_fields();
         unlock(status);
     }
-    if (key >= K_MORE) {
-        for (; *text && p < e->tx+sizeof e->tx-13; ++text) {
-            if (*text == '*') p = put(p, e->call);
-            else if (*text == '@') p = put(p, mine);
-            else if (*text != ' ' || (p != e->tx && p[-1] != ' ')) *p++ = *text;    // no blank for a missing call
-        }
-        *p = 0;
-    } else if (key == K_INFO) {
-        if (e->my_name[0]) p = put(put(put(p, "NAME "), e->my_name), " ");
-        if (e->my_qth[0]) p = put(put(put(p, "QTH "), e->my_qth), " ");
-        p = put(p, "K");
-    } else {
-        if (key == K_CQ) p = put(p, "CQ CQ ");
-        else if (e->call[0]) p = put(put(p, e->call), " ");
-        p = put(put(p, "DE "), mine);
-        if (key == K_CALL || key == K_CQ) p = put(put(put(p, " "), mine), key == K_CQ ? " K" : " PSE K");
-        else if (key == K_RST) p = put(put(put(put(put(p, " UR "), report), " "), report), " K");
-        else p = put(p, " TU 73 SK");
-    }
-    e->tx_len = p - e->tx;
+    e->tx_len = tx_expand(text, mine, report);
+    if (!e->tx_len) return;
     if (key != K_CQ && e->call[0]) keyer_follow();
     if (key != K_CQ) contact_begin();
-    if (key == K_RST) put(contact->sent, report);
+    for (const char *t = text; *t; ++t)
+        if (*t == '#') put(contact->sent, report);
     e->tx_put = e->tx_echo = e->tx_left = 0;
     e->tx_seen = U32(0x20381e08);
     e->tx_key = key;

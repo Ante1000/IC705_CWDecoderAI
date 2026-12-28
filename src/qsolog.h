@@ -64,14 +64,16 @@ static void stamp(const uint8_t bcd[7], char date[9], char time[7]) {
     }
 }
 
-static const char *band_name(unsigned mhz) {
-    static const struct { uint8_t from, to; char name[5]; } bands[] = {
+static const struct { uint8_t from, to; char name[5]; } bands[] = {
         {1, 2, "160m"}, {3, 4, "80m"}, {5, 5, "60m"}, {7, 7, "40m"}, {10, 10, "30m"}, {14, 14, "20m"}, {18, 18, "17m"}, {21, 21, "15m"},
         {24, 24, "12m"}, {28, 29, "10m"}, {50, 53, "6m"}, {144, 147, "2m"}, {220, 255, "70cm"}};
+_Static_assert(sizeof bands/sizeof *bands == RFG_BANDS, "one RF GAIN for every band");
+static int band_index(unsigned mhz) {          // -1: not an amateur band
     unsigned band = mhz > 429 ? 220 : mhz > 219 ? 0 : mhz;
-    for (unsigned i = 0; i < sizeof bands/sizeof *bands; ++i) if (band >= bands[i].from && band <= bands[i].to) return bands[i].name;
-    return "";
+    for (unsigned i = 0; i < RFG_BANDS; ++i) if (band >= bands[i].from && band <= bands[i].to) return i;
+    return -1;
 }
+static const char *band_name(unsigned mhz) { int i = band_index(mhz); return i < 0 ? "" : bands[i].name; }
 
 // Worker: the fields as they are now become a record.
 static void contact_format(void) {

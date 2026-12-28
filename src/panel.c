@@ -258,13 +258,14 @@ static unsigned peak_pitch(const uint8_t *levels, unsigned bin);
 static unsigned pitch_bin(unsigned pitch);
 #include "bands.h"
 
-static const char grid_keys[] = "QWERTYUIOP789ASDFGHJKL-456ZXCVBNM./0123";
+static const char grid_keys[] = "QWERTYUIOP789ASDFGHJKL-456ZXCVBNM./0123*&!@$%#?=,'^:";
+_Static_assert(sizeof grid_keys == GRID_N*GRID_ROWS+1, "four full rows of keys");
 
 static unsigned send_key(unsigned x, unsigned y) {
     if (ext->editing)
         return 0;
-    if (y >= TITLE_TOP && y < TITLE_TOP+21 && x < 125)
-        return K_CALL;
+    if (y >= TITLE_TOP && y < TITLE_TOP+21 && x < 306)
+        return x < 125 ? K_CALL : x < 197 ? K_FNAME : K_FQTH;
     if (browse_wide() || x < BTN_X-1 || x >= BTN_X+2*BTN_DX || y < BTN_Y || y >= BTN_Y+2*BTN_DY)
         return 0;
     return first_button() + (x >= BTN_X+BTN_DX-1) + 2*(y >= BTN_Y+BTN_DY-1);
@@ -298,6 +299,73 @@ static int my_touch(unsigned col, unsigned y) {
     return 1;
 }
 
+static void word_take(void);
+static void wake_worker(void);
+// A short touch on a field or a button: its content in the editor.
+static void open_editor(unsigned key) {
+    Ext *e = ext;
+    uint32_t status = lock();
+    if (key == K_CALL) e->editing = EDIT_F_CALL, put(e->edit, e->call);
+    else if (key == K_FNAME) e->editing = EDIT_F_NAME, put(e->edit, e->name);
+    else if (key == K_FQTH) e->editing = EDIT_F_QTH, put(e->edit, e->qth);
+    else {
+        e->editing = EDIT_BTN;
+        e->edit_slot = key >= K_MORE ? SLOT_EXTRA+(key-K_MORE) : key-K_CQ;
+        put(e->edit, tx_text_of(e->edit_slot));
+    }
+    unlock(status);
+}
+
+static unsigned edit_most(void) {
+    const Ext *e = ext;
+    switch (e->editing) {
+    case EDIT_FIND: return CWQ_CALL;
+    case EDIT_LOG: return field_most[browse->field];
+    case EDIT_NAME: return NAME_MAX;
+    case EDIT_QTH: return QTH_MAX;
+    case EDIT_F_CALL: return CWQ_CALL;
+    case EDIT_F_NAME: return CWQ_NAME;
+    case EDIT_F_QTH: return CWQ_QTH;
+    default: return TEXT_MOST;
+    }
+}
+
+// OK in the editor. 0: not accepted, the editor stays.
+static int edit_done(void) {
+    Ext *e = ext;
+    if (e->editing >= EDIT_LOG && e->editing <= EDIT_FIND) return browse_edited(e->edit);
+    if (e->editing == EDIT_NAME || e->editing == EDIT_QTH) {
+        put(e->editing == EDIT_NAME ? e->my_name : e->my_qth, e->edit);
+        save_settings();
+    } else if (e->editing == EDIT_F_CALL) {
+        if (e->edit[0]) {
+            put(e->touched, e->edit);
+            word_take();
+        } else {                            // An empty call: all fields are forgotten, as by CQ.
+            uint32_t status = lock();
+            clear_fields();
+            unlock(status);
+            wake_worker();
+        }
+    } else if (e->editing == EDIT_F_NAME || e->editing == EDIT_F_QTH) {
+        const int name = e->editing == EDIT_F_NAME;
+        uint32_t status = lock();
+        put(name ? e->picked_name : e->picked_qth, e->edit);
+        put(name ? e->name : e->qth, e->edit);
+        e->pick |= name ? 2 : 4;
+        e->hz = U32(0x20380714);
+        unlock(status);
+        wake_worker();
+    } else if (e->edit_slot >= SLOT_EXTRA) {
+        put(texts->extra[e->edit_slot-SLOT_EXTRA].text, e->edit);
+        e->bunsaved = 1; e->btries = 0;
+    } else {                                // CQ emptied or as delivered: the built-in text again. Others: as typed.
+        put(texts->tmpl[e->edit_slot], !tx_builtin(e->edit_slot) || differs(e->edit, tx_default[e->edit_slot]) ? e->edit : "");
+        e->bunsaved = 1; e->btries = 0;
+    }
+    return 1;
+}
+
 static int edit_touch(unsigned col, unsigned x, unsigned y) {
     Ext *e = ext;
     unsigned n = size_of(e->edit), c = 0;
@@ -307,18 +375,16 @@ static int edit_touch(unsigned col, unsigned x, unsigned y) {
         if (col == 2) e->edit[0] = 0;
         if (col == 4) {
             while (n && e->edit[n-1] == ' ') e->edit[--n] = 0;
-            if (e->editing >= EDIT_LOG) {
-                if (!browse_edited(e->edit)) return 0;
-            } else {
-                put(e->editing == EDIT_NAME ? e->my_name : e->my_qth, e->edit);
-                save_settings();
-            }
+            if (!edit_done()) return 0;
         }
         if (col > 2) e->editing = 0;
-    } else if (x >= GRID_X && x < GRID_X+GRID_N*GRID_W && y >= GRID_Y && y < GRID_Y+3*GRID_H) {
+    } else if (x >= GRID_X && x < GRID_X+GRID_N*GRID_W && y >= GRID_Y && y < GRID_Y+GRID_ROWS*GRID_H) {
         c = grid_keys[(x-GRID_X)/GRID_W + GRID_N*((y-GRID_Y)/GRID_H)];
+        if (e->editing != EDIT_BTN)         // The signs that stand for values belong to the texts of the buttons.
+            for (const char *p = "*&!@$%#^"; *p; ++p)
+                if (c == *p) return 0;
     } else return 0;
-    if (c && n < (e->editing == EDIT_FIND ? CWQ_CALL : e->editing == EDIT_LOG ? field_most[browse->field] : e->editing == EDIT_NAME ? NAME_MAX : QTH_MAX) && (n || c != ' ')) {
+    if (c && n < edit_most() && (n || c != ' ')) {
         e->edit[n] = c;
         e->edit[n+1] = 0;
     }
@@ -330,9 +396,10 @@ static void touch_done(void) {
     request_refresh();
 }
 
-static void next_width(Session *s) {  // Wide > Auto > narrow at the CW PITCH setting
+// Wide > Auto > fixed: the fixed filter freezes the tone AUTO is on (without one: the CW PITCH setting).
+static void next_width(Session *s) {
     unsigned next = s->filter_mode == FILTER_FIX ? FILTER_WIDE : s->filter_mode+1;
-    decoder_setting(s, next, next == FILTER_FIX ? cw_pitch() : 0);
+    decoder_setting(s, next, next != FILTER_FIX ? 0 : s->tracked_hz ? s->tracked_hz : cw_pitch());
     touch_done();
 }
 
@@ -379,7 +446,7 @@ static void word_take(void) {
         ++e->calls;                         // its report is measured from here
     }
     e->hz = U32(0x20380714);
-    e->pick = 1;
+    e->pick |= 1;
     unlock(status);
     wake_worker();
 }
@@ -405,9 +472,15 @@ unsigned cw_lab_touch(void) {
         int blank = !up && !no_position;
         if (blank && s->touch != TOUCH_IDLE && ++s->blank_touch_polls < 2)
             return 1;
-        if (s->touch == TOUCH_HOLD)
-            end_hold_touch(s, hold_elapsed(s->hold_started));
+        if (s->touch == TOUCH_WORD && hold_now()-ext->press_at < PICK_MS) {
+            end_hold_touch(s, 0);           // a short touch of the received text: HOLD on or off
+            ((void (*)(unsigned))0x2007d3e0)(1);
+        }
         if (s->touch == TOUCH_BW) next_width(s);
+        if (s->touch == TOUCH_SEND && ext->press && !ext->editing && hold_now()-ext->press_at < SEND_MS) {
+            open_editor(ext->press);                                // a short touch
+            touch_done();
+        }
         if (ext->press) {
             ext->press = 0;
             request_refresh();
@@ -425,17 +498,16 @@ unsigned cw_lab_touch(void) {
         s->touch = TOUCH_OTHER;
         return 1;
     }
-    int stock_touch = y < TITLE_TOP;
+    int stock_touch = y < (ext->editing ? EDIT_TOP : TITLE_TOP);    // the editor reaches above the panel
     unsigned side = U8(0x20380569);  // Stock side-panel ID, before the next LCD frame.
-    stock_touch |= side == 18 ? x < AF_RIGHT && y >= AF_TOP : side && x >= MULTI_LEFT;
-    stock_touch |= U8(0x203804a6) && U8(0x203804a7) == 1 && x >= TWIN_LEFT && x < TWIN_RIGHT &&
+    stock_touch |= !ext->editing && (side == 18 ? x < AF_RIGHT && y >= AF_TOP : side && x >= MULTI_LEFT);
+    stock_touch |= !ext->editing && U8(0x203804a6) && U8(0x203804a7) == 1 && x >= TWIN_LEFT && x < TWIN_RIGHT &&
                    y >= TWIN_TOP && y < TWIN_BOTTOM;
     // A gesture starting in the stock UI stays there until release.
     if (s->touch == TOUCH_STOCK || (s->touch == TOUCH_IDLE && stock_touch)) {
         s->touch = TOUCH_STOCK;
         return 0;
     }
-    int hold_key = x >= HOLD_X && x < HOLD_X+KEY_W && y >= SET_Y && y < SET_Y+KEY_H;
     unsigned key = send_key(x, y);
     if (s->touch == TOUCH_SEND) {
         if (key != ext->press || hold_now()-ext->press_at >= SEND_MS) {
@@ -449,9 +521,13 @@ unsigned cw_lab_touch(void) {
         unsigned dx = x > ext->pick_x ? x-ext->pick_x : ext->pick_x-x, dy = y > ext->pick_y ? y-ext->pick_y : ext->pick_y-y;
         if (dx > 16 || dy > 16) {
             s->touch = TOUCH_OTHER;
-        } else if (hold_now()-ext->press_at >= PICK_MS) {
+        } else if (hold_elapsed(ext->press_at)) {       // held for 1 s: CLR
             s->touch = TOUCH_OTHER;
+            end_hold_touch(s, 1);
+            touch_done();
+        } else if (ext->touched[0] && hold_now()-ext->press_at >= PICK_MS) {
             word_take();
+            ext->touched[0] = 0;                        // once; the touch goes on towards CLR
             touch_done();
         }
     } else if (s->touch == TOUCH_BW) {
@@ -463,13 +539,6 @@ unsigned cw_lab_touch(void) {
                 narrow_on(s);
                 touch_done();
             }
-        }
-    } else if (s->touch == TOUCH_HOLD) {
-        if (!hold_key) {
-            s->touch = TOUCH_OTHER;
-        } else if (hold_elapsed(s->hold_started)) {
-            end_hold_touch(s, 1);
-            s->touch = TOUCH_OTHER;
         }
     } else if (s->touch == TOUCH_IDLE) {
         s->touch = TOUCH_OTHER;
@@ -501,13 +570,13 @@ unsigned cw_lab_touch(void) {
             accepted = browse_touch(col, row_at(y), x);
         } else if (s->own_page && ((col > 0 && col < 4) || (x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM-1))) {
             accepted = my_touch(col, y);
-        } else if (!s->own_page && x < 287 && y >= TITLE_TOP+21 && y < BODY_BOTTOM) {  // a word held for 150 ms: the call
+        } else if (!s->own_page && x < 287 && y >= TITLE_TOP+16 && y < BODY_BOTTOM) {
+            // The received text. A short touch: HOLD on or off. A word held for 300 ms: the call. 1 s: CLR.
             accepted = 0;
-            if (word_at(x, y, ext->touched)) {
-                ext->pick_x = x; ext->pick_y = y;
-                ext->press_at = hold_now();
-                s->touch = TOUCH_WORD;
-            }
+            if (y < TITLE_TOP+21 || !word_at(x, y, ext->touched)) ext->touched[0] = 0;
+            ext->pick_x = x; ext->pick_y = y;
+            ext->press_at = hold_now();
+            s->touch = TOUCH_WORD;
         } else if (col == 4) {  // BW: short = next width, 500 ms = narrow; from narrow any press goes back
             if (ext->narrow) {
                 narrow_off(s, 1);
@@ -528,9 +597,6 @@ unsigned cw_lab_touch(void) {
             unsigned hz = 300 + ((x-FALL_X)*95 + (FFT_W-1)/2)/(FFT_W-1)*10;
             if (ext->narrow) width_auto(s);
             else decoder_setting(s, FILTER_FIX, hz);
-        } else if (hold_key && !s->own_page) {
-            s->hold_started = hold_now();
-            s->touch = TOUCH_HOLD;
         } else {
             accepted = 0;
         }
@@ -612,6 +678,28 @@ static void edge_poll(void) {
     e->unsaved = 1;
 }
 
+// RF GAIN is remembered for every amateur band and comes back with the band.
+static void rfg_poll(uint32_t now) {
+    Ext *e = ext;
+    if (!e->loaded && (U8(0x20380172)-3u < 2 || now-gps->begun < 8000)) return;    // the card's values first
+    if (e->io) return;
+    if (e->rfg_dirty && now-e->rfg_at > 3000) e->rfg_dirty = 0, e->unsaved = 1;    // written once the knob rests
+    int band = band_index(U32(0x20380714)/1000000);
+    if (band < 0) { e->rfg_band = 0; return; }      // outside the amateur bands: left as it is
+    unsigned gain = U8(0x203eb11a);
+    if (e->rfg_band != band+1) {                    // another band: its own value comes back
+        e->rfg_band = band+1;
+        if (e->rfg[band] && e->rfg[band] != gain+1) {
+            *(volatile uint8_t *)0x203eb11a = e->rfg[band]-1;
+            ((void (*)(void))0x200b6c24)();         // Icom's "RF GAIN changed"
+        }
+    } else if (e->rfg[band] != gain+1) {
+        e->rfg[band] = gain+1;
+        e->rfg_dirty = 1;
+        e->rfg_at = now;
+    }
+}
+
 // Every main-loop pass, panel open or not.
 static void qso_poll(Session *s) {
     Ext *e = ext;
@@ -635,9 +723,14 @@ static void qso_poll(Session *s) {
         e->tried_at = now;
         e->io = IO_SAVE;
     }
+    if (e->bunsaved && e->bread && !e->io && now-e->tried_at > 1500) {       // never before the card was read
+        e->tried_at = now;
+        e->io = IO_BUTTONS;
+    }
     gps_poll(now);
     swr_poll(now);
     edge_poll();
+    rfg_poll(now);
     if (e->io || e->log_close)
         wake_worker();
     if (s->active) {
@@ -1040,6 +1133,14 @@ static void track_pitch(Spectrum *s, const uint8_t *levels) {
 static int partner_read(void) { return finder->locked && session->filter_mode == FILTER_AUTO && !lock_near(spectrum->pitch); }
 
 // C:\\IC-705\\CWQSO.TXT: NAME=, QTH=, AUTO=, RST599= ... TIME= (gpstime.h), one per line. Runs on the worker thread.
+// After BUTTONS.TXT of the card: RST, INFO and 73 that it does not name are added to it as delivered.
+static void buttons_complete(void) {
+    Ext *e = ext;
+    for (unsigned i = 1; i < 4; ++i)
+        if (!(e->seen >> i & 1)) { put(texts->tmpl[i], tx_default[i]); e->bunsaved = 1; e->btries = 0; }
+    e->bread = 1;
+}
+
 // The word lists of the card: IC-705\\CWDICT\\*.TXT, plain text. Without them only a few abbreviations are known.
 static void load_words(int card) {
     static const char names[] = "ABBREV\0  PREFIX\0  WORDS\0   NAMES\0   PLACES\0  COUNTRY\0 STATIONS\0BUTTONS";
@@ -1048,8 +1149,9 @@ static void load_words(int card) {
     lists_init(lists);
     l->blind = 0;
     extra_reset();
-    static const char buttons[] = "AGN?=PSE AGN AGN K\nQRZ?=QRZ? DE @ K\nQSL=* DE @ R R QSL TNX K\nRIG=RIG IC705 K\n";
-    extra_feed(buttons, sizeof buttons-1);
+    static const char names_only[] = "AGN?=\nQRZ?=\nQSL=\nRIG=\n";            // without a card: labels, no texts
+    static const char delivered[] = "AGN?=PSE AGN AGN K\nQRZ?=QRZ? DE @ K\nQSL=* DE @ R R QSL TNX K\nRIG=RIG IC705 K\n";
+    if (!ext->bunsaved || !ext->bread) extra_feed(names_only, sizeof names_only-1);
     for (unsigned i = 0; i < 8; ++i) {
         char path[40], piece[128];
         unsigned count = 0;
@@ -1058,9 +1160,14 @@ static void load_words(int card) {
         if (!card || U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(path, 0, &fd)) {
             if (!i) fix_builtin(&l->fix);
             if (i == 2) l->blind = 1;       // Without the words only the spacing can be judged.
+            if (i == 7 && card && U8(0x20380172)-3u < 2) {      // a card without the file: it is written as delivered
+                extra_reset();
+                extra_feed(delivered, sizeof delivered-1);
+                buttons_complete();
+            }
             continue;
         }
-        if (i == 7) extra_reset();
+        if (i == 7) { if (ext->bunsaved && ext->bread) { ((int (*)(int))0x2023ffc8)(fd); continue; } extra_reset(); }
         do {
             count = 0;
             if (((int (*)(int, void *, unsigned, unsigned *))0x2023ffe4)(fd, piece, sizeof piece, &count) || count > sizeof piece)
@@ -1072,7 +1179,7 @@ static void load_words(int card) {
         } while (count == sizeof piece);
         if (i < 5) fix_feed(&l->fix, "\n", 1);
         else if (i == 5) lists_country(lists, "\n", 1);
-        else if (i == 7) extra_feed("\n", 1);
+        else if (i == 7) { extra_feed("\n", 1); buttons_complete(); }
         else lists_station(lists, &l->fix, "\n", 1);
         ((int (*)(int))0x2023ffc8)(fd);
     }
@@ -1081,11 +1188,38 @@ static void load_words(int card) {
     l->base.known_name = l->view.known_name = known_name;
 }
 
+// An edited text: the whole file is written anew, a line at a time.
+static void buttons_file(void) {
+    Ext *e = ext;
+    static const char head[] = "# LABEL=TEXT  * call  & name  ! QTH  @ my call  $ my name  % my QTH  # report\r\n";
+    int fd;
+    if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)("C:\\IC-705\\CWDICT\\BUTTONS.TXT", 0x201, &fd)) {
+        if (++e->btries > 5) e->bunsaved = 0;      // no card, or no folder CWDICT on it: kept until power off
+        return;
+    }
+    e->bunsaved = 0;
+    unsigned bad = 0;
+    for (unsigned i = 0; i < 12; ++i) {
+        const char *label = i < 1 ? 0 : i < 8 ? tx_names+5*(i-1) : texts->extra[i-8].label;
+        const char *text = i < 1 ? 0 : i < 8 ? texts->tmpl[i-1] : texts->extra[i-8].text;
+        char *p = e->file;
+        if (!i) p = put(p, head);
+        else if (*label && (i >= 8 || *text || !tx_builtin(i-1))) p = put(put(put(put(p, label), "="), text), "\r\n");
+        else continue;
+        unsigned count = 0;
+        ((int (*)(int, void *, unsigned, unsigned *))0x2023fffc)(fd, e->file, p-e->file, &count);
+        bad |= count != (unsigned)(p-e->file);
+    }
+    ((int (*)(int))0x2023ffc8)(fd);
+    if (bad) e->bunsaved = 1;
+}
+
 static void settings_file(void) {
     Ext *e = ext;
     unsigned saving = e->io == IO_SAVE, count = 0;
     char *p = e->file;
     int fd;
+    if (e->io == IO_BUTTONS) { buttons_file(); e->io = 0; return; }
     if (!saving) {
         // Reading the lists begins the text again: a second time only if they are missing and nothing has been received.
         if (e->io == IO_WORDS || !e->tries || (window->blind && !window->one.n && !window->shown_n)) load_words(e->io == IO_LOAD);
@@ -1113,6 +1247,12 @@ static void settings_file(void) {
         }
         p = put(p, "\r\nEDGE=");
         *p++ = '0'+e->edge;
+        p = put(p, "\r\nRFG=");
+        for (unsigned i = 0; i < RFG_BANDS; ++i) {
+            unsigned v = e->rfg[i];
+            *p++ = v ? "0123456789ABCDEF"[(v-1) >> 4] : '-';
+            *p++ = v ? "0123456789ABCDEF"[(v-1) & 15] : '-';
+        }
         p = put(p, "\r\n");
     }
     if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(
@@ -1135,9 +1275,17 @@ static void settings_file(void) {
     e->file[count] = 0;
     p = e->file;
     uint32_t last = 0;
-    for (unsigned i = 0; i < 11; ++i) {
+    for (unsigned i = 0; i < 12; ++i) {
         while (*p && *p != '=') ++p;
         if (!*p++) break;
+        if (i == 11) {              // RFG: two hex digits a band, -- where none is known
+            for (unsigned band = 0; band < RFG_BANDS && p[0] >= ' ' && p[1] >= ' '; ++band, p += 2) {
+                unsigned hi = p[0] <= '9' ? p[0]-'0' : p[0]-'A'+10, lo = p[1] <= '9' ? p[1]-'0' : p[1]-'A'+10;
+                if (hi < 16 && lo < 16) e->rfg[band] = hi*16+lo+1;
+            }
+            e->rfg_band = 0;        // the value of this band is set now
+            break;
+        }
         char *to = i ? e->my_qth : e->my_name;
         unsigned n = 0;
         for (; (unsigned char)*p >= ' '; ++p) {
@@ -1412,16 +1560,18 @@ static void draw_strip(const Session *s) {
     put(field[3], ext->rst);
     unlock(status);
     sent_report(field[4]);
-    if (!field[1][0]) put(field[1], "OM");
+    unsigned no_name = !field[1][0];
+    if (no_name) put(field[1], "OM");
     for (unsigned i = 0; i < 5; ++i)
-        draw_fit(field[i], field_x[i]+4, TITLE_TOP+12, field_x[i+1]-field_x[i]-8, 14,
-                   i == 2 && land ? 0x909090ff : i < 3 ? WHITE : i == 3 ? RGB_RX : RGB_TX);  // grey: the country
+        draw_fit(field[i], field_x[i]+4, TITLE_TOP+12, field_x[i+1]-field_x[i]-8-(i == 2 && s->held ? 12 : 0), 14,
+                   (i == 2 && land) || (i == 1 && no_name) ? 0x909090ff : i < 3 ? WHITE : i == 3 ? RGB_RX : RGB_TX);  // grey: the country, or no name yet
+    if (s->held) draw_fit("H", field_x[3]-13, TITLE_TOP+12, 11, 14, RGB_TX);    // HOLD: the received text stands still
 }
 
 static void draw_buttons(void) {
     static const char names[] = "CQ\0\0\0RST\0\0INFO\0" "73";
     for (unsigned i = 0; i < 4; ++i) {
-        const char *name = ext->more ? ext->extra[i].label : names+5*i;
+        const char *name = ext->more ? texts->extra[i].label : names+5*i;
         unsigned x = BTN_X+BTN_W/2+(i&1)*BTN_DX, y = BTN_Y+22+(i>>1)*BTN_DY;
         draw_center(name, size_of(name), x, y, 14, 15);
     }
@@ -1431,8 +1581,8 @@ static void draw_my_page(void) {
     static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0NOISE REJECT";
     const Ext *e = ext;
     char mine[12], low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
-    meter[12] = '0'+s_unit(e->level, 1);
-    digits(meter+18, e->level);
+    meter[12] = '0'+s_unit(e->calm/16, 1);
+    digits(meter+18, e->calm/16);
     digits(low+2, rx_mins[e->rx_min]);
     digits(high+2, rx_maxs[e->rx_max]);
     const char *const values[] = {my_call(mine) ? mine : "- (SET > My Station)", e->my_name, e->my_qth,
@@ -1511,19 +1661,23 @@ static void draw_log_keys(void) {
 
 static void draw_edit(void) {
     const Ext *e = ext;
-    unsigned name = e->editing == EDIT_NAME, n = size_of(e->edit);
-    const char *title = e->editing == EDIT_FIND ? "FIND CALL" : e->editing == EDIT_LOG ? field_name[browse->field] : name ? "MY NAME" : "MY QTH";
-    draw_line(title, size_of(title), 9, TITLE_TOP+12, 14);
-    const unsigned left = e->editing == EDIT_FIND ? 120 : 90;
-    draw_line(e->edit, n, left, TITLE_TOP+12, 14);
-    for (unsigned i = 0, x = left*64; i <= n; ++i) {
-        if (i == n) draw_line("|", 1, x>>6, TITLE_TOP+12, 14);
-        x += receive_advance(e->edit[i])*15 >> 4;  // 14/15 of the size-15 advance
+    static const char btn_names[] = "MY NAME\0   MY QTH\0    ?\0         FIND CALL\0 CALL\0      NAME\0      QTH";
+    const char *title = e->editing == EDIT_LOG ? field_name[browse->field] : e->editing == EDIT_BTN ?
+        (e->edit_slot >= SLOT_EXTRA ? texts->extra[e->edit_slot-SLOT_EXTRA].label : tx_names+5*e->edit_slot) : btn_names+11*(e->editing-1);
+    draw_line(title, size_of(title), 9, EDIT_TOP+13, 12);
+    if (e->editing == EDIT_BTN) {
+        static const char legend[] = "*=CALL &=NAME !=QTH  @=MY CALL $=MY NAME %=MY QTH #=RST";
+        draw_line(legend, sizeof legend-1, 60, EDIT_TOP+13, 11);
     }
+    unsigned from = 0, n = size_of(e->edit), wide = 0;
+    for (unsigned i = 0; i < n; ++i) wide += receive_advance(e->edit[i])*15 >> 4;
+    while (wide > 456*64) wide -= receive_advance(e->edit[from++])*15 >> 4;     // a long text: its end is shown
+    draw_line(e->edit+from, n-from, 9, EDIT_TOP+31, 14);
+    draw_line("|", 1, 9+(wide>>6), EDIT_TOP+31, 14);
     const char *key = grid_keys;
-    for (unsigned y = 0; y < 3; ++y)
+    for (unsigned y = 0; y < GRID_ROWS; ++y)
         for (unsigned x = 0; x < GRID_N; ++x)
-            draw_center(key++, 1, GRID_X+GRID_W/2+x*GRID_W, GRID_Y+17+y*GRID_H, 15, 15);
+            draw_center(key++, 1, GRID_X+GRID_W/2+x*GRID_W, GRID_Y+16+y*GRID_H, 15, 15);
     draw_key("DEL", 3, 0, 15);
     draw_key("SPACE", 5, 1, 15);
     draw_key("CLEAR", 5, 2, 15);
@@ -1602,7 +1756,7 @@ void cw_lab_draw(void) {
         draw_key("DOWN", 4, 3, 15);
     } else {
         draw_key("< 1 >", 5, 0, 15);
-        draw_key("HOLD/CLR", 8, 1, 15);
+        draw_key("-", 1, 1, 15);
         draw_center(ext->more ? "BACK" : "MORE", 4, 48+3*KEY_STEP, SET_Y+20, 15, 15);
         static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;
@@ -1759,9 +1913,11 @@ void cw_rtx_draw(void) {
                        warn[] = {.55f, .1f, .1f, 1};
     const unsigned lit = ext->tx_on ? ext->tx_key : ext->press;
     if (ext->editing) {
-        fill_rect(background, 0, TITLE_TOP+16, WIDTH, PANEL_BOTTOM-TITLE_TOP-16);
-        fill_rect(border, GRID_X-1, GRID_Y-1, GRID_N*GRID_W+1, 3*GRID_H+1);
-        for (unsigned y = 0; y < 3; ++y)
+        fill_rect(background, 0, TITLE_TOP, WIDTH, PANEL_BOTTOM-TITLE_TOP);
+        fill_rect(edge, 1, EDIT_TOP, WIDTH-2, TITLE_TOP-EDIT_TOP-1);
+        fill_rect(title, 3, EDIT_TOP+2, WIDTH-6, TITLE_TOP-EDIT_TOP-5);
+        fill_rect(border, GRID_X-1, GRID_Y-1, GRID_N*GRID_W+1, GRID_ROWS*GRID_H+1);
+        for (unsigned y = 0; y < GRID_ROWS; ++y)
             for (unsigned x = 0; x < GRID_N; ++x)
                 fill_rect(title, GRID_X+x*GRID_W, GRID_Y+y*GRID_H, GRID_W-1, GRID_H-1);
     } else if (browse_wide()) {
@@ -1778,6 +1934,8 @@ void cw_rtx_draw(void) {
     if (!ext->editing) {
         if (lit == K_CALL)
             fill_rect(hot, 2, TITLE_TOP, field_x[1]-3, 16);
+        if (lit == K_FNAME || lit == K_FQTH)
+            fill_rect(hot, field_x[1+lit-K_FNAME]+1, TITLE_TOP, field_x[2+lit-K_FNAME]-field_x[1+lit-K_FNAME]-1, 16);
         for (unsigned i = 1; i < 6; ++i)
             fill_rect(border, field_x[i], TITLE_TOP+1, 1, 14);
         fill_rect(edge, SAVE_X, TITLE_TOP+1, SAVE_W, 14);
@@ -1810,6 +1968,8 @@ void cw_rtx_draw(void) {
     }
     if (left)
         blit_cw_rect(target, 0, TITLE_TOP, left, AF_TOP);
+    if (ext->editing)
+        blit_cw_rect(target, 0, EDIT_TOP, WIDTH, TITLE_TOP);
     // Match stock copy/restore ordering; the original final finish precedes VDC submit.
     // The next original frame creates its text objects in the offscreen context.
     ((Select)0x20195290)(offscreen, 18);

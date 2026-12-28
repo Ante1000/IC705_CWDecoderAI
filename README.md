@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.6** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.7** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -21,9 +21,17 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 - **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
 - Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
+- The bottom row: `< 1 >` (next page), a key marked `-` that has no function for now, the correction level, `MORE` and `BW`.
+
+### RX window
+| Touch | What it does |
+|---|---|
+| short | **HOLD:** the text stands still and an orange `H` shows at the end of the country field. Touch again to go on; what was received meanwhile appears |
+| on a word, kept for 0.3 s | puts the word into the call sign field |
+| kept for 1 s, anywhere | **CLR:** clears the text and the fields |
 
 ### Correction levels
-The key between `HOLD/CLR` and `MORE` steps through:
+The third key of the bottom row steps through:
 
 | Key | What it does |
 |---|---|
@@ -43,28 +51,31 @@ The **first reading** listens through a window of 30 ms. For a weak signal of up
 
 **Calls that run together** are separated: `E70NE70NK` gives `E70N`, and `S58MUPSEK` gives `S58MU` if that call has just been read or stands behind `DE` or `CQ`.
 
-**Touch a word in the RX window for 150 ms** to put it into the call sign field. Only letters, digits and `/` are taken; signs such as `~` for an unread letter and prosigns are left out. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
+**A word touched in the RX window for 0.3 s** becomes the call sign. Only letters, digits and `/` are taken; signs such as `~` for an unread letter and prosigns are left out. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
 
 ### Filling in the fields
 - **Call sign:** after `DE`, `CQ`, in front of `TEST`, or when repeated. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
-- **Name:** after `NAME` or `OP`, and listed names after `TNX`, `DR`, `GE` ... A word of the QSO language (`OP AT WORK`) is a name only when sent twice. Until a name is known the field shows `OM`.
+- **Name:** after `NAME` or `OP`, and listed names after `TNX`, `DR`, `GE` ... A word of the QSO language (`OP AT WORK`) is a name only when sent twice. Until a name is known the field shows `OM` in grey.
 - **QTH:** place or locator; until then the country from the prefix, in grey. Places that begin with a short word (`ST MALO`, `LA ROCHELLE`) are read whole. A locator counts after `LOC`, `GRID`, `QRA` or `QTH`, or when sent twice.
 - **Report received:** `599`, `5NN`, `57N`, `5 N N`, `5NN5NN` ..., after `RST`, `UR` or `RPRT`, or on its own as in `5NN TU`; shown in figures. A report that nothing announces is taken at once when it is `599`, any other (`559`) only when sent twice, because noise makes them.
-- **Report sent:** from the S-meter, averaged while the station is being received, and corrected for a reduced RF gain (see [below](#main-screen)). The `RST` button sends `599` if there is no value yet.
+- **Report sent:** from the S-meter, averaged while the station is being received, and corrected for a reduced RF gain (see [below](#main-screen)). The `RST` button sends `599` if there is no value yet. Page `< 3 >` shows the S-meter smoothed, so the figure can be read.
+- **Typed by you:** a short touch of the call sign, name or QTH field opens it for editing. What you type stays; the decoder does not overwrite it.
 - **Regular stations:** name and QTH from your own list on the card.
 
 ### Sending
-Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whether the radio transmits or only the sidetone is heard.
+**Hold a button or a field for 0.3 s** to send its text once; touch again to stop. BK-IN decides, as usual, whether the radio transmits or only the sidetone is heard. A **short touch** opens the text in a small window with the keyboard under it, to change it on the radio.
 
-| Touch | Sends |
-|---|---|
-| call sign field | `SP9ABC DE MYCALL MYCALL PSE K` |
-| `CQ` | `CQ CQ DE MYCALL MYCALL K` (also clears the fields) |
-| `RST` | `SP9ABC DE MYCALL UR 579 579 K` |
-| `INFO` | `NAME ... QTH ... K` |
-| `73` | `SP9ABC DE MYCALL TU 73 SK` |
+| Hold | Sends, as delivered | Where the text is |
+|---|---|---|
+| call sign field | `SP9ABC DE MYCALL MYCALL PSE K` | in the program |
+| name field | `R TNX PETER K` (no name: `R TNX OM K`) | in the program |
+| QTH field | `R QTH LYON K` (empty field: nothing) | in the program |
+| `CQ` | `CQ CQ DE MYCALL MYCALL K` (also clears the fields) | in the program |
+| `RST` | `SP9ABC DE MYCALL UR 579 579 K` | on the card |
+| `INFO` | `NAME ... QTH ... K` (nothing until your name or QTH is entered) | on the card |
+| `73` | `SP9ABC DE MYCALL TU 73 SK` | on the card |
 
-**`MORE`** shows four further buttons, `BACK` returns to the ones above. They always start with the main set. Their labels and texts are in `IC-705/CWDICT/BUTTONS.TXT` on the card, one `LABEL=TEXT` in each line; `*` stands for the station's call, `@` for your own. As delivered:
+**`MORE`** shows four further buttons, `BACK` returns to the ones above. They always start with the main set. As delivered:
 
 | Button | Sends |
 |---|---|
@@ -72,6 +83,14 @@ Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whet
 | `QRZ?` | `QRZ? DE MYCALL K` |
 | `QSL` | `SP9ABC DE MYCALL R R QSL TNX K` |
 | `RIG` | `RIG IC705 K` |
+
+**Texts on the card** are in `IC-705/CWDICT/BUTTONS.TXT`, one `LABEL=TEXT` in each line; you can edit them there or on the radio. **Without a card** only `CQ` and the three fields send. In a text these signs are replaced:
+
+| Sign | Is replaced by |
+|---|---|
+| `*` `&` `!` | the station's call sign, name (`OM` if unknown), QTH |
+| `@` `$` `%` | your call sign, name, QTH |
+| `#` | the report sent |
 
 **`SEND SPEED`** on page `< 3 >`: `KEY SPEED` as set on the radio, or `AS RECEIVED`: the buttons then send at the speed of the station (8-40 WPM; `CQ` always at `KEY SPEED`). The radio's own `KEY SPEED` setting is not changed.
 
@@ -92,7 +111,7 @@ The higher the setting, the cleaner the rhythm of the dots and dashes has to be.
 
 **In pauses** the second reading may see letters in noise. A word of `E`, `T`, `I`, `S`, `A`, `N`, `M` in which the first reading has not found a single letter is dropped, and so are such letters stuck to the `K` or `TU` at the end of an over (`PSE KEEE` becomes `PSE K`). This holds at every level.
 
-MYCALL comes from `SET > My Station`. Name and QTH are entered on page `< 3 >` (press key `< 1 >` twice) with a QWERTY keyboard.
+MYCALL comes from `SET > My Station`; while it is missing, a sending touch opens page `< 3 >`. Your own name and QTH are entered on page `< 3 >` (press key `< 1 >` twice) with a QWERTY keyboard.
 
 ### BW key
 In `Auto` the decoder looks for the tone of the station, then follows it in steps of 10 Hz. Pauses do not move the cursor; it goes to another station only if that one is clearly stronger, or after 10 s without the first. Once a call has been read `Lock` is shown: the cursor stays with the tone of that station, and noise and a stronger station beside it are ignored. It has no time limit, because the station may send again.
@@ -101,7 +120,7 @@ In `Auto` the decoder looks for the tone of the station, then follows it in step
 
 The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ` and when the width is changed with `BW`. After a turn of the VFO it returns when the call has been read once more.
 
-- **Short:** `Wide`, `Auto`, or a narrow filter at your `CW PITCH`.
+- **Short:** `Wide`, `Auto`, or a fixed narrow filter. The fixed filter **freezes the frequency that `Auto` is on** and shows it in Hz; if `Auto` has no tone yet, it uses your `CW PITCH`.
 - **Held 0.5 s: `Narrow`:** switches to `FIL2` and retunes the VFO so that the station sits exactly on `CW PITCH`. Touching `BW` or leaving the decoder returns to `FIL1` and the previous width; touching the audio waterfall returns to `FIL1` and `Auto`.
 
 ### Front keys
@@ -133,6 +152,8 @@ A **short touch of the frequency digits** does not switch the tuning step, so it
 
 How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` than for `P.AMP`. The areas of `P.AMP`, `NB` and `NR` reach a third higher than the indicators; above `AGC` is the clock. With the wide spectrum scope, where the frequency stands in this place, these keys do nothing.
 
+- **RF gain is remembered for each amateur band** (160 m to 70 cm) and comes back when you change to that band. It is kept on the SD card; without a card until power-off.
+- **`SIDE TONE`** is the fourth place of the knob menu in CW (push `MULTI`): Icom's `Side Tone Level`, the same as in `KEYER > EDIT/SET > CW-KEY SET`. The buttons of the decoder use it too.
 - **RF gain below 100 %** is shown in orange beside the S-meter in place of Icom's `RFG`, for example `RF 80%`. At 100 % the place is empty.
 - **The S-meter is corrected for the RF gain**, on the screen and in the report sent. It follows measurements on one radio: a signal of S9 at 100 % reads S1 at 50 %, one of S9+20 dB reads S1 at 30 %. That is about 1 dB for each percent. What falls below the reduced sensitivity stays S0. The squelch works as before.
 - **`HI SWR!`** in red while transmitting with an SWR of 4 or more, as Icom's own SWR meter measures it. With the small S-meter it stands right above the meter (in place of `COMP`), with the large one right behind the bar. It needs three readings in a row and goes out 1.5 s after the last one, so it does not flicker between the letters. On the call sign screens of D-STAR (`DR`) with the small S-meter there is no room for it.
@@ -219,7 +240,7 @@ Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in
 | File | Contents |
 |---|---|
 | `STATIONS.TXT` | your regular stations: `CALL;NAME;QTH` |
-| `BUTTONS.TXT` | the four buttons behind `MORE`: `LABEL=TEXT` |
+| `BUTTONS.TXT` | the texts of the buttons: `RST`, `INFO`, `73` and the four behind `MORE` |
 | `COUNTRY.TXT` | countries by prefix |
 | `PREFIX.TXT` | valid prefixes |
 | `ABBREV.TXT`, `WORDS.TXT` | abbreviations, equipment, words |
@@ -297,22 +318,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.6.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.7.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.6.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.7.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.6.dat`.
-5. The start screen shows `A CWL6.8.6` or `B CWL6.8.6`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.7.dat`.
+5. The start screen shows `A CWL6.8.7` or `B CWL6.8.7`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.6.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.7.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

@@ -14,5 +14,7 @@ typedef struct {
 void cwq_reset(Cwq *q);          /* new frequency / CLR: keeps mycall and dictionary */
 void cwq_char(Cwq *q, char c);   /* every decoded character, ' ' ends a word */
 void cwq_pick(Cwq *q, const char *call); /* the operator's choice: stays until cwq_reset */
+enum { CWQ_FIXED_CALL = 1, CWQ_FIXED_NAME = 2, CWQ_FIXED_QTH = 4 };
+void cwq_set(Cwq *q, int which, const char *s); /* name or place typed by the operator; "": the decoder's again */
 int cwq_is_call(const char *s);
 #endif

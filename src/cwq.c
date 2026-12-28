@@ -97,7 +97,7 @@ static int marked(const char *w) {
 
 static void add_call(Cwq *q, const char *c, int pts, int strong) {
     int i, at = -1, low = 0, cur = -1, n = len(c);
-    if (q->fixed) return;
+    if (q->fixed & CWQ_FIXED_CALL) return;
     /* read first as DF40ABFK, now as DF40ABF: it was a K stuck to it, for hardly any call has four letters behind the figure */
     if (n > 4 && alpha(c[n-3])) for (i = 0; i <= n; i++) if (i == n ? q->call[i] == 'K' && !q->call[i+1] : c[i] != q->call[i]) { if (i == n) q->call[n] = 0, q->changed = 1; break; }
     if (same(c, q->mycall) || extends(q->mycall, c) || extends(c, q->mycall)) return;
@@ -118,7 +118,7 @@ static void add_call(Cwq *q, const char *c, int pts, int strong) {
     if (at == cur || q->cand[at].score < 3) return;
     int other = cur >= 0 && !close_to(q->call, c) && !extends(q->call, c);
     if (cur < 0 || more || q->cand[at].score > q->cand[cur].score || (other && strong && q->cand[at].score >= 5)) {
-        if (other) { q->name[0] = q->qth[0] = q->rst[0] = q->loc[0] = 0; q->name_hits = q->name_known = 0; }
+        if (other) { q->name[0] = q->qth[0] = q->rst[0] = q->loc[0] = 0; q->name_hits = q->name_known = q->fixed = 0; }
         copy(q->call, c, CWQ_CALL);
         q->changed = 1;
     }
@@ -250,6 +250,7 @@ static int plain(const char *w, int lo, int hi) {
 }
 static void put_name(Cwq *q, const char *w) {
     int c = q->known_name ? q->known_name(w) : 0, k = c > 0;
+    if (q->fixed & CWQ_FIXED_NAME) return;
     if (odd_name(q, w) || (c < 0 && !same(w, q->prev[0]))) return;           /* OP AT WORK */
     if (same(w, q->name)) { if (q->name_hits < 9) q->name_hits++; return; }
     if (q->name[0] && (q->name_known > k || (q->name_known == k && q->name_hits > 1))) return;
@@ -347,7 +348,7 @@ static void word(Cwq *q) {
     else if (x == X_SOFT) {                                    /* TNX PETER, GE DR PETER: only a listed name, and not the operator's own */
         q->expect = X_NONE;
         if (plain(w, 3, CWQ_NAME) && !same(w, q->myname) && q->known_name && q->known_name(w) > 0 && (!q->name[0] || (!q->name_hits && !q->name_known))) {
-            if (!same(w, q->name)) { copy(q->name, w, CWQ_NAME); q->changed = 1; }
+            if (!(q->fixed & CWQ_FIXED_NAME) && !same(w, q->name)) { copy(q->name, w, CWQ_NAME); q->changed = 1; }
             q->name_hits = q->name_known = 0;
         }
     }
@@ -365,13 +366,13 @@ static void word(Cwq *q) {
     } else if (x == X_QTHL) {
         q->expect = X_NONE;
         int l = len(q->prev[0]);
-        if (plain(w, 3, 15) && l + 1 + n <= CWQ_QTH) {
+        if (!(q->fixed & CWQ_FIXED_QTH) && plain(w, 3, 15) && l + 1 + n <= CWQ_QTH) {
             copy(q->qth, q->prev[0], 2); q->qth[l] = ' '; copy(q->qth + l + 1, w, 15); q->changed = 1;
             q->expect = X_QTH2;
         }
     } else if (x == X_QTH) {
         q->expect = plain(w, 2, 2) && !(w[0] == 'B' && w[1] == 'K') ? X_QTHL : X_NONE;
-        if (plain(w, 3, 15) && !(w[0] == 'B' && w[1] == 'K')) {
+        if (!(q->fixed & CWQ_FIXED_QTH) && plain(w, 3, 15) && !(w[0] == 'B' && w[1] == 'K')) {
             int l = len(w), i = 0;
             while (i < l && q->qth[i] == w[i]) i++;
             if (i < l || (q->qth[l] && q->qth[l] != ' ')) { copy(q->qth, w, 15); q->changed = 1; }
@@ -380,7 +381,7 @@ static void word(Cwq *q) {
     } else if (x == X_QTH2) {
         q->expect = X_NONE;
         int l = len(q->qth);
-        if (plain(w, 3, 15) && !close_to(w, q->prev[0]) && same(q->qth, q->prev[0]) && l + 1 + len(w) <= CWQ_QTH) {
+        if (!(q->fixed & CWQ_FIXED_QTH) && plain(w, 3, 15) && !close_to(w, q->prev[0]) && same(q->qth, q->prev[0]) && l + 1 + len(w) <= CWQ_QTH) {
             q->qth[l] = ' '; copy(q->qth + l + 1, w, 15); q->changed = 1;
         }
     } else if (x == X_RST) q->expect = X_NONE;
@@ -409,11 +410,17 @@ void cwq_char(Cwq *q, char c) {
 void cwq_pick(Cwq *q, const char *c) {
     if (!close_to(q->call, c) && !extends(q->call, c) && !extends(c, q->call)) {
         q->name[0] = q->qth[0] = q->rst[0] = q->loc[0] = 0;
-        q->name_hits = q->name_known = 0;
+        q->name_hits = q->name_known = q->fixed = 0;
     }
     copy(q->call, c, CWQ_CALL);
-    q->fixed = q->changed = 1;
+    q->fixed |= CWQ_FIXED_CALL; q->changed = 1;
     q->joined = 0;
+}
+void cwq_set(Cwq *q, int which, const char *s) {
+    if (which == CWQ_FIXED_NAME) { copy(q->name, s, CWQ_NAME); q->name_hits = s[0] ? 9 : 0; q->name_known = s[0] != 0; }
+    else copy(q->qth, s, CWQ_QTH);
+    q->fixed = s[0] ? q->fixed | which : q->fixed & ~which;
+    q->changed = 1;
 }
 void cwq_reset(Cwq *q) {
     char *p = (char *)q;
