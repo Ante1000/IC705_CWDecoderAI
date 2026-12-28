@@ -1563,9 +1563,10 @@ static void draw_strip(const Session *s) {
     unsigned no_name = !field[1][0];
     if (no_name) put(field[1], "OM");
     for (unsigned i = 0; i < 5; ++i)
-        draw_fit(field[i], field_x[i]+4, TITLE_TOP+12, field_x[i+1]-field_x[i]-8-(i == 2 && s->held ? 12 : 0), 14,
+        draw_fit(field[i], field_x[i]+4, TITLE_TOP+12, field_x[i+1]-field_x[i]-8, 14,
                    (i == 2 && land) || (i == 1 && no_name) ? 0x909090ff : i < 3 ? WHITE : i == 3 ? RGB_RX : RGB_TX);  // grey: the country, or no name yet
-    if (s->held) draw_fit("H", field_x[3]-13, TITLE_TOP+12, 11, 14, RGB_TX);    // HOLD: the received text stands still
+    // Switched off: an orange H at the end of the country field during HOLD (the frame below shows it instead).
+    // if (s->held) draw_fit("H", field_x[3]-13, TITLE_TOP+12, 11, 14, RGB_TX);
 }
 
 static void draw_buttons(void) {
@@ -1912,6 +1913,13 @@ void cw_rtx_draw(void) {
                        row[] = {.157f, .275f, .43f, 1},
                        warn[] = {.55f, .1f, .1f, 1};
     const unsigned lit = ext->tx_on ? ext->tx_key : ext->press;
+    if (session->held && !session->own_page && !ext->editing) {    // HOLD: an orange frame around the standing text
+        static const float still[] = {.9f, .55f, 0, 1};
+        fill_rect(still, 2, TITLE_TOP+16, 286, 1);
+        fill_rect(still, 2, BODY_BOTTOM-1, 286, 1);
+        fill_rect(still, 2, TITLE_TOP+16, 1, BODY_BOTTOM-TITLE_TOP-16);
+        fill_rect(still, 287, TITLE_TOP+16, 1, BODY_BOTTOM-TITLE_TOP-16);
+    }
     if (ext->editing) {
         fill_rect(background, 0, TITLE_TOP, WIDTH, PANEL_BOTTOM-TITLE_TOP);
         fill_rect(edge, 1, EDIT_TOP, WIDTH-2, TITLE_TOP-EDIT_TOP-1);

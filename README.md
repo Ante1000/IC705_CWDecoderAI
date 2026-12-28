@@ -26,7 +26,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 ### RX window
 | Touch | What it does |
 |---|---|
-| short | **HOLD:** the text stands still and an orange `H` shows at the end of the country field. Touch again to go on; what was received meanwhile appears |
+| short | **HOLD:** the text stands still and an orange frame shows around the RX window. Touch again to go on; what was received meanwhile appears |
 | on a word, kept for 0.3 s | puts the word into the call sign field |
 | kept for 1 s, anywhere | **CLR:** clears the text and the fields |
 
