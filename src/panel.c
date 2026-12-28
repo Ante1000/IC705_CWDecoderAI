@@ -293,6 +293,10 @@ static int my_touch(unsigned col, unsigned y) {
         else if (e->row == 6) do e->rx_min = e->rx_min == sizeof rx_mins-1 ? 0 : e->rx_min+1; while (!rx_limits_fit());
         else if (e->row == 8) e->reject = "\2\3\1\0"[e->reject & 3];      // AUTO, LOW, NORMAL, HIGH
         else if (e->row == 9) scan_toggle(session);
+        else if (e->row == 10) {
+            ((void (*)(unsigned))0x2008014c)(CW_KEY_SET);       // Icom's own list: key type, paddle, side tone ...
+            return 1;
+        }
         else do e->rx_max = e->rx_max == sizeof rx_maxs-1 ? 0 : e->rx_max+1; while (!rx_limits_fit());
         save_settings();
     } else return 0;
@@ -807,8 +811,9 @@ static void qso_poll(Session *s) {
         live_popup() || (e->loaded ? e->io : now-e->born < 9000)) {
         e->cw_at = now;
     } else if (now-e->cw_at >= 300) {
+        unsigned asked = e->want_open == 3;
         e->want_open = 0;
-        if (e->auto_on)
+        if (e->auto_on || asked)
             cw_open_panel();
     }
 }
@@ -843,7 +848,8 @@ void cw_lab_input(void) {
             tx_stop();
             narrow_off(session, 1);
             ext->editing = ext->press = 0;
-            ext->want_open = !exit;
+            // Back from Icom's CW-KEY SET, opened from the Settings, the decoder returns even with AUTO DECODER off.
+            ext->want_open = U8(0x203e84c9) == CW_KEY_SET ? 3 : !exit;
             ext->log_close = 1;
             ext->cw_hz = U32(0x20380714);
             uint32_t status = lock();
@@ -866,20 +872,6 @@ void cw_lab_input(void) {
     }
 }
 
-extern volatile uint8_t cw_picker_choice;
-
-static void cw_picker_to_keyer(void) {
-    ((void (*)(void))0x200cd90c)();  // Original selector close.
-    if (cw_mode())
-        ((void (*)(unsigned))0x2008014c)(13);
-}
-
-static void cw_picker_to_decode(void) {
-    ((void (*)(void))0x200cd90c)();
-    if (cw_mode() && STATE_BASE)
-        cw_open_panel();
-}
-
 static void cw_open_panel(void) {
     // Close the original lower-screen application through its own teardown.
     ((void (*)(void))0x200f1a10)();
@@ -891,20 +883,12 @@ static void cw_open_panel(void) {
     ((void (*)(unsigned))0x200eff48)(0);
 }
 
-int cw_picker_select(void) {
-    ((void (*)(void (*)(void)))0x200cd8c0)(cw_picker_choice ? cw_picker_to_decode : cw_picker_to_keyer);
-    return 2;
-}
-
-void cw_picker_open(void) {
-    if (!cw_mode() || !STATE_BASE) {
-        ((void (*)(unsigned))0x2008014c)(13);
-        return;
-    }
-    ((void (*)(unsigned))0x200eff48)(0);
-    // IDs above 47 do not have their close policy copied by the stock opener.
-    *(volatile uint16_t *)0x203e1b1a = 0x0202;
-    ((void (*)(unsigned, unsigned))0x200cd70c)(277, 0xffff);
+// MENU > KEYER: straight to the decoder. Icom's KEYER screen is gone; CW-KEY SET is reached from the Settings.
+// A menu item's function returns the sound of the key press: Icom's 1 is the ordinary beep.
+int cw_menu_decode(void) {
+    if (cw_mode() && STATE_BASE)
+        cw_open_panel();
+    return 1;
 }
 
 // Caller holds the lock. Both capture and the worker see a TX request even
@@ -1629,7 +1613,7 @@ static void draw_buttons(void) {
 }
 
 static void draw_my_page(void) {
-    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0NOISE REJECT\0SCAN 80m";
+    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0NOISE REJECT\0SCAN 80m\0    CW-KEY SET";
     const Ext *e = ext;
     char mine[12], low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
     meter[12] = '0'+s_unit(e->calm/16, 1);
@@ -1643,7 +1627,7 @@ static void draw_my_page(void) {
                                   e->reject ? e->reject == 1 ? "NORMAL" : e->reject == 2 ? "LOW" : "HIGH" :
                                   // where AUTO has it now: 50 is NORMAL, 100 is HIGH
                                   !window->au.up ? "Auto (50)" : window->au.up == 1 ? "Auto (75)" : "Auto (100)",
-                                  night->state ? "ON" : "OFF"};
+                                  night->state ? "ON" : "OFF", "OPEN"};
     for (unsigned i = 0, first = e->top; i < MY_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
         draw_line(label, size_of(label), 9, 178+14*i, 12);

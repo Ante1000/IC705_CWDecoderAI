@@ -2,21 +2,6 @@
 .arm
 .text
 
-.ifdef CW_MERGED_ENTRY
-.balign 4
-.global cw_picker_choice
-cw_picker_choice:
-    .word 0
-
-.global cw_picker_empty_row
-cw_picker_empty_row:
-    movw r0, #65535
-    cmp r5, r0
-    ldreq pc, =0x200ce31c @ Preserve the blank marker without indexing the table at 0xffff.
-    cmp r5, #71         @ Reissue the stock comparison for real rows.
-    ldr pc, =0x200cddf0
-.endif
-
 .macro save
     push {r0-r4, lr}
     mrs r4, cpsr
@@ -183,30 +168,16 @@ cw_sim_boot:
 .ltorg
 .global cw_open_entry
 cw_open_entry:
-    ldr pc, =cw_picker_open
+    ldr pc, =cw_menu_decode
 .global cw_work_entry
 cw_work_entry:
     ldr pc, =cw_lab_work
 .ltorg
-.section .fix.2036cbe0,"ax"
-    ldr pc, [pc, #-4]
-    .word cw_picker_select
 .section .fix.2036cdc8,"ax"
     ldr pc, [pc, #-4]
     .word cw_lab_work
 
 .text
-@ 0x200cdd94, the number of the open selector window: Icom reads its low byte
-@ only (and shows the title that belongs to it), KEYER / CW DECODE is 277.
-.balign 4
-.global cw_window_bridge
-cw_window_bridge:
-    ldrh r2, [r5]
-    cmp r2, #276
-    andls r2, r2, #0xff
-    ldr pc, =0x200cdd98
-.ltorg
-
 @ 0x200845c0, Icom's change of band: ours first.
 .balign 4
 .global cw_band_bridge
