@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.6** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.7** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -100,7 +100,7 @@ The **first reading** listens through a window of 30 ms. For a weak signal of up
 
 | Setting | Hidden |
 |---|---|
-| `Auto` (default) | moves between `NORMAL` and `HIGH` by itself |
+| `Auto` (default) | moves between `NORMAL` and `HIGH` by itself; the page shows where it is: `Auto (50)` as `NORMAL`, `Auto (100)` as `HIGH`, `Auto (75)` between |
 | `LOW` | runs of `E`, `T`, `I` |
 | `NORMAL` | also long runs with `A`, `N`, `M`, `S` |
 | `HIGH` | also any run of three or more such letters that holds no word of the lists |
@@ -154,7 +154,7 @@ A **short touch of the frequency digits** does not switch the tuning step, so it
 How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` than for `P.AMP`. The areas of `P.AMP`, `NB` and `NR` reach a third higher than the indicators; above `AGC` is the clock. With the wide spectrum scope, where the frequency stands in this place, these keys do nothing.
 
 - **RF gain is remembered for each amateur band** (160 m to 70 cm) and comes back when you change to that band. It is kept on the SD card; without a card until power-off.
-- **`MULTI` held** gives the knob the NR level: the sign at the top right reads `NR Level` instead of `kHz`, grey like it, and turning the knob changes the level. Held again, the knob is back to what it did. While `RIT` or `∆TX` is on, holding it clears the offset, as before.
+- **`MULTI` held** goes round: `kHz` → `NR LEV` → `NB LEV` → `NOTCH` → `kHz`. The signs at the top right are grey. With `NR LEV` or `NB LEV` the knob changes that level (`NB` 0 to 100), and while it turns, an orange sign shows the value alone. **A turn switches `NR` or `NB` on; `NB` turned down to 0 is switched off.** `NOTCH` here is the automatic notch: turned right it is `ON` (the screen shows `AN`), turned left `OFF`; the manual notch is never switched on by it. In CW and RTTY Icom has no automatic notch, so the step is left out there. The same holds for these two functions when you give them to the knob through Icom's own menu. While `RIT` or `∆TX` is on, holding clears the offset, as before.
 - **`SIDE TONE`** is the fourth place of the knob menu in CW (push `MULTI`): Icom's `Side Tone Level`, the same as in `KEYER > EDIT/SET > CW-KEY SET`. The buttons of the decoder use it too.
 - **Supply voltage**, for example `8.2V`, right of the battery symbol, as Icom's `Vd` meter measures it. Green; orange when the battery symbol is red or empty, or the radio is about to switch off for lack of voltage. It is not shown while `USB COM`, `T1`-`T8` or `M1`-`M8` stands in this place.
 - **RF gain below 100 %** is shown in orange beside the S-meter in place of Icom's `RFG`, for example `RF 80%`. At 100 % the place is empty.
@@ -321,22 +321,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.6.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.7.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.6.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.7.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.6.dat`.
-5. The start screen shows `A CWL6.8.6` or `B CWL6.8.6`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.7.dat`.
+5. The start screen shows `A CWL6.8.7` or `B CWL6.8.7`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.6.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.7.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

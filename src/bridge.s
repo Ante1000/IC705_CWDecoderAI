@@ -392,7 +392,72 @@ cw_clock_dot_bridge:
     ldrne ip, =cw_clock_dot
     blxne ip
     ldrb r0, [r4, #0x40]
-    pop {r3, pc}
+    ldrb r3, [r4, #0x42]
+    cmp r3, #0
+    beq 1f
+    cmp r0, #11                 @ a value of NB, NR or our notch: the orange picture of RF PWR carries it
+    cmpne r0, #14
+    beq 2f
+    cmp r0, #15
+    bne 1f
+    cmp r3, #2                  @ 1: Icom's manual notch, which keeps its own window
+    blo 1f
+2:  mov r0, #5
+1:  pop {r3, pc}
+.global cw_popup_bridge             // r4 as above; r0: Icom's long window with a value is to be drawn
+cw_popup_bridge:
+    ldrb r0, [r4, #0x42]
+    ldrb ip, [r4, #0x40]
+    cmp ip, #11
+    cmpne ip, #14
+    moveq r0, #0                @ not for NB and NR
+    cmp ip, #15                 @ nor for our notch
+    bxne lr
+    cmp r0, #2
+    movhs r0, #0
+    bx lr
+.global cw_badge_text_bridge        // in the painter of the sign: r2 its text, r3 the length, r5 the screen's state
+cw_badge_text_bridge:
+    ldr r2, [sp, #0x20]
+    ldrb ip, [r5, #0x42]
+    cmp ip, #0
+    bxeq lr
+    ldrb ip, [r5, #0x40]
+    cmp ip, #11
+    cmpne ip, #14
+    beq 1f
+    cmp ip, #15
+    bxne lr
+    ldrb ip, [r5, #0x42]
+    cmp ip, #2
+    bxlo lr
+1:  push {r0, r1, r4, lr}
+    mov r0, r5
+    add r1, sp, #16+0x1c        @ a word of the painter's frame that is no longer read
+    ldr ip, =cw_knob_value
+    blx ip
+    mov r3, r0
+    add r2, sp, #16+0x1c
+    pop {r0, r1, r4, pc}
+.global cw_knob_state_bridge        // r0: a value is shown, r1: the screen's state
+cw_knob_state_bridge:
+    push {r1, lr}
+    ldr ip, =cw_knob_popup
+    blx ip
+    pop {r1, lr}
+    strb r0, [r1, #0x42]
+    bx lr
+.global cw_knob_menu_bridge         // Icom's menu gives the knob a function
+cw_knob_menu_bridge:
+    strb r5, [r4, #0x44]
+    push {r0-r3, ip, lr}
+    ldr ip, =cw_knob_menu
+    blx ip
+    pop {r0-r3, ip, pc}
+.global cw_knob_turn_bridge
+cw_knob_turn_bridge:
+    ldr pc, =cw_knob_turn
+.ltorg
 .global cw_clock_set_bridge
 cw_clock_set_bridge:
     push {r4, lr}

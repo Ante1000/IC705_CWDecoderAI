@@ -1628,7 +1628,9 @@ static void draw_my_page(void) {
                                   e->rst_fixed ? "599" : meter, e->auto_on ? "ON (CW)" : "OFF",
                                   e->follow ? "AS RECEIVED" : "KEY SPEED",
                                   e->rx_min ? low : "Auto", e->rx_max ? high : "Auto",
-                                  e->reject ? e->reject == 1 ? "NORMAL" : e->reject == 2 ? "LOW" : "HIGH" : "Auto"};
+                                  e->reject ? e->reject == 1 ? "NORMAL" : e->reject == 2 ? "LOW" : "HIGH" :
+                                  // where AUTO has it now: 50 is NORMAL, 100 is HIGH
+                                  !window->au.up ? "Auto (50)" : window->au.up == 1 ? "Auto (75)" : "Auto (100)"};
     for (unsigned i = 0, first = e->top; i < MY_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
         draw_line(label, size_of(label), 9, 178+14*i, 12);

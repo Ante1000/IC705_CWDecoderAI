@@ -22,20 +22,6 @@ unsigned cw_key_mpad(void) { return key(0x20084a00, FN(cw_band_up), 0x2008485c);
 unsigned cw_key_scan(void) { return key(0x200e8114, FN(cw_band_down), 0x200e7cf0); }
 unsigned cw_key_call(void) { return key(0x20083f14, FN(cw_band_register), FN(cw_call_held)); }
 
-// MULTI held. Icom: with RIT or dTX it clears the offset, with a function assigned to the knob it takes it back.
-// Otherwise nothing was left to do: now the knob gets the NR level, until it is held again.
-const char cw_nr_level[] = "NR Level";          // the sign at the top right, in the place of Icom's "NR LEV"
-unsigned cw_knob_held(void) {
-    unsigned side = U8(0x203e84c0)>>3 & 1;
-    if (!U8(0x203e8503) && !((unsigned (*)(unsigned))0x2002ee0c)(side) && !((unsigned (*)(unsigned))0x2002e8e0)(side)) {
-        U8(0x203e8504) = 9;                     // Icom's number of the NR level among the knob's functions
-        U8(0x203e8503) = 1;
-        U8(0x203806f7) |= 0x40;                 // the screen is to be updated
-        return 1;
-    }
-    return ((Action)(uintptr_t)0x2008313c)();
-}
-
 // MAIN DIAL Auto TS. Icom's own measurement calls the dial fast only from 585 steps a second, kept up for a second: no hand
 // turns it so. Here 100 steps a second for 0.1 s are enough, 220 are very fast.
 // Low: the smaller step of Icom's two (twice); High: the larger one (five times) when very fast, else the smaller;

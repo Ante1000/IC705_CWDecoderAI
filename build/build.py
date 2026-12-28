@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.6.patch.
+"""Compile src/ and write patch/cwl6.8.7.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -104,10 +104,13 @@ def image(stock):
             if w+o in edits: new4[o:o+2]=struct.pack('<H',edits[w+o])
         put(w,bytes(new4),old4)
     put(0x2015b638,bl(0x2015b638,sym['cw_usb_place_bridge']),h('f8379fe5'))
-    # MULTI held gives the knob the NR level; its sign says "NR Level".
+    # MULTI held: the NR level on the knob, then the NB level, then AUTO NOTCH. Their signs are grey,
+    # and in place of Icom's long window a turn shows the number alone on the orange sign.
     put(0x2008417c,struct.pack('<I',sym['cw_knob_held']|1),struct.pack('<I',0x2008313c))
-    put(0x203198c8,struct.pack('<I',1),struct.pack('<I',2))       # on the grey sign of "kHz", not the orange one
-    put(0x203198cc,struct.pack('<I',sym['cw_nr_level']),struct.pack('<I',0x203641d8));put(0x203198d0,struct.pack('<I',8),struct.pack('<I',6))
+    for a in(0x203198a4,0x203198c8,0x203198d4): put(a,struct.pack('<I',1),struct.pack('<I',2))
+    put(0x20047448,bl(0x20047448,sym['cw_knob_turn_bridge']),bl(0x20047448,0x200b7c70))
+    put(0x200951d0,bl(0x200951d0,sym['cw_knob_state_bridge']),h('4200c1e5'));put(0x200b7294,bl(0x200b7294,sym['cw_knob_menu_bridge']),h('4450c4e5'))
+    put(0x2015c7d4,bl(0x2015c7d4,sym['cw_popup_bridge']),h('4200d4e5'));put(0x2015c0e0,bl(0x2015c0e0,sym['cw_badge_text_bridge']),h('20209de5'))
     # The ruler under the scope is drawn anew after the editor has lain over it.
     hook(0x2014b0b4,'cw_ruler_bridge',struct.pack('<I',0xea000000|((0x2014b178-0x2014b0b4-8)>>2)&0xffffff))
     put(0x200956e4,bl(0x200956e4,sym['cw_clock_state_bridge']),h('3f00c4e5'));put(0x2015c818,bl(0x2015c818,sym['cw_clock_label_bridge']),h('3f20d4e5'));put(0x2015c828,bl(0x2015c828,sym['cw_clock_dot_bridge']),h('4000d4e5'))
@@ -168,7 +171,7 @@ def patch(s,m,code,old):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.6.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.7.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -183,4 +186,4 @@ if __name__=='__main__':
     m,code,old=image(stock);info,blob=patch(stock,m,code,old)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.6.patch');print('written: patch/cwl6.8.6.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.7.patch');print('written: patch/cwl6.8.7.patch')

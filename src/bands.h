@@ -219,6 +219,85 @@ static void scope_edge(void) {
     cat(0x20023760, edge, 3);
 }
 
+// Icom's numbers of the knob's functions; the sign at the top right has the number plus 5.
+enum { KNOB_NB = 6, KNOB_NR = 9, KNOB_NOTCH = 10 };
+
+// Icom has the automatic notch only where a steady tone is noise: not in CW and RTTY.
+static int notch_auto_fits(void) {
+    unsigned side = U8(0x203e84c0)>>3 & 1, mode = U8(0x203e2128 + 7*side) >> 4;
+    return U8(0x202e2a56 + ((unsigned (*)(unsigned))0x2002e534)(mode)) & 1;
+}
+static int knob_our_notch(void) {
+    return U8(0x203e8503) && U8(0x203e8504) == KNOB_NOTCH && cw_state_anchor && ext->knob_notch;
+}
+
+// MULTI held goes round: kHz, NR level, NB level, AUTO NOTCH (not in CW). With RIT or dTX Icom's own stays: the
+// offset is cleared. Any other function assigned to the knob is taken back, as Icom does.
+unsigned cw_knob_held(void) {
+    unsigned side = U8(0x203e84c0)>>3 & 1, to = 0;
+    if (U8(0x203e8503)) {
+        unsigned now = U8(0x203e8504);
+        if (now == KNOB_NR) to = KNOB_NB;
+        else if (now == KNOB_NB && cw_state_anchor && notch_auto_fits()) to = KNOB_NOTCH;
+    } else if (!((unsigned (*)(unsigned))0x2002ee0c)(side) && !((unsigned (*)(unsigned))0x2002e8e0)(side))
+        to = KNOB_NR;
+    if (!to) return ((unsigned (*)(void))0x2008313c)();
+    if (cw_state_anchor) ext->knob_notch = to == KNOB_NOTCH;
+    *(volatile uint8_t *)0x203e8504 = to;
+    *(volatile uint8_t *)0x203e8503 = 1;
+    *(volatile uint8_t *)0x2038071f = 0;                // no value shown from before
+    *(volatile uint8_t *)0x203806f7 |= 0x40;            // the screen is to be updated
+    return 1;
+}
+
+// Icom's own menu has given the knob a function.
+void cw_knob_menu(void) { if (cw_state_anchor) ext->knob_notch = 0; }
+
+// A value is shown (or not) on the screen: for our notch it also says which, so that a change is drawn.
+unsigned cw_knob_popup(unsigned visible) {
+    if (!visible || !knob_our_notch()) return visible;
+    return notch_auto_fits() && U8(0x203eb12e) == 1 ? 3 : 2;
+}
+
+// While a value of NR, NB or AUTO NOTCH is shown, the sign carries it alone. NB is 0..100 as Icom counts it.
+unsigned cw_knob_value(const uint8_t *screen, char *out) {
+    if (screen[0x40] == KNOB_NOTCH+5) {
+        unsigned on = screen[0x42] == 3;
+        const char *t = on ? "ON" : "OFF";
+        unsigned length = on ? 2 : 3;
+        for (unsigned i = 0; i <= length; ++i) out[i] = t[i];
+        return length;
+    }
+    unsigned n = screen[0x44];
+    if (screen[0x40] == KNOB_NB+5) n = (n*100 + 1 + (n*100 >> 8)) >> 8;    // n*100/255, without a division routine
+    unsigned length = n > 99 ? 3 : n > 9 ? 2 : 1;
+    out[length] = 0;
+    for (unsigned i = length; i--; n = n*205 >> 11)                        // n/10
+        out[i] = '0' + n - 10*(n*205 >> 11);
+    return length;
+}
+
+// The knob turned its assigned function: NR and NB come on with it, NB goes off at 0. The notch is switched
+// on (to the right) and off.
+unsigned cw_knob_turn(unsigned direction, unsigned steps) {
+    if (knob_our_notch()) {
+        unsigned on = direction != 0, was = U8(0x203eb12e) == 1;
+        if (!notch_auto_fits() || on == was) return 0;
+        uint8_t set[2] = {0x41, on};                                                   // CAT 16 41
+        cat(0x2001f510, set, 2);
+        return 1;
+    }
+    unsigned changed = ((unsigned (*)(unsigned, unsigned))0x200b7c70)(direction, steps);
+    if (U8(0x203e8503) && U8(0x203e8504) == KNOB_NR) {
+        static const uint8_t on[2] = {0x40, 1};                                        // CAT 16 40 01
+        if (changed && !((unsigned (*)(unsigned))0x2007f814)(U8(0x203e84c0) >> 3 & 1)) cat(0x2001f3a8, on, 2);
+    } else if (U8(0x203e8503) && U8(0x203e8504) == KNOB_NB) {
+        uint8_t set[2] = {0x22, U8(0x203eb12a) > 2};                              // CAT 16 22; up to 2 it shows 0
+        cat(0x2001f39c, set, 2);
+    }
+    return changed;
+}
+
 // CALL held: CW with FIL1, small spectrum between edges 1, NR off, width Auto. The decoder then opens as after any change to CW, also if EXIT had closed it.
 unsigned cw_call_held(void) {
     static const uint8_t cw[2] = {3, 1};
