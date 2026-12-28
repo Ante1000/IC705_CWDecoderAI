@@ -31,6 +31,7 @@ typedef struct {
     int16_t kept[SEC_AWAY][2];
     Second sec;
     uint16_t cut, tail;                     // cut: a place in next[] that line_quiet() follows; tail: letters after the read words
+    uint8_t hidden, noisy;                  // hidden: cut lies within noise left out; noisy: the window begins within such noise
     char firm[2][CWQ_CALL+1];               // calls read the same way twice or more
     uint32_t weighed;                       // words up to here have been compared with the first reading
 } Line;
@@ -58,7 +59,7 @@ static void second_drop(Line *l, unsigned k) {
 }
 static int before(uint32_t a, uint32_t b) { return (int32_t)(a-b) < 0; }
 static void line_drop(Line *l) {
-    l->shown_n = l->next_n = l->first = l->word = l->letters = l->fresh = l->partial = l->overrun = l->one.n = l->two.n = l->sure = 0;
+    l->shown_n = l->next_n = l->first = l->word = l->letters = l->fresh = l->partial = l->overrun = l->one.n = l->two.n = l->sure = l->noisy = 0;
     l->lm.ctx0 = l->good = l->hash = 0;
     l->settled = l->sure_end = l->end = l->sec.now;
 }
@@ -233,6 +234,7 @@ static int line_noise(const Line *l, const char *s, unsigned n, unsigned more) {
     return only || (noise_reject() > 1 && n >= 8 && 20*sum <= 33*n);
 }
 static void line_quiet(Line *l) {
+    l->hidden = 0;
     for (unsigned more = 0; more < noise_reject(); ++more) {
         unsigned at = 0, to = 0, n = l->next_n, cut = n;
         char *t = l->next;
@@ -246,8 +248,10 @@ static void line_quiet(Line *l) {
                 end = e;
                 next = e < n ? e+1 : e;
             }
-            if (more > 1 ? count >= 3 : more ? (words >= 3 && 2*count <= 3*words) || (words >= 4 && count <= 2*words) : count >= 3 && (words >= 2 || count > 4)) {
-                if (cut == n && l->cut < next) cut = to;
+            // The rest of noise whose beginning is final by now is noise, however short it is.
+            int rest = l->noisy && !at && count;
+            if ((rest && (more != 1 || 2*count <= 3*words)) || (more > 1 ? count >= 3 : more ? (words >= 3 && 2*count <= 3*words) || (words >= 4 && count <= 2*words) : count >= 3 && (words >= 2 || count > 4))) {
+                if (cut == n && l->cut < next) { cut = to; l->hidden |= l->cut > at; }
                 at = next;
                 continue;
             }
@@ -511,6 +515,8 @@ static unsigned line_final(const Line *l) {
     const Lm *m = &l->lm;
     unsigned t = m->tokens, words = 0, letters = 0;
     while (t && (words < LINE_BACK || letters < LINE_BACK_LETTERS)) letters += m->token[--t].len, ++words;
+    // ME A ... : text, or the beginning of noise? What comes next will tell.
+    while (t && line_noise(l, m->out+m->token[t-1].at, m->token[t-1].len, 1)) --t;
     return t;
 }
 // Forget the final words; their fields stay in base. shown[] is up to date.
@@ -542,6 +548,7 @@ static void line_trim(Line *l) {
         while (skip && l->shown[skip-1] == ' ') --skip;
         while (skip && l->shown[skip-1] != ' ') --skip;
     }
+    l->noisy = l->hidden;
     log_final(l, skip, 1, at < m->n ? m->at[at]-10 : l->sec.now+1);
     line_feed(&l->base, l->shown, skip);
     for (k = skip; k < l->shown_n; ++k) l->shown[k-skip] = l->shown[k];
@@ -575,7 +582,7 @@ static void line_restart(Line *l, unsigned count) {
     if (before(l->settled, from)) l->settled = from;
     if (before(l->sec.start, from)) l->sec.start = before(l->sec.now, from) ? l->sec.now : from;
     l->sure_end = l->end = l->settled;
-    l->shown_n = l->next_n = l->partial = l->overrun = l->lm.ctx0 = 0;
+    l->shown_n = l->next_n = l->partial = l->overrun = l->noisy = l->lm.ctx0 = 0;
     l->letters = n;
     l->base = l->view;
 }

@@ -256,7 +256,7 @@ protect(shown, new):
             if damaged_copy(W, C) and W not in shown:  replace W by C;  lost -= 1
 ```
 
-**Only the last three words are open.** Everything before them is taken out of the window and never read again. If these three have fewer than nine letters together, more words stay open until they do, so that noise (`E T`) does not count as text. Compared on the same 320 simulated transmissions (8956 words):
+**Only the last three words are open.** Everything before them is taken out of the window and never read again. If these three have fewer than nine letters together, more words stay open until they do, so that noise (`E T`) does not count as text. Pieces made only of `E T I A N M S` right before them wait as well: `ME A` may be text or the beginning of `ME A EE TE T M`, and only what follows tells. Compared on the same 320 simulated transmissions (8956 words):
 
 | Words that may still change | 1 | 2 | **3** | 4 | 5 | 8 |
 |---|---|---|---|---|---|---|
