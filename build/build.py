@@ -38,7 +38,8 @@ def image(stock):
             assert not(fl&1),('writable data',o,nm)
             items.append((o,nm))
     # Icom's selector table is used from our longer copy: its old place holds the modules OLD.
-    place=lambda old:''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items if (o in OLD)==old)+' . = ALIGN(4); }\n'
+    MAIN=('.text.sec_mix','.text.sec_feed','.text.sec_turn')     # no room for them in the old table
+    place=lambda old:''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items if (o in OLD and nm not in MAIN)==old)+' . = ALIGN(4); }\n'
     ld=f'SECTIONS {{ .old {TABLE:#x} : {{\n'+place(True)+f' .cw {LO:#x} : {{\n'+place(False)+' /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
     ld=ld.replace('*(.fix.*) ','')
     open(O+'/p.ld','w').write(ld)

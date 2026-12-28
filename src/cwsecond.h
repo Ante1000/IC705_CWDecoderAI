@@ -17,6 +17,7 @@ typedef struct {
     uint32_t now, start;                    /* 5 ms steps: next sample; the oldest that belongs to this station */
     Mixer mix;
     uint16_t at;                            /* of now in iq[] */
+    uint8_t tone;                           /* 1..15: where load() found the tone the last time it read something; 0: not known */
     uint16_t dot, fit, edges;               /* dot: 1/16 sample (5 ms); fit: how badly the marks fit their rhythm, 1/65536 */
 } Second;
 int16_t *sec_at(Second *s, uint32_t t);                /* the sample of a time still kept */
