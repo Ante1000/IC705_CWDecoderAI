@@ -11,7 +11,7 @@ static void letter_in(char ch);
 #define U16(a) (*(volatile const uint16_t *)(a))
 #define U32(a) (*(volatile const uint32_t *)(a))
 
-enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP = 149, BAR_H = 19, BAR_TEXT = 13, BODY_TOP = TITLE_TOP+BAR_H, BODY_BOTTOM = 240, PANEL_BOTTOM = 272,
+enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP = 149, BAR_H = 20, BAR_TEXT = 13, BODY_TOP = TITLE_TOP+19, BODY_BOTTOM = 240, PANEL_BOTTOM = 272,
        SET_Y = 242, KEY_STEP = 96, KEY_W = 93, KEY_H = 28, HOLD_X = 98,
        FALL_X = 387, FALL_Y = 180, FALL_W = 88, FALL_H = 58,  // audio spectrum with its waterfall below
        FFT_W = 87, FFT_H = 26, HISTORY = FALL_H-FFT_H,
@@ -1599,7 +1599,7 @@ static void draw_strip(const Session *s) {
     unsigned no_name = !field[1][0];
     if (no_name) put(field[1], "OM");
     for (unsigned i = 0; i < 5; ++i)
-        draw_fit(field[i], field_x[i]+4, TITLE_TOP+BAR_TEXT, field_x[i+1]-field_x[i]-8, 14,
+        draw_fit(field[i], field_x[i]+4, TITLE_TOP+BAR_TEXT+1, field_x[i+1]-field_x[i]-8, 14,
                    (i == 2 && land) || (i == 1 && no_name) ? 0x909090ff : i < 3 ? WHITE : i == 3 ? RGB_RX : RGB_TX);  // grey: the country, or no name yet
     // Switched off: an orange H at the end of the country field during HOLD (the frame below shows it instead).
     // if (s->held) draw_fit("H", field_x[3]-13, TITLE_TOP+BAR_TEXT, 11, 14, RGB_TX);
@@ -1970,7 +1970,7 @@ void cw_rtx_draw(void) {
             for (unsigned x = 0; x < GRID_N; ++x)
                 fill_rect(title, GRID_X+x*GRID_W, GRID_Y+y*GRID_H, GRID_W-1, GRID_H-1);
     } else if (browse_wide()) {
-        fill_rect(background, 0, BODY_TOP, WIDTH, BODY_BOTTOM-BODY_TOP-1);
+        fill_rect(background, 0, BODY_TOP+1, WIDTH, BODY_BOTTOM-BODY_TOP-2);
     } else for (unsigned i = 0; i < 4; ++i) {
         unsigned x = BTN_X+(i&1)*BTN_DX, y = BTN_Y+(i>>1)*BTN_DY;
         fill_rect(edge, x, y, BTN_W, BTN_H);
@@ -1987,13 +1987,13 @@ void cw_rtx_draw(void) {
             fill_rect(hot, field_x[1+lit-K_FNAME]+1, TITLE_TOP, field_x[2+lit-K_FNAME]-field_x[1+lit-K_FNAME]-1, BAR_H);
         for (unsigned i = 1; i < 6; ++i)
             fill_rect(border, field_x[i], TITLE_TOP+1, 1, BAR_H-2);
-        fill_rect(edge, SAVE_X, TITLE_TOP+2, SAVE_W, BAR_H-4);
-        fill_rect(contact->n ? hot : tile, SAVE_X+1, TITLE_TOP+3, SAVE_W-2, BAR_H-6);
+        fill_rect(edge, SAVE_X, TITLE_TOP+2, SAVE_W, BAR_H-5);
+        fill_rect(contact->n ? hot : tile, SAVE_X+1, TITLE_TOP+3, SAVE_W-2, BAR_H-7);
     }
     const unsigned lit_column = field_column(browse->field), lit_row = session->own_page == PAGE_LOG ? browse_line() : ext->row-ext->top < SET_ROWS ? ext->row-ext->top : SET_ROWS-1;
     if (!ext->editing && session->own_page && lit_row < MY_ROWS)
-        fill_rect(browse->view == V_DELETE && session->own_page == PAGE_LOG ? warn : row, browse_wide() ? column_x[lit_column] : 4, (session->own_page == PAGE_LOG ? BODY_TOP+14*lit_row : BODY_TOP+SET_PAD+SET_ROW_H*lit_row),
-                  browse_wide() ? column_x[lit_column+1]-column_x[lit_column]-2 : 282, session->own_page == PAGE_LOG ? 14 : SET_ROW_H);
+        fill_rect(browse->view == V_DELETE && session->own_page == PAGE_LOG ? warn : row, browse_wide() ? column_x[lit_column] : 4, (session->own_page == PAGE_LOG ? BODY_TOP+14*lit_row+!lit_row : BODY_TOP+SET_PAD+SET_ROW_H*lit_row),
+                  browse_wide() ? column_x[lit_column+1]-column_x[lit_column]-2 : 282, session->own_page == PAGE_LOG ? 14-!lit_row : SET_ROW_H);
     ((void (*)(unsigned, unsigned, const float *))0x202632d7)(0x1121, 4, saved);
     if (!ext->editing && !browse_wide())
         blit(canvas[FALL_H-1], -FALL_W*2, 3, FALL_X, 272-FALL_Y-FALL_H, FFT_W, find_shown() ? FALL_H-12 : FALL_H);
