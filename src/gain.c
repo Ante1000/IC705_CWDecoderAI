@@ -14,10 +14,11 @@ static unsigned percent(void) {
 }
 
 // Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
-enum { OUR_ORANGE = 0x60, OUR_GREEN };
+enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY };     // grey: 84 % black
 unsigned cw_colour(unsigned mode, unsigned colour, uint32_t *rgb) {
     if (colour == OUR_ORANGE) { *rgb = 0xff7d2dff; return 0; }
     if (colour == OUR_GREEN) { *rgb = 0x00dc00ff; return 0; }
+    if (colour == OUR_GREY) { *rgb = 0x292929ff; return 0; }
     return ((unsigned (*)(unsigned, unsigned, uint32_t *))0x20141c10)(mode, colour, rgb);
 }
 // Text on Icom's main screen, from the left of one of its places.
@@ -40,10 +41,23 @@ void cw_gain_label(uint32_t place, unsigned state) {
     text[n++] = '0'+p; text[n++] = '%';
     label(place, text, n, 12, OUR_ORANGE, 0, big ? 11 : 9);
 }
+// P.AMP, NB and NR while off, in their places (cleared by Icom, which draws nothing there), so that one sees where
+// to touch. Not where the frequency stands there (the wide spectrum): then a touch does not reach them either.
+static void off_sign(uint32_t place, const char *text, unsigned n, int x) {
+    if (((unsigned (*)(unsigned, unsigned))0x20107c08)(300, 25)) return;
+    unsigned layout = U8(0x204bab61);           // letters and place as Icom has them in this layout
+    label(place, text, n, layout ? 13 : 14, OUR_GREY, x, layout ? 10 : 11);
+}
+// NB and NR. Returns the state, for Icom to go on with.
+unsigned cw_off_sign(uint32_t place, unsigned state, unsigned nr) {
+    if (!state) off_sign(place, nr ? "NR" : "NB", 2, nr ? 0 : U8(0x204bab61) ? 3 : 5);
+    return state;
+}
 // HI SWR! in red and in the letters of P.AMP. With the large S-meter: right behind its bar, where P.AMP has its place in
 // the layout with a call sign (there it stands in place of P.AMP). Returns what is still to be drawn of P.AMP.
 unsigned cw_swr_label(uint32_t place, unsigned state) {
     unsigned called = U8(0x204bab80), high = state & 0x80;
+    if (!(state & 0x7f) && !(high && called && !U8(0x204bab61))) off_sign(place, "P.AMP", 5, 0);
     if (U8(0x204bab61)) return state & 0x7f;
     if (!called) ((void (*)(unsigned, unsigned, unsigned))0x201431c8)(11, place = 0xaa, 0);     // cleared by us
     if (high) label(place, "HI SWR!", 7, 14, 9, 0, 11);

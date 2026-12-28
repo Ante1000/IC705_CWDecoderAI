@@ -266,6 +266,24 @@ cw_gain_label_bridge:
     ldr ip, =cw_gain_label
     blx ip
     ldr pc, =0x2015d818
+.global cw_nb_bridge                // sl: the screen's state; NB's place is cleared
+cw_nb_bridge:
+    push {r1, lr}
+    ldr r0, [sp, #8+0x44]
+    ldrb r1, [sl, #0x55]
+    mov r2, #0
+    ldr ip, =cw_off_sign
+    blx ip
+    pop {r1, pc}
+.global cw_nr_bridge                // the same for NR
+cw_nr_bridge:
+    push {r1, lr}
+    ldr r0, [sp, #8+0x40]
+    ldrb r1, [sl, #0x59]
+    mov r2, #1
+    ldr ip, =cw_off_sign
+    blx ip
+    pop {r1, pc}
 .global cw_swr_state_bridge         // the state of the main screen is complete: P.AMP at r8+0x53
 cw_swr_state_bridge:
     push {r4, lr}
