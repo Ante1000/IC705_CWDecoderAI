@@ -342,6 +342,19 @@ cw_volt_label_bridge:
     ldr ip, =cw_volt_label
     blx ip
     pop {r4, r5, r6, pc}            @ the end of Icom's painter
+.global cw_ruler_bridge             // in the painter of the scope, where nothing has changed its ruler
+cw_ruler_bridge:
+    push {r0-r4, r12, lr}           @ seven words and one below: the stack stays eight-aligned
+    sub sp, sp, #4
+    mov r0, #0
+    skip_before_cw_init 1f
+    ldr ip, =cw_ruler_due
+    blx ip
+1:  cmp r0, #0
+    add sp, sp, #4
+    pop {r0-r4, r12, lr}
+    ldreq pc, =0x2014b178           @ on to Icom's own comparison
+    ldr pc, =0x2014b1ec             @ draw the ruler
 .global cw_usb_place_bridge         // in the same painter: where "USB COM" goes in its widened place
 cw_usb_place_bridge:
     adr r3, 1f

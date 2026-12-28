@@ -702,6 +702,16 @@ static void rfg_poll(uint32_t now) {
 
 unsigned cw_volt_state(unsigned usb, const uint8_t *frame);       // gain.c
 
+// The editor lies over the ruler under the spectrum scope, and Icom draws that only when the scope's settings change.
+// Its painter asks here: after the editor the ruler is drawn anew, three times for the three buffers of the screen.
+unsigned cw_ruler_due(void) {
+    Ext *e = ext;
+    if (!e->covered || (session->active && e->editing))
+        return 0;
+    --e->covered;
+    return 1;
+}
+
 // Every main-loop pass, panel open or not.
 static void qso_poll(Session *s) {
     Ext *e = ext;
@@ -1984,8 +1994,10 @@ void cw_rtx_draw(void) {
     }
     if (left)
         blit_cw_rect(target, 0, TITLE_TOP, left, AF_TOP);
-    if (ext->editing)
+    if (ext->editing) {
         blit_cw_rect(target, 0, EDIT_TOP, WIDTH, TITLE_TOP);
+        ext->covered = 3;                       // see cw_ruler_due
+    }
     // Match stock copy/restore ordering; the original final finish precedes VDC submit.
     // The next original frame creates its text objects in the offscreen context.
     ((Select)0x20195290)(offscreen, 18);

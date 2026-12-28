@@ -153,6 +153,7 @@ A **short touch of the frequency digits** does not switch the tuning step, so it
 How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` than for `P.AMP`. The areas of `P.AMP`, `NB` and `NR` reach a third higher than the indicators; above `AGC` is the clock. With the wide spectrum scope, where the frequency stands in this place, these keys do nothing.
 
 - **RF gain is remembered for each amateur band** (160 m to 70 cm) and comes back when you change to that band. It is kept on the SD card; without a card until power-off.
+- **`MULTI` held** gives the knob the NR level: the sign at the top right reads `NR Level` instead of `kHz`, grey like it, and turning the knob changes the level. Held again, the knob is back to what it did. While `RIT` or `∆TX` is on, holding it clears the offset, as before.
 - **`SIDE TONE`** is the fourth place of the knob menu in CW (push `MULTI`): Icom's `Side Tone Level`, the same as in `KEYER > EDIT/SET > CW-KEY SET`. The buttons of the decoder use it too.
 - **Supply voltage**, for example `8.2V`, right of the battery symbol, as Icom's `Vd` meter measures it. Green; orange when the battery symbol is red or empty, or the radio is about to switch off for lack of voltage. It is not shown while `USB COM`, `T1`-`T8` or `M1`-`M8` stands in this place.
 - **RF gain below 100 %** is shown in orange beside the S-meter in place of Icom's `RFG`, for example `RF 80%`. At 100 % the place is empty.

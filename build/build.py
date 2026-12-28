@@ -104,6 +104,12 @@ def image(stock):
             if w+o in edits: new4[o:o+2]=struct.pack('<H',edits[w+o])
         put(w,bytes(new4),old4)
     put(0x2015b638,bl(0x2015b638,sym['cw_usb_place_bridge']),h('f8379fe5'))
+    # MULTI held gives the knob the NR level; its sign says "NR Level".
+    put(0x2008417c,struct.pack('<I',sym['cw_knob_held']|1),struct.pack('<I',0x2008313c))
+    put(0x203198c8,struct.pack('<I',1),struct.pack('<I',2))       # on the grey sign of "kHz", not the orange one
+    put(0x203198cc,struct.pack('<I',sym['cw_nr_level']),struct.pack('<I',0x203641d8));put(0x203198d0,struct.pack('<I',8),struct.pack('<I',6))
+    # The ruler under the scope is drawn anew after the editor has lain over it.
+    hook(0x2014b0b4,'cw_ruler_bridge',struct.pack('<I',0xea000000|((0x2014b178-0x2014b0b4-8)>>2)&0xffffff))
     put(0x200956e4,bl(0x200956e4,sym['cw_clock_state_bridge']),h('3f00c4e5'));put(0x2015c818,bl(0x2015c818,sym['cw_clock_label_bridge']),h('3f20d4e5'));put(0x2015c828,bl(0x2015c828,sym['cw_clock_dot_bridge']),h('4000d4e5'))
     put(0x20213534,bl(0x20213534,sym['cw_clock_set_bridge']),bl(0x20213534,0x200e4698));put(0x2014284c,bl(0x2014284c,sym['cw_colour_bridge']),bl(0x2014284c,0x20141c10))
     # The clock is set from GPS when it is 0.9 s off, either way (Icom: 1.5 to 3 s). r2: GPS ahead, r3: clock ahead, ms
