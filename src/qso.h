@@ -4,9 +4,14 @@
 #include "cwlists.h"
 enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, FILTER_AT = 0x2e800, TEXTS_AT = 0x2eb00, STATE_SIZE = 0x2ee00, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, K_FNAME = 10, K_FQTH, SEND_MS = 300, SLOT_CALL = 4, SLOT_EXTRA = 8, TEXT_MOST = 57, EDIT_TOP = 112, PICK_MS = 300, RFG_BANDS = 13, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 167, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
-       IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, MY_LINES = 9,
+       IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, MY_LINES = 10,
        GRID_X = 6, GRID_Y = 150, GRID_W = 36, GRID_H = 22, GRID_N = 13, GRID_ROWS = 4,
        SLOTS = 4, SLOT_MS = 500, METER_MOST = 32, IDLE_MS = 1500, OVER_MS = 2200 };
+#include "scan.h"
+// Ext is full: NIGHT SCAN has its own place, after Swr and before PAIR_AT of rxlog.h.
+enum { SCAN_AT = 0x2dd88 };
+_Static_assert(SCAN_AT+sizeof(Scan) <= 0x2de00, "places in the state");
+#define night ((Scan *)(STATE_BASE+SCAN_AT))
 typedef struct {
     char call[CWQ_CALL+1], name[CWQ_NAME+1], qth[CWQ_QTH+1], rst[4], loc[7], land[CTY_NAME+1];  // published under the lock
     char my_name[NAME_MAX+1], my_qth[QTH_MAX+1], edit[TEXT_MOST+1], tx[100];
@@ -94,6 +99,7 @@ static void beat_in(unsigned mark, unsigned ticks, unsigned dot) { line_beat(win
 static void log_raw(char c, uint32_t at);
 static void letter_in(char ch) {
     Line *l = window;
+    scan_letter(night, ch);
     log_raw(ch, l->first < l->one.n ? l->one.at[l->first] : l->sec.now);
     line_letter(l, ch);
 }

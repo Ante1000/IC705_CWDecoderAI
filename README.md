@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.7** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.7a** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -237,6 +237,17 @@ B: GA FB RST 569 CUAGN VY 73 SK SP9SOY DE F4VTS
 - A pair ends when a line is full (about 60 to 140 characters), after 6 s of silence, when another station is tuned in and before your own transmission, which has its own line `TX:`.
 - An empty `B:` means that the correction took everything for noise. With `NO AI` there are only `A:` lines.
 
+### Night scan of 80 m
+`SCAN 80m` is the last line of page `< 3 >`. With `ON` the radio looks for CW stations between 3500 and 3570 kHz by itself and writes what it reads to `RX_HHMMSS.txt`. It never transmits.
+
+- It steps up by 0.6 kHz, about 3 s a step, and from 3570 starts again at 3500. Where it finds a keyed tone, it tunes to it and listens for up to 15 s. It stays only if letters come out: a carrier, static or noise does not keep it.
+- The strip over the waterfall shows `Scan` while it looks and `RX 80` on a station.
+- After 45 s without a keyed tone it goes on. A signal that keeps reading as junk (RTTY, for example) is left after 30 s and passed by for 10 minutes.
+- In the file each station begins with `--- HH:MM:SS 3523.40 kHz ---` (UTC) and ends with `--- end ---`. The first seconds of a station, while it was being found, are not in the file.
+- Turning the VFO, another mode, the `BW` key, transmitting, `EXIT` or `SCAN 80m` once more end the scan. An opened menu only holds it up. It is off after power-on.
+- It switches to the wide filter `FIL1` and `BW` `Auto`.
+- For a night: external power, `Auto Power OFF` off and the screen saver off.
+
 ### Word lists on the SD card
 Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in Polish, no accented letters):
 
@@ -321,22 +332,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.7.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.7a.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.7.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.7a.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.7.dat`.
-5. The start screen shows `A CWL6.8.7` or `B CWL6.8.7`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.7a.dat`.
+5. The start screen shows `A CWL6.8.7a` or `B CWL6.8.7a`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.7.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.7a.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

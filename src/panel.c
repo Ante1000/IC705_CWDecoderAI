@@ -257,6 +257,7 @@ static void decoder_setting(Session *s, unsigned mode, unsigned hz) {
 static unsigned peak_pitch(const uint8_t *levels, unsigned bin);
 static unsigned pitch_bin(unsigned pitch);
 #include "bands.h"
+#include "scanfw.h"
 
 static const char grid_keys[] = "QWERTYUIOP789ASDFGHJKL-456ZXCVBNM./0123*&!@$%#?=,'^:";
 _Static_assert(sizeof grid_keys == GRID_N*GRID_ROWS+1, "four full rows of keys");
@@ -291,6 +292,7 @@ static int my_touch(unsigned col, unsigned y) {
         else if (e->row == 5) e->follow ^= 1;
         else if (e->row == 6) do e->rx_min = e->rx_min == sizeof rx_mins-1 ? 0 : e->rx_min+1; while (!rx_limits_fit());
         else if (e->row == 8) e->reject = "\2\3\1\0"[e->reject & 3];      // AUTO, LOW, NORMAL, HIGH
+        else if (e->row == 9) scan_toggle(session);
         else do e->rx_max = e->rx_max == sizeof rx_maxs-1 ? 0 : e->rx_max+1; while (!rx_limits_fit());
         save_settings();
     } else return 0;
@@ -770,6 +772,7 @@ static void qso_poll(Session *s) {
     rfg_poll(now);
     if (e->io || e->log_close)
         wake_worker();
+    scan_poll(s, now);
     if (s->active) {
         tx_poll(s);
         uint32_t hz = U32(0x20380714);
@@ -1402,10 +1405,13 @@ unsigned cw_lab_work(unsigned budget) {
                 int changed_station = 0;
                 if (filter_mode == FILTER_AUTO) {
                     unsigned previous = spectrum->pitch;
-                    if (new_row)
+                    if (new_row) {
+                        if (night->state) scan_row(night, levels);
                         track_pitch(spectrum, levels);
+                    }
                     pitch = spectrum->pitch;
                     changed_station = previous && distance(pitch_bin(pitch), pitch_bin(previous)) > 1;
+                    if (night->fresh) { night->fresh = 0; changed_station = 1; }
                     if (changed_station) {
                         clear(&s->decoder, sizeof s->decoder);
                         line_unfinished(window);
@@ -1617,7 +1623,7 @@ static void draw_buttons(void) {
 }
 
 static void draw_my_page(void) {
-    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0NOISE REJECT";
+    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0NOISE REJECT\0SCAN 80m";
     const Ext *e = ext;
     char mine[12], low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
     meter[12] = '0'+s_unit(e->calm/16, 1);
@@ -1630,7 +1636,8 @@ static void draw_my_page(void) {
                                   e->rx_min ? low : "Auto", e->rx_max ? high : "Auto",
                                   e->reject ? e->reject == 1 ? "NORMAL" : e->reject == 2 ? "LOW" : "HIGH" :
                                   // where AUTO has it now: 50 is NORMAL, 100 is HIGH
-                                  !window->au.up ? "Auto (50)" : window->au.up == 1 ? "Auto (75)" : "Auto (100)"};
+                                  !window->au.up ? "Auto (50)" : window->au.up == 1 ? "Auto (75)" : "Auto (100)",
+                                  night->state ? "ON" : "OFF"};
     for (unsigned i = 0, first = e->top; i < MY_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
         draw_line(label, size_of(label), 9, 178+14*i, 12);
@@ -1749,7 +1756,8 @@ void cw_lab_draw(void) {
     if (find_shown()) {
         const char *text = browse->ask == B_FIND ? "..." : finder->want[0] ? finder->want : "FIND";
         draw_center(text, size_of(text), FALL_X+FFT_W/2, BTN_Y+14, 13, 15);
-    } else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 177, 12);
+    } else if (!wide && night->state) draw_line(night->state == SCAN_STAY ? "RX 80" : "Scan", night->state == SCAN_STAY ? 5 : 4, 387, 177, 12);
+    else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 177, 12);
     draw_strip(s);
     if (own) {
         if (own == PAGE_LOG) draw_log(); else draw_my_page();
