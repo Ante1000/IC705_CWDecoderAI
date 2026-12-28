@@ -182,7 +182,7 @@ Finished contacts go to `IC-705/CWLOG.ADI`, an ADIF file for logging programs: f
 **Stations worked before:** when a call is read that is in the log, name and QTH come from its last contact that has them. What the station sends now, and `STATIONS.TXT`, go first.
 
 ### Date and time from GPS
-Icom's `GPS Time Correct` is now also in `MENU > GPS > GPS Set`. With `Auto` the radio compares its clock with GPS whenever GPS is on and receiving, and sets date and time when they differ by 0.9 s or more (Icom: 1.5 to 3 s). With `OFF` nothing below happens.
+Icom's `GPS Time Correct` is also in `MENU > GPS > GPS Set`. With `Auto` the radio compares its clock with GPS whenever GPS is on and receiving, and sets date and time when they differ by 0.9 s or more (Icom: 1.5 to 3 s). With `OFF` nothing below happens.
 
 With `Auto` the radio also looks after the clock by itself, once each time it is switched on:
 
