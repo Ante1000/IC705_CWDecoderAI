@@ -71,6 +71,31 @@ void cw_clock_dot(void) {
     for (unsigned i = 0; i < 4; ++i) label(place, ".", 1, 17, OUR_GREEN, 20+(i & 1), -(i >> 1));       // 3 by 3
 }
 
+// The supply voltage behind the battery, where Icom writes "USB COM", and only while that sign (or T1 / M1 beside it) is
+// not shown. The flag of the sign carries it: 0 nothing, 1 USB COM, from 2 our text: 2*(tenths-50) + 1 if low.
+unsigned cw_volt_state(unsigned usb, const uint8_t *frame) {
+    // For one look longer than T1 / M1: Icom clears its place after ours has been drawn, over the end of "13.8V".
+    if (usb || frame[0x31] || U8(0x204bd690+0x31)) return usb;
+    unsigned v = ((unsigned (*)(void))0x200b4d4c)()*10;         // Icom's Vd meter, 1/1024 V: tenths << 10
+    unsigned t = (v+512) >> 10, old = frame[0x30];
+    if (old >= 2) {                                             // stays until 0.075 V off: no flicker
+        unsigned was = 50+((old-2) >> 1);
+        if (v+768 > was << 10 && v < (was << 10)+768) t = was;
+    }
+    if (t < 50 || t > 170) return 0;                            // nothing measured
+    unsigned icon = frame[0x2f];                                // Icom's battery picture: 5 red, 1 empty
+    unsigned low = icon == 5 || icon == 1 || U8(0x20387176);    // the last: about to switch off
+    return 2+2*(t-50)+low;
+}
+void cw_volt_label(unsigned place, unsigned code) {
+    unsigned t = 50+((code-2) >> 1), n = 0, units = 0;
+    char text[6];
+    if (t >= 100) text[n++] = '1', t -= 100;
+    while (t >= 10) t -= 10, ++units;
+    text[n++] = '0'+units; text[n++] = '.'; text[n++] = '0'+t; text[n++] = 'V';
+    label(place, text, n, 12, code & 1 ? OUR_ORANGE : OUR_GREEN, 0, 11);
+}
+
 // The S-meter with the RF gain turned down. Measured on the radio: S9 at 100 % is S1 at 50 %, S9+20 dB is S1 at 30 %.
 // raw: 17293 is full scale; S9 at 8138 (54 dB above S0), S9+60 at 16344.
 enum { RAW_FULL = 17293, RAW_S9 = 8138, LOW_DB = 2411, HIGH_DB = 2188, KNEE = 452 };    // raw per dB, in 1/16; half of S1

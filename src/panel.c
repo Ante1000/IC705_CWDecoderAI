@@ -700,6 +700,8 @@ static void rfg_poll(uint32_t now) {
     }
 }
 
+unsigned cw_volt_state(unsigned usb, const uint8_t *frame);       // gain.c
+
 // Every main-loop pass, panel open or not.
 static void qso_poll(Session *s) {
     Ext *e = ext;
@@ -728,6 +730,12 @@ static void qso_poll(Session *s) {
         e->io = IO_BUTTONS;
     }
     gps_poll(now);
+    if (now-e->volt_at > 1000) {                // the voltage beside the battery: nothing else redraws it in time
+        e->volt_at = now;
+        const uint8_t *frame = (const uint8_t *)0x204bab5c;
+        if (cw_volt_state(frame[0x30] == 1, frame) != frame[0x30])
+            request_refresh();
+    }
     swr_poll(now);
     edge_poll();
     rfg_poll(now);

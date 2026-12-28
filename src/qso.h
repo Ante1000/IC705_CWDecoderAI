@@ -13,7 +13,7 @@ typedef struct {
     uint8_t ready, auto_on, rst_fixed, row, editing;
     volatile uint8_t io, clear_fields, tx_log, log_close;  // tx_log: characters sent, for the log
     uint8_t loaded, half, want_open, press, tx_on, tx_key, tx_len, tx_put, tx_echo, tx_left, rx_newline;
-    uint32_t born, cw_at, cw_hz, press_at, slot_at, hz, commits, tx_seen, fresh_at;
+    uint32_t born, cw_at, cw_hz, press_at, slot_at, hz, commits, tx_seen, fresh_at, volt_at;
     uint8_t peak[SLOTS], slot, level;       // S-meter: highest value in each half second, and now
     uint16_t mean_sum, calm;                // calm: the S-meter smoothed, times 16, for page <3>
     uint32_t calm_at;

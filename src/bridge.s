@@ -324,6 +324,33 @@ cw_swr_small_bridge:
     blx ip
     pop {r0, lr}
     ldr pc, =0x2015d328
+.global cw_volt_state_bridge        // r0: Icom's "USB COM", r4: the state of the main screen
+cw_volt_state_bridge:
+    push {r3, lr}
+    mov r1, r4
+    ldr ip, =cw_volt_state
+    blx ip
+    strb r0, [r4, #0x30]
+    pop {r3, pc}
+.global cw_volt_label_bridge        // in the painter of "USB COM", its place cleared: r4 the flag, r5 the place
+cw_volt_label_bridge:
+    cmp r4, #2
+    ldrlo r0, =0x203194d6           @ Icom's own table of pictures, for 0 and 1
+    bxlo lr
+    mov r0, r5
+    mov r1, r4
+    ldr ip, =cw_volt_label
+    blx ip
+    pop {r4, r5, r6, pc}            @ the end of Icom's painter
+.global cw_volt_clear_bridge        // in the painter of T1 / M1, which clears its empty places: r4 the state
+cw_volt_clear_bridge:
+    ldrb r3, [r4, #0x31]
+    cmp r3, #0
+    bne 1f
+    ldrb r3, [r4, #0x30]
+    cmp r3, #2
+    bxhs lr                         @ the voltage reaches into them, and they are empty already
+1:  ldr pc, =0x201431c8
 .global cw_clock_state_bridge       // r0: 1, the clock is shown
 cw_clock_state_bridge:
     push {r4, lr}
