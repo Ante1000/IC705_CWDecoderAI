@@ -1,17 +1,17 @@
 // NIGHT SCAN: the radio looks for CW stations in 3500-3570 kHz by itself and reads what it finds.
-// LOOK: a step of the dial, listen for a keyed tone. CHECK: tune to it, stay only if letters come out of it.
-// STAY: until no keyed tone has been heard for 45 s. Nothing here touches the radio: scan_step() names the dial.
+// LOOK: a step of the dial, a short listen for a keyed tone; longer only where something sounds. CHECK: tune to it, stay only if letters come out of it.
+// STAY: until no keyed tone has been heard for 20 s. Nothing here touches the radio: scan_step() names the dial.
 #ifndef SCAN_H
 #define SCAN_H
 #include <stdint.h>
 
 enum { SCAN_OFF, SCAN_LOOK, SCAN_CHECK, SCAN_STAY };
-enum { SCAN_LOW = 3500000, SCAN_HIGH = 3570000, SCAN_STEP = 600,
-       SCAN_SETTLE = 500, SCAN_LISTEN = 2400, SCAN_VERIFY = 15000, SCAN_SLICE = 3000, SCAN_LOST = 45000,   // ms
+enum { SCAN_LOW = 3500000, SCAN_HIGH = 3570000, SCAN_STEP = 800,
+       SCAN_SETTLE = 350, SCAN_GLANCE = 800, SCAN_LISTEN = 2000, SCAN_VERIFY = 15000, SCAN_SLICE = 3000, SCAN_LOST = 20000,   // ms
        SCAN_ABOVE = 40, SCAN_MIN = 60,      // levels, 12 to a doubling of power: a tone stands 10 dB above the others
        SCAN_EDGES = 3, SCAN_LETTERS = 6, SCAN_BINS = 20,
        SCAN_WIDE = 7,           // more tones than this at once: a crash of static, not a station
-       SCAN_EARLY = 6000, SCAN_NEAR = 3,        // CHECK ends early with no keyed tone near the pitch
+       SCAN_EARLY = 3000, SCAN_NEAR = 3,        // CHECK ends early with no keyed tone near the pitch
        SCAN_AUDIT = 10, SCAN_ENOUGH = 20,       // STAY: every 30 s, is it still mostly letters and not junk?
        SCAN_SHUN = 3, SCAN_SHUN_MS = 600000, SCAN_SAME = 400 };  // what read as junk is passed by for 10 min
 typedef struct {
@@ -110,9 +110,13 @@ static uint32_t scan_step(Scan *c, uint32_t now, unsigned pitch, int higher) {
     int at = ((pitch-275u)*1311u) >> 16;                // the bin of the pitch: (pitch-275)/50
     if (c->state == SCAN_LOOK) {
         if (in < SCAN_SETTLE) c->again = 1;             // the filter and the AGC after a step
-        if (in < SCAN_SETTLE+SCAN_LISTEN) return 0;
+        if (in < SCAN_SETTLE+SCAN_GLANCE) return 0;
         int bin = scan_keyed(c, SCAN_EDGES, 0, SCAN_BINS-1);
-        if (bin < 0) return scan_next(c, c->dial, now);
+        if (bin < 0) {                                  // silence: on at once; a tone not yet told apart: wait for it
+            unsigned i = 0;
+            while (i < SCAN_BINS && c->on[i] < 2) ++i;  // one row alone is static
+            return i < SCAN_BINS && in < SCAN_SETTLE+SCAN_LISTEN ? 0 : scan_next(c, c->dial, now);
+        }
         int off = 300+50*bin - (int)pitch;              // to the pitch with it
         c->found = c->dial + (higher ? -off : off);
         if (scan_shunned(c, c->found, now)) return scan_next(c, c->dial, now);

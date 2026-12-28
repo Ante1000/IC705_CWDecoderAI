@@ -420,7 +420,7 @@ static int word_at(unsigned x, unsigned y, char *to) {
     my_call(mine);
     for (unsigned row = 0; row < p->rows; ++row) {
         const char *line = p->text+p->start[row];
-        unsigned n = p->length_at[row], top = 171+16*row, left = 8*64;
+        unsigned n = p->length_at[row], top = 171+17*row, left = 8*64;
         unsigned dy = y < top ? top-y : y > top+15 ? y-top-15 : 0;
         for (unsigned at = 0; at < n; ++at) {
             char w[CWQ_CALL+1];
@@ -1755,7 +1755,7 @@ void cw_lab_draw(void) {
         if (own == PAGE_LOG) draw_log(); else draw_my_page();
         page.rows = 0;
     }
-    const unsigned first_row = 183, row_step = 16;
+    const unsigned first_row = 183, row_step = 17;
     for (unsigned row = 0; row < page.rows; ++row) {
         unsigned n = page.length_at[row];
         char *line = page.text+page.start[row];
