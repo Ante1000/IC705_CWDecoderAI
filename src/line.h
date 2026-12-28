@@ -13,6 +13,7 @@
 enum { SEC_DONE = 60, SEC_AFTER = 400, SEC_IDLE = 300, SEC_OVER = 440, SEC_EVERY = 200, SEC_DOUBT = 800,   // 5 ms
        LINE_OUT = 420, LINE_FULL = 150, LINE_GLUED = 12 };
 typedef struct { uint8_t n; Beat b[LM_MARKS]; uint32_t at[LM_MARKS]; } Marks;     // at: start, 5 ms steps of sec.now
+typedef struct { uint32_t checked, junk, all; uint8_t up, n; char w[10]; } Auto;  // up: steps above NORMAL
 typedef struct {
     Cwq base, view;                         // fields up to the window, and including it
     uint16_t shown_n, next_n;
@@ -34,6 +35,7 @@ typedef struct {
     uint8_t hidden, noisy;                  // hidden: cut lies within noise left out; noisy: the window begins within such noise
     char firm[2][CWQ_CALL+1];               // calls read the same way twice or more
     uint32_t weighed;                       // words up to here have been compared with the first reading
+    Auto au;                                // NOISE REJECT AUTO
 } Line;
 _Static_assert(sizeof(SecWork) <= sizeof(((Lm *)0)->cell), "the second detection works where lm_read will");
 
@@ -102,7 +104,9 @@ static void line_letter(Line *l, char ch) {
     if (l->one.n >= LINE_FULL) l->fresh = 1;
 }
 
-static unsigned noise_reject(void);     // 1 low, 2 normal, 3 high
+// How hard noise is rejected, in five steps: 0 LOW, 2 NORMAL, 4 HIGH. AUTO moves between NORMAL and HIGH.
+static unsigned noise_pos(void);
+static unsigned noise_reject(void) { static const uint8_t r[5] = {1, 2, 2, 3, 3}; return r[noise_pos()]; }
 static int line_noise(const Line *l, const char *s, unsigned n, unsigned more);
 // In a pause the second reading makes letters of noise. A word of E, T, I, S, A, N, M where the first reading has not found
 // a single letter is not one. Each word is judged once, when its marks are final.
@@ -130,13 +134,17 @@ static void second_weigh(Line *l) {
         k = i;
     }
 }
-static unsigned sec_fit(void) { return noise_reject() > 2 ? SEC_FIT_HIGH : noise_reject() > 1 ? SEC_FIT_NORMAL : SEC_FIT; }
+// The limit for the rhythm of a piece; the limit for a word of a piece read (percent of it); and up to what misfit
+// of the whole piece its words are still looked at one by one.
+static const uint16_t noise_fit[5] = {SEC_FIT, 8150, SEC_FIT_NORMAL, 7200, SEC_FIT_HIGH}, noise_drop[5] = {300, 275, 250, 225, 200},
+                      noise_rescue[5] = {12000, 11000, 10000, 10000, 10000};
 // Second reading of a piece; its marks that begin in from..to follow those of two.
 static void second_piece(Line *l, uint32_t from, uint32_t to, uint32_t last) {
     Marks *m = &l->two;
     SecWork *w = (SecWork *)l->lm.cell;
     uint32_t a = from-l->sec.start > SEC_SIDE ? from-SEC_SIDE : l->sec.start;
-    unsigned n = sec_read(&l->sec, w, a, last, 0, l->wpm_dot, dot_low(), dot_high(), sec_fit());
+    unsigned p = noise_pos();
+    unsigned n = sec_read(&l->sec, w, a, last, 0, l->wpm_dot, dot_low(), dot_high(), noise_fit[p], noise_fit[p]*noise_drop[p]/100, noise_rescue[p]);
     l->good = n != 0;
     if (!n) return;
     for (unsigned i = 0; i < n; i += 2) {
@@ -632,9 +640,35 @@ static int line_closed(const Line *l) {
 }
 
 // Characters that have just been shown; 1: time to correct
+// NOISE REJECT AUTO: how much of what the first reading hears is junk (E TT I ME ~), over some 20 s; every 5 s the
+// threshold moves one step. The first reading does not depend on the threshold, so the threshold cannot hide the junk
+// it is set by.
+enum { AU_EVERY = 1000, AU_FEW = 6*16, AU_HIGH = 18, AU_LOW = 10 };       // 5 ms steps; letters*16; percent
+static int au_junk(const Fix *f, const char *w, unsigned n) {
+    for (unsigned i = 0; i < n; ++i) { const char *p = "ETIANMS~"; while (*p && *p != w[i]) ++p; if (!*p) return 0; }
+    return n < 2 || !(fix_word(f, w) & (W_STRONG|W_HAM|W_ENGLISH|W_NAME|W_STOP|W_JARGON|W_WX|W_RIG|W_ANT|W_PLACE));
+}
+static void au_heard(Line *l, char c) {
+    Auto *a = &l->au;
+    if (c != ' ' && c != '\n') { if (a->n < sizeof a->w-1) a->w[a->n++] = c; }
+    else if (a->n) {
+        a->w[a->n] = 0;
+        a->all += a->n*16;
+        if (au_junk(&l->fix, a->w, a->n)) a->junk += a->n*16;
+        a->n = 0;
+    }
+    if (l->sec.now-a->checked < AU_EVERY) return;
+    a->checked = l->sec.now;
+    int busy = a->all >= AU_FEW;
+    if (busy && 100*a->junk > AU_HIGH*a->all) { if (a->up < 2) ++a->up; }
+    else if (!busy || 100*a->junk < AU_LOW*a->all) { if (a->up) --a->up; }
+    a->junk -= a->junk/4;
+    a->all -= a->all/4;
+}
 static int line_add(Line *l, const char *s, unsigned n) {
     if (l->overrun) { log_final(l, l->shown_n, 1, l->one.n ? l->one.at[0]-10 : l->sec.now+1); l->overrun = 0; l->shown_n = 0; l->base = l->view; }
     for (; n--; ++s) {
+        au_heard(l, *s);
         if (!l->shown_n && *s == ' ') continue;
         if (l->shown_n < LINE_OUT) l->shown[l->shown_n++] = *s;
         l->partial = 1;

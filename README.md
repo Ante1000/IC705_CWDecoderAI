@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.5** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.6** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -46,10 +46,10 @@ The **first reading** listens through a window of 30 ms. For a weak signal of up
 **Touch a word in the RX window for 150 ms** to put it into the call sign field. Only letters, digits and `/` are taken; signs such as `~` for an unread letter and prosigns are left out. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
 
 ### Filling in the fields
-- **Call sign:** after `DE`, `CQ` or when repeated. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
-- **Name:** after `NAME` or `OP`, and listed names after `TNX`, `DR`, `GE` ... Until a name is known the field shows `OM`.
-- **QTH:** place or locator; until then the country from the prefix, in grey.
-- **Report received:** `599`, `5NN`, `57N`, `5 N N`, `5NN5NN` ..., after `RST` or `UR` or on its own as in `5NN TU`; shown in figures.
+- **Call sign:** after `DE`, `CQ`, in front of `TEST`, or when repeated. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
+- **Name:** after `NAME` or `OP`, and listed names after `TNX`, `DR`, `GE` ... A word of the QSO language (`OP AT WORK`) is a name only when sent twice. Until a name is known the field shows `OM`.
+- **QTH:** place or locator; until then the country from the prefix, in grey. Places that begin with a short word (`ST MALO`, `LA ROCHELLE`) are read whole. A locator counts after `LOC`, `GRID`, `QRA` or `QTH`, or when sent twice.
+- **Report received:** `599`, `5NN`, `57N`, `5 N N`, `5NN5NN` ..., after `RST`, `UR` or `RPRT`, or on its own as in `5NN TU`; shown in figures. A report that nothing announces is taken at once when it is `599`, any other (`559`) only when sent twice, because noise makes them.
 - **Report sent:** from the S-meter, averaged while the station is being received, and corrected for a reduced RF gain (see [below](#main-screen)). The `RST` button sends `599` if there is no value yet.
 - **Regular stations:** name and QTH from your own list on the card.
 
@@ -77,7 +77,18 @@ Hold for 200 ms to send once; touch again to stop. BK-IN decides, as usual, whet
 
 **`RX SPEED MIN`** and **`RX SPEED MAX`** on page `< 3 >`: `Auto`, or limits (10-25 and 20-40 WPM) for the speed that the decoder accepts, with 10 % to spare. A station outside the limits is not read. While a limit is set, the speed in the strip is orange.
 
-**`NOISE REJECT`** on page `< 3 >`: how strictly text made of noise (`ME E E T T A EE TE T M`) is hidden in `AIF` and `AIF+AC`. `LOW` hides runs of `E`, `T`, `I`; `NORMAL` also long runs with `A`, `N`, `M`, `S`; `HIGH` (default) also any run of three or more such letters that holds no word of the lists, and it asks for a cleaner rhythm of the dots and dashes. `HIGH` may cost a word of a station weaker than the noise; then choose `NORMAL`.
+**`NOISE REJECT`** on page `< 3 >`: how strictly text made of noise (`ME E E T T A EE TE T M`) is hidden in `AIF` and `AIF+AC`.
+
+| Setting | Hidden |
+|---|---|
+| `Auto` (default) | moves between `NORMAL` and `HIGH` by itself |
+| `LOW` | runs of `E`, `T`, `I` |
+| `NORMAL` | also long runs with `A`, `N`, `M`, `S` |
+| `HIGH` | also any run of three or more such letters that holds no word of the lists |
+
+The higher the setting, the cleaner the rhythm of the dots and dashes has to be. `Auto` counts how much of what the **first reading** hears is junk, over about 20 s, and every 5 s moves the threshold one step: up above 18 %, down below 10 %. The first reading does not depend on this setting, so a high threshold cannot hide the junk that would lower it.
+
+**The rhythm is judged word by word.** A word that is badly out of rhythm is dropped even if the rest is good, and a word with a clean rhythm is kept even if the piece around it has none.
 
 **In pauses** the second reading may see letters in noise. A word of `E`, `T`, `I`, `S`, `A`, `N`, `M` in which the first reading has not found a single letter is dropped, and so are such letters stuck to the `K` or `TU` at the end of an over (`PSE KEEE` becomes `PSE K`). This holds at every level.
 
@@ -286,22 +297,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.5.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.6.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.5.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.6.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.5.dat`.
-5. The start screen shows `A CWL6.8.5` or `B CWL6.8.5`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.6.dat`.
+5. The start screen shows `A CWL6.8.6` or `B CWL6.8.6`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.5.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.6.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

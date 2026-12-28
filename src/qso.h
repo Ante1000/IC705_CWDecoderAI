@@ -23,7 +23,7 @@ typedef struct {
     uint8_t narrow, narrow_mode, fil_back, m60_ready, m60_at, m60[3][0x24];
     uint32_t narrow_hz, retune_at, tried_at;
     volatile uint8_t unsaved, tries;       // own data and AI level changed but not on the card yet; tries to read them
-    uint8_t reject;                         // NOISE REJECT, 0: HIGH, 1: NORMAL, 2: LOW
+    uint8_t reject;                         // NOISE REJECT, 0: AUTO, 1: NORMAL, 2: LOW, 3: HIGH
     uint8_t rx_min, rx_max, top;            // RX SPEED: places in rx_mins and rx_maxs; first line shown of page < 3 >
     uint8_t follow, fast;                   // send at the speed of the station; Icom's keyer runs at it now
     uint8_t more, extra_n, extra_at, extra_text;    // more: the other four buttons are shown (until the panel closes)
@@ -62,7 +62,7 @@ static unsigned dot_low(void) {
     static const uint8_t dots[] = {0, 174, 139, 116, 99, 87};
     return dots[ext->rx_max];
 }
-static unsigned noise_reject(void) { return 3-ext->reject; }
+static unsigned noise_pos(void) { static const uint8_t p[4] = {2, 2, 0, 4}; return ext->reject ? p[ext->reject & 3] : 2u+window->au.up; }
 static int rx_limits_fit(void) { return !ext->rx_min || !ext->rx_max || rx_mins[ext->rx_min] < rx_maxs[ext->rx_max]; }
 
 static unsigned size_of(const char *s) { unsigned n = 0; while (s[n]) ++n; return n; }
@@ -357,7 +357,11 @@ static void recognise_idle(RxPage *page) {
     }
 }
 
-static int known_name(const char *w) { return fix_word(&window->fix, w) & W_NAME; }
+// 1: a name; -1: a word of the QSO language (WORK, SO, NOW); 0: neither
+static int known_name(const char *w) {
+    unsigned c = fix_word(&window->fix, w);
+    return c & W_NAME ? 1 : c & (W_STRONG|W_HAM|W_STOP|W_JARGON|W_WX|W_RIG|W_ANT) ? -1 : 0;
+}
 
 #define KEYER_FREE U8(0x2038023a)
 #define KEYER_FLAGS U8(0x2038023b)

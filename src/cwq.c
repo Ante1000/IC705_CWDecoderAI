@@ -1,6 +1,6 @@
 #include "cwq.h"
 #include "prosign.h"
-enum { X_NONE, X_NAME, X_NAME2, X_QTH, X_QTH2, X_RST, X_SOFT };
+enum { X_NONE, X_NAME, X_NAME2, X_QTH, X_QTH2, X_RST, X_SOFT, X_QTHL };
 int is_locator(const char *w);
 
 static int len(const char *s) { int n = 0; while (s[n]) n++; return n; }
@@ -178,7 +178,7 @@ static int stuck(const Cwq *q, const char *w, char *t) {
 /* Not a known name: noise, or a piece of something else? A second time makes it one. */
 static int odd_name(const Cwq *q, const char *w) {
     int n = len(w), vowels = 0, common = 1;
-    if ((q->known_name && q->known_name(w)) || same(w, q->prev[0])) return 0;
+    if ((q->known_name && q->known_name(w) > 0) || same(w, q->prev[0])) return 0;
     for (int i = 0; i < n; i++) { vowels += one_of(w[i], "AEIOUY"); if (!one_of(w[i], "EITSANMH")) common = 0; }
     return n < 3 || !vowels || common || (w[0] == 'B' && w[1] == 'K');
 }
@@ -187,6 +187,7 @@ static void look_for_call(Cwq *q, const char *w, int v) {
     char t[3*CWQ_WORD+1], u[CWQ_CALL+1];
     int was = q->joined, add = q->join_add;
     q->joined = 0;
+    if (v == V_TEST && !q->call[0] && cwq_is_call(q->prev[0])) add_call(q, q->prev[0], 2, 0);      /* TU F5IN TEST */
     if (v) return;
     const char *p1 = q->prev[0];
     if (stuck(q, w, u)) w = u;
@@ -248,8 +249,8 @@ static int plain(const char *w, int lo, int hi) {
     return 1;
 }
 static void put_name(Cwq *q, const char *w) {
-    int k = q->known_name && q->known_name(w);
-    if (odd_name(q, w)) return;
+    int c = q->known_name ? q->known_name(w) : 0, k = c > 0;
+    if (odd_name(q, w) || (c < 0 && !same(w, q->prev[0]))) return;           /* OP AT WORK */
     if (same(w, q->name)) { if (q->name_hits < 9) q->name_hits++; return; }
     if (q->name[0] && (q->name_known > k || (q->name_known == k && q->name_hits > 1))) return;
     copy(q->name, w, CWQ_NAME); q->name_hits = 1; q->name_known = k; q->changed = 1;
@@ -274,6 +275,8 @@ static void look_for_report(Cwq *q, const char *w, int asked) {
     char t[2*CWQ_WORD+1], r[4];
     const char *p = q->prev[0];
     int n = len(w), ok = 0, pv = vocab_at(p);
+    const char *a = same(p, "IS") ? q->prev[1] : p;                             /* RPRT IS 559 */
+    if (same(a, "RPRT") || same(a, "REPORT")) asked = 1;
     if (n > 5 && w[0] == 'R' && w[1] == 'S' && w[2] == 'T') w += 3, n -= 3, asked = 1;      /* RST599 */
     else if (n > 4 && w[0] == 'U' && w[1] == 'R') w += 2, n -= 2, asked = 1;                /* UR5NN */
     if (!asked && ((pv == V_NR && !q->asked) || pv == V_PWR || pv == V_RIG)) return;                         /* a number of something else */
@@ -292,7 +295,7 @@ static void look_for_report(Cwq *q, const char *w, int asked) {
         if (*e == '/') e++;
         ok = (report(e, asked, again) && !e[3]) || same(e, "TU") || same(e, "K") || same(e, "BK") || same(e, "NAME");
     }
-    if (!ok || (!asked && q->rst[0]) || same(r, q->rst)) return;
+    if (!ok || (!asked && (q->rst[0] || (r[1] != '9' && !same(p, w)))) || same(r, q->rst)) return;   /* 55N alone is noise */
     copy(q->rst, r, 3); q->changed = 1;
 }
 
@@ -326,7 +329,7 @@ static void word(Cwq *q) {
         while (i < n/2 && alpha(w[i]) && w[i] == w[i + n/2]) i++;
         if (i == n/2) w[n = i] = 0;
     }
-    if (is_locator(w) && (n == 6 || x == X_QTH || x == X_QTH2 || same(q->prev[0], "LOC") || same(q->prev[0], "LOCATOR") || same(q->prev[0], "GRID") ||
+    if (is_locator(w) && (x == X_QTH || x == X_QTH2 || same(q->prev[0], "LOC") || same(q->prev[0], "LOCATOR") || same(q->prev[0], "GRID") ||
                           same(q->prev[0], "QRA") || same(q->prev[1], "LOC") || same(q->prev[1], "LOCATOR") || same(q->prev[0], w))) {
         if (!same(w, q->loc)) { copy(q->loc, w, 6); q->changed = 1; }
         q->expect = x == X_QTH2 ? X_NONE : x;
@@ -343,7 +346,7 @@ static void word(Cwq *q) {
     else if (v) q->expect = X_NONE;
     else if (x == X_SOFT) {                                    /* TNX PETER, GE DR PETER: only a listed name, and not the operator's own */
         q->expect = X_NONE;
-        if (plain(w, 3, CWQ_NAME) && !same(w, q->myname) && q->known_name && q->known_name(w) && (!q->name[0] || (!q->name_hits && !q->name_known))) {
+        if (plain(w, 3, CWQ_NAME) && !same(w, q->myname) && q->known_name && q->known_name(w) > 0 && (!q->name[0] || (!q->name_hits && !q->name_known))) {
             if (!same(w, q->name)) { copy(q->name, w, CWQ_NAME); q->changed = 1; }
             q->name_hits = q->name_known = 0;
         }
@@ -352,15 +355,22 @@ static void word(Cwq *q) {
         q->expect = X_NONE;
         if (x == X_NAME2 && !q->name_known && q->known_name && !same(w, q->prev[0])) { /* PET ER */
             char t[2*CWQ_WORD+1]; copy(t, q->prev[0], CWQ_WORD); copy(t + len(t), w, CWQ_WORD);
-            if (len(t) <= CWQ_NAME && q->known_name(t)) { put_name(q, t); goto done; }
+            if (len(t) <= CWQ_NAME && q->known_name(t) > 0) { put_name(q, t); goto done; }
         }
-        if (x == X_NAME && q->known_name && !q->known_name(w) && q->prev[0][0]) {     /* MY KOLA */
+        if (x == X_NAME && q->known_name && q->known_name(w) <= 0 && q->prev[0][0]) {     /* MY KOLA */
             char t[2*CWQ_WORD+1]; copy(t, q->prev[0], CWQ_WORD); copy(t + len(t), w, CWQ_WORD);
-            if (len(t) <= CWQ_NAME && q->known_name(t)) { put_name(q, t); goto done; }
+            if (len(t) <= CWQ_NAME && q->known_name(t) > 0) { put_name(q, t); goto done; }
         }
         if (plain(w, 2, CWQ_NAME) && (x == X_NAME || close_to(w, q->prev[0]))) { put_name(q, w); q->expect = X_NAME2; }
-    } else if (x == X_QTH) {
+    } else if (x == X_QTHL) {
         q->expect = X_NONE;
+        int l = len(q->prev[0]);
+        if (plain(w, 3, 15) && l + 1 + n <= CWQ_QTH) {
+            copy(q->qth, q->prev[0], 2); q->qth[l] = ' '; copy(q->qth + l + 1, w, 15); q->changed = 1;
+            q->expect = X_QTH2;
+        }
+    } else if (x == X_QTH) {
+        q->expect = plain(w, 2, 2) && !(w[0] == 'B' && w[1] == 'K') ? X_QTHL : X_NONE;
         if (plain(w, 3, 15) && !(w[0] == 'B' && w[1] == 'K')) {
             int l = len(w), i = 0;
             while (i < l && q->qth[i] == w[i]) i++;

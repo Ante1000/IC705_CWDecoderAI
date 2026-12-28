@@ -198,7 +198,18 @@ static unsigned misfit(const uint16_t *e, unsigned n, unsigned dot) {
     }
     return over(sum, n-1);
 }
-unsigned sec_read(Second *s, SecWork *t, uint32_t from, uint32_t to, unsigned fixed, unsigned hint, unsigned low, unsigned high, unsigned fit) {
+/* Word by word: those whose marks fit the speed within limit stay; shorts: what a word too short to judge gets. */
+static unsigned by_word(Second *s, SecWork *t, unsigned dot, unsigned limit, int shorts) {
+    uint16_t *e = t->edge;
+    unsigned out = 0;
+    for (unsigned i = 0, j, k; i < s->edges; i = j+1) {
+        for (j = i+1; j+1 < s->edges && (unsigned)(e[j+1]-e[j])*16 <= 5*dot; j += 2) {}
+        k = j-i+1;
+        if (k >= SEC_WORD ? misfit(e+i, k, dot) <= limit : shorts) { for (unsigned u = 0; u < k; ++u) e[out+u] = e[i+u]; out += k; }
+    }
+    return s->edges = out;
+}
+unsigned sec_read(Second *s, SecWork *t, uint32_t from, uint32_t to, unsigned fixed, unsigned hint, unsigned low, unsigned high, unsigned fit, unsigned drop, unsigned rescue) {
     static const uint8_t start[] = { 51, 64, 80, 101, 128, 160, 202 };     /* 1/16 of 10 ms */
     unsigned n = load(s, t, from, to), best = 65535, dot = 0;
     s->edges = 0; s->fit = 65535;
@@ -224,7 +235,12 @@ unsigned sec_read(Second *s, SecWork *t, uint32_t from, uint32_t to, unsigned fi
     }
     s->fit = best;
     s->dot = dot;
-    if (best > (fixed ? 2*SEC_FIT : fit)) return s->edges = 0;
+    if (best > (fixed ? 2*SEC_FIT : fit)) {
+        /* The piece as a whole has no rhythm: noise beside it, or another hand. A word of it may still have one. */
+        if (fixed || best > rescue) return s->edges = 0;
+        marks(s, t, n, dot);
+        return by_word(s, t, dot, fit, 0);
+    }
     marks(s, t, n, dot);
-    return s->edges;
+    return drop && !fixed ? by_word(s, t, dot, drop, 1) : s->edges;
 }

@@ -289,7 +289,7 @@ static int my_touch(unsigned col, unsigned y) {
         else if (e->row == 4) e->auto_on ^= 1;
         else if (e->row == 5) e->follow ^= 1;
         else if (e->row == 6) do e->rx_min = e->rx_min == sizeof rx_mins-1 ? 0 : e->rx_min+1; while (!rx_limits_fit());
-        else if (e->row == 8) e->reject = e->reject > 1 ? 0 : e->reject+1;
+        else if (e->row == 8) e->reject = "\2\3\1\0"[e->reject & 3];      // AUTO, LOW, NORMAL, HIGH
         else do e->rx_max = e->rx_max == sizeof rx_maxs-1 ? 0 : e->rx_max+1; while (!rx_limits_fit());
         save_settings();
     } else return 0;
@@ -1150,7 +1150,7 @@ static void settings_file(void) {
                 unsigned v = c-'0';
                 if (i == 6) e->rx_min = v < sizeof rx_mins ? v : 0;
                 else if (i == 7) e->rx_max = v < sizeof rx_maxs ? v : 0;
-                else e->reject = v < 3 ? v : 0;
+                else e->reject = v < 4 ? v : 0;
                 if (!rx_limits_fit()) e->rx_max = 0;
             } else if (i > 1) *(i == 2 ? &e->auto_on : i == 3 ? &e->rst_fixed : &e->follow) = c == '1';
             else if (n < (i ? QTH_MAX : NAME_MAX) && c <= 'Z') to[n++] = c;
@@ -1439,7 +1439,7 @@ static void draw_my_page(void) {
                                   e->rst_fixed ? "599" : meter, e->auto_on ? "ON (CW)" : "OFF",
                                   e->follow ? "AS RECEIVED" : "KEY SPEED",
                                   e->rx_min ? low : "Auto", e->rx_max ? high : "Auto",
-                                  e->reject ? e->reject > 1 ? "LOW" : "NORMAL" : "HIGH"};
+                                  e->reject ? e->reject == 1 ? "NORMAL" : e->reject == 2 ? "LOW" : "HIGH" : "Auto"};
     for (unsigned i = 0, first = e->top; i < MY_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
         draw_line(label, size_of(label), 9, 178+14*i, 12);
