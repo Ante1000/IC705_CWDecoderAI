@@ -1373,10 +1373,14 @@ static void settings_file(void) {
     if (last && !gps->state && !gps->known) { gps->last = last; gps->known = 1; }
 }
 
+void cw_diag_run(void);                                 // diag.c: test version only
+unsigned cw_diag_line(unsigned row, char *to);
 // Single, non-reentrant decoder worker. It may be preempted by capture or EXIT.
 unsigned cw_lab_work(unsigned budget) {
     Session *s = session;
     unsigned done = 0;
+    if (s->active)
+        cw_diag_run();
     if (ext->io)
         settings_file();
     if (s->active && ext->ready && window->fix.words) {
@@ -1799,6 +1803,13 @@ void cw_lab_draw(void) {
         page.rows = 0;
     }
     const unsigned first_row = 183, row_step = 17;
+    if (!own) {                                             // test version: the measurements in place of the text
+        for (unsigned row = 0; row < 4; ++row) {
+            char line[48];
+            draw_line(line, cw_diag_line(row, line), 8, first_row+row_step*row, 14);
+        }
+        page.rows = 0;
+    }
     for (unsigned row = 0; row < page.rows; ++row) {
         unsigned n = page.length_at[row];
         char *line = page.text+page.start[row];
