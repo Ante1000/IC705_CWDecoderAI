@@ -92,7 +92,7 @@ void cw_clock_dot(unsigned flags) {      // orange: the chip's correction was ch
 unsigned cw_register_shown(void);
 void cw_register_label(unsigned place) {
     char c = '0'+cw_register_shown();
-    if (c != '0') label(place, &c, 1, 12, OUR_YELLOW, 62, 10);
+    if (c != '0') label(place, &c, 1, 12, OUR_YELLOW, 62, 12);
 }
 
 // External power and the pack full: Icom leaves the place of the battery empty. Ours is code 8 there, a lightning alone.

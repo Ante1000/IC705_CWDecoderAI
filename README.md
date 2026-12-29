@@ -68,17 +68,17 @@ The **first reading** listens through a window of 30 ms. For a weak signal of up
 ### Sending
 **Hold a button or a field for 0.3 s** to send its text once; touch again to stop. BK-IN decides, as usual, whether the radio transmits or only the sidetone is heard. A **short touch** opens the text in a small window with the keyboard under it, to change it on the radio.
 
-| Hold | Sends, as delivered | Where the text is |
+| Button | Sends, as in the sample file | In `BUTTONS.TXT` |
 |---|---|---|
-| call sign field | `SP9ABC DE MYCALL MYCALL PSE K` | in the program |
-| name field | `R TNX PETER K` (no name: `R TNX OM K`) | in the program |
-| QTH field | `R QTH LYON K` (empty field: nothing) | in the program |
-| `CQ` | `CQ CQ DE MYCALL MYCALL K` (also clears the fields) | in the program |
-| `RST` | `SP9ABC DE MYCALL UR 579 579 K` | on the card |
-| `INFO` | `NAME ... QTH ... K` (nothing until your name or QTH is entered) | on the card |
-| `73` | `SP9ABC DE MYCALL TU 73 SK` | on the card |
+| call sign field | `SP9ABC DE MYCALL MYCALL PSE K` | `CALL` |
+| name field | `R TNX PETER K` (no name: `R TNX OM K`) | `NAME` |
+| QTH field | `R QTH LYON K` (empty field: nothing) | `QTH` |
+| `CQ` | `CQ CQ DE MYCALL MYCALL K` (also clears the fields) | tile 1 |
+| `RST` | `SP9ABC DE MYCALL UR 579 579 K` | tile 2 |
+| `INFO` | `NAME ... QTH ... K` (nothing until your name or QTH is entered) | tile 3 |
+| `73` | `SP9ABC DE MYCALL TU 73 SK` | tile 4 |
 
-**The key under the buttons** goes through three pages: `MEM1` (the ones above), `MEM2` and `MEM3`. They always start with `MEM1`. The four names of a page are written in one size, smaller if one of them is long (up to 5 characters). As delivered:
+**The key under the buttons** goes through three pages: `MEM1` (the ones above), `MEM2` and `MEM3`. They always start with `MEM1`. The four names of a page are written in one size, smaller if one of them is long (up to 5 characters). In the sample file:
 
 | `MEM2` | Sends |
 |---|---|
@@ -94,7 +94,14 @@ The **first reading** listens through a window of 30 ms. For a weak signal of up
 | `QTH?` | `SP9ABC DE MYCALL PSE QTH? KN` |
 | `QRL?` | `QRL? DE MYCALL` |
 
-**Texts on the card** are in `IC-705/CWDICT/BUTTONS.TXT`, one `LABEL=TEXT` in each line; you can edit them there or on the radio. **Without a card** only `CQ` and the three fields send. In a text these signs are replaced:
+**All names and texts are on the card**, in `IC-705/CWDICT/BUTTONS.TXT`; the program holds none. One `NAME=TEXT` in each line; you can edit the texts there or on the radio, the names there.
+
+- `CALL=`, `NAME=` and `QTH=` are the three buttons of the line above the RX window. Their names are fixed.
+- Every other line is the next tile: 1-4 are `MEM1`, 5-8 `MEM2`, 9-12 `MEM3`. A tile without a name (`=TEXT`, or no line) shows its number, 1 to 12.
+- **Tile 1 starts a new contact** (it clears the fields) and **tile 4 ends it** (the question to save it to the log), whatever their names are.
+- **Without the file or without a card** the tiles show their numbers and nothing is sent. A text typed on the radio writes the file.
+
+In a text these signs are replaced:
 
 | Sign | Is replaced by |
 |---|---|
@@ -263,7 +270,7 @@ Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in
 | File | Contents |
 |---|---|
 | `STATIONS.TXT` | your regular stations: `CALL;NAME;QTH` |
-| `BUTTONS.TXT` | the texts of the buttons: `RST`, `INFO`, `73` and those of `MEM2` and `MEM3` |
+| `BUTTONS.TXT` | the texts of the buttons: all 15 send buttons: names and texts |
 | `COUNTRY.TXT` | countries by prefix |
 | `PREFIX.TXT` | valid prefixes |
 | `ABBREV.TXT`, `WORDS.TXT` | abbreviations, equipment, words |

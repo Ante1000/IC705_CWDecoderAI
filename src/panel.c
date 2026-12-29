@@ -322,7 +322,7 @@ static void open_editor(unsigned key) {
     else {
         e->editing = EDIT_BTN;
         e->edit_slot = button_slot(key);
-        put(e->edit, tx_text_of(e->edit_slot));
+        put(e->edit, texts->button[e->edit_slot].text);
     }
     unlock(status);
 }
@@ -367,11 +367,8 @@ static int edit_done(void) {
         e->hz = U32(0x20380714);
         unlock(status);
         wake_worker();
-    } else if (e->edit_slot >= SLOT_EXTRA) {
-        put(texts->extra[e->edit_slot-SLOT_EXTRA].text, e->edit);
-        e->bunsaved = 1; e->btries = 0;
-    } else {                                // CQ emptied or as delivered: the built-in text again. Others: as typed.
-        put(texts->tmpl[e->edit_slot], !tx_builtin(e->edit_slot) || differs(e->edit, tx_default[e->edit_slot]) ? e->edit : "");
+    } else {
+        put(texts->button[e->edit_slot].text, e->edit);
         e->bunsaved = 1; e->btries = 0;
     }
     return 1;
@@ -1189,14 +1186,6 @@ static void track_pitch(Spectrum *s, const uint8_t *levels) {
 static int partner_read(void) { return finder->locked && session->filter_mode == FILTER_AUTO && !lock_near(spectrum->pitch); }
 
 // C:\\IC-705\\CWQSO.TXT: NAME=, QTH=, AUTO=, RST599= ... TIME= (gpstime.h), one per line. Runs on the worker thread.
-// After BUTTONS.TXT of the card: RST, INFO and 73 that it does not name are added to it as delivered.
-static void buttons_complete(void) {
-    Ext *e = ext;
-    for (unsigned i = 1; i < 4; ++i)
-        if (!(e->seen >> i & 1)) { put(texts->tmpl[i], tx_default[i]); e->bunsaved = 1; e->btries = 0; }
-    e->bread = 1;
-}
-
 // The word lists of the card: IC-705\\CWDICT\\*.TXT, plain text. Without them only a few abbreviations are known.
 static void load_words(int card) {
     static const char names[] = "ABBREV\0  PREFIX\0  WORDS\0   NAMES\0   PLACES\0  COUNTRY\0 STATIONS\0BUTTONS";
@@ -1204,11 +1193,7 @@ static void load_words(int card) {
     fix_init(&l->fix);
     lists_init(lists);
     l->blind = 0;
-    extra_reset();
-    static const char names_only[] = "AGN?=\nQRZ?=\nQSL=\nRIG=\nTU=\nNAME?=\nQTH?=\nQRL?=\n";            // without a card: labels, no texts
-    static const char delivered[] = "AGN?=PSE AGN AGN K\nQRZ?=QRZ? DE @ K\nQSL=* DE @ R R QSL TNX K\nRIG=RIG IC705 K\n"
-        "TU=* DE @ TU 73 E E\nNAME?=* DE @ PSE NAME? KN\nQTH?=* DE @ PSE QTH? KN\nQRL?=QRL? DE @\n";
-    if (!ext->bunsaved || !ext->bread) extra_feed(names_only, sizeof names_only-1);
+    if (!(ext->bunsaved && ext->bread)) extra_reset();      // an edit not yet written stays
     for (unsigned i = 0; i < 8; ++i) {
         char path[40], piece[128];
         unsigned count = 0;
@@ -1217,11 +1202,7 @@ static void load_words(int card) {
         if (!card || U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(path, 0, &fd)) {
             if (!i) fix_builtin(&l->fix);
             if (i == 2) l->blind = 1;       // Without the words only the spacing can be judged.
-            if (i == 7 && card && U8(0x20380172)-3u < 2) {      // a card without the file: it is written as delivered
-                extra_reset();
-                extra_feed(delivered, sizeof delivered-1);
-                buttons_complete();
-            }
+            if (i == 7 && card && U8(0x20380172)-3u < 2) ext->bread = 1;      // a card without the file
             continue;
         }
         if (i == 7) { if (ext->bunsaved && ext->bread) { ((int (*)(int))0x2023ffc8)(fd); continue; } extra_reset(); }
@@ -1236,7 +1217,7 @@ static void load_words(int card) {
         } while (count == sizeof piece);
         if (i < 5) fix_feed(&l->fix, "\n", 1);
         else if (i == 5) lists_country(lists, "\n", 1);
-        else if (i == 7) { extra_feed("\n", 1); buttons_complete(); }
+        else if (i == 7) { extra_feed("\n", 1); ext->bread = 1; }
         else lists_station(lists, &l->fix, "\n", 1);
         ((int (*)(int))0x2023ffc8)(fd);
     }
@@ -1248,7 +1229,7 @@ static void load_words(int card) {
 // An edited text: the whole file is written anew, a line at a time.
 static void buttons_file(void) {
     Ext *e = ext;
-    static const char head[] = "# LABEL=TEXT  * call  & name  ! QTH  @ my call  $ my name  % my QTH  # report\r\n";
+    static const char head[] = "# NAME=TEXT  * call  & name  ! QTH  @ my call  $ my name  % my QTH  # report\r\n";
     int fd;
     if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)("C:\\IC-705\\CWDICT\\BUTTONS.TXT", 0x201, &fd)) {
         if (++e->btries > 5) e->bunsaved = 0;      // no card, or no folder CWDICT on it: kept until power off
@@ -1256,13 +1237,11 @@ static void buttons_file(void) {
     }
     e->bunsaved = 0;
     unsigned bad = 0;
-    for (unsigned i = 0; i < 16; ++i) {
-        const char *label = i < 1 ? 0 : i < 8 ? tx_names+5*(i-1) : texts->extra[i-8].label;
-        const char *text = i < 1 ? 0 : i < 8 ? texts->tmpl[i-1] : texts->extra[i-8].text;
+    for (unsigned i = 0; i <= BUTTONS; ++i) {      // the head, the bar, the 12 tiles in their order
+        unsigned slot = i <= 3 ? SLOT_CALL+i-1 : i-4;
         char *p = e->file;
         if (!i) p = put(p, head);
-        else if (*label && (i >= 8 || *text || !tx_builtin(i-1))) p = put(put(put(put(p, label), "="), text), "\r\n");
-        else continue;
+        else p = put(put(put(put(p, i <= 3 ? field_keys+5*(i-1) : texts->button[slot].label), "="), texts->button[slot].text), "\r\n");
         unsigned count = 0;
         ((int (*)(int, void *, unsigned, unsigned *))0x2023fffc)(fd, e->file, p-e->file, &count);
         bad |= count != (unsigned)(p-e->file);
@@ -1661,16 +1640,16 @@ static void draw_strip(const Session *s) {
 }
 
 static void draw_buttons(void) {
-    static const char names[] = "CQ\0\0\0RST\0\0INFO\0" "73";
     unsigned size = 14;                             // one size for the page: the widest name fits its tile
+    char number[3];
     for (unsigned i = 0; i < 4; ++i) {
-        const char *name = ext->more ? texts->extra[i+4*(ext->more-1)].label : names+5*i;
+        const char *name = button_name(4*ext->more+i, number);
         unsigned sum = 0;
         while (*name) sum += receive_advance(*name++);
         while (size > 7 && sum*size > (BTN_W-6)*64*15) --size;
     }
     for (unsigned i = 0; i < 4; ++i) {
-        const char *name = ext->more ? texts->extra[i+4*(ext->more-1)].label : names+5*i;
+        const char *name = button_name(4*ext->more+i, number);
         unsigned x = BTN_X+BTN_W/2+(i&1)*BTN_DX, y = BTN_Y+22+(i>>1)*BTN_DY;
         draw_center(name, size_of(name), x, y, size, 15);
     }
@@ -1765,8 +1744,9 @@ static void draw_log_keys(void) {
 static void draw_edit(void) {
     const Ext *e = ext;
     static const char btn_names[] = "MY NAME\0   MY QTH\0    ?\0         FIND CALL\0 CALL\0      NAME\0      QTH\0       ?\0         ?\0         WAIT 1-99 s";
+    char number[3];
     const char *title = e->editing == EDIT_LOG ? field_name[browse->field] : e->editing == EDIT_BTN ?
-        (e->edit_slot >= SLOT_EXTRA ? texts->extra[e->edit_slot-SLOT_EXTRA].label : tx_names+5*e->edit_slot) : btn_names+11*(e->editing-1);
+        button_name(e->edit_slot, number) : btn_names+11*(e->editing-1);
     draw_line(title, size_of(title), 9, EDIT_TOP+13, 12);
     if (e->editing == EDIT_BTN) {
         static const char legend[] = "*=CALL &=NAME !=QTH  @=MY CALL $=MY NAME %=MY QTH #=RST";

@@ -1,13 +1,18 @@
-# GUZIKI NADAJACE: NAPIS=TEKST. Zmiana tutaj albo w radiu (krotkie dotkniecie guzika).
+# MAKRA NADAWCZE: NAPIS=TEKST. Zmiana tutaj albo w radiu (krotkie dotkniecie guzika).
 # * znak korespondenta  & jego imie (bez imienia: OM)  ! jego QTH  # raport
 # @ Twoj znak  $ Twoje imie  % Twoje QTH
 # Tekst do 57 znakow: litery bez polskich, cyfry, spacja oraz / ? . , - = ' : ^
-# CQ i pola znaku, imienia i QTH sa w programie; linia CQ= CALL= NAME= albo QTH= je zastepuje.
+# Pasek nad oknem RX: te trzy napisy sa stale (CALL, NAME, QTH).
+CALL=* DE @ @ PSE K
+NAME=R TNX & K
+QTH=R QTH ! K
+# Kafelki: 12 kolejnych linii, w kazdej czworce gora lewy, gora prawy, dol lewy, dol prawy.
+# Napis do 5 znakow. Linia bez napisu (=TEKST) pokazuje na kafelku swoj numer.
+# MEM1: kafelek 1 zaczyna nowa lacznosc (czysci pola), kafelek 4 konczy ja (pyta o zapis do logu).
+CQ=CQ CQ DE @ @ K
 RST=* DE @ UR # # K
 INFO=NAME $ QTH % K
 73=* DE @ TU 73 SK
-# Guziki MEM2 i MEM3 (w kazdej czworce: gora lewy, gora prawy, dol lewy, dol prawy), napis do 5 znakow.
-# Pierwsze cztery ponizsze linie to MEM2, nastepne cztery to MEM3.
 # MEM2
 AGN?=PSE AGN AGN K
 QRZ?=QRZ? DE @ K

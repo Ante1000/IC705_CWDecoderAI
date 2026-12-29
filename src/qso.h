@@ -2,7 +2,7 @@
 #define LINE_LOG
 #include "line.h"
 #include "cwlists.h"
-enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, FILTER_AT = 0x2e800, TEXTS_AT = 0x2eb00, STATE_SIZE = 0x2f000, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, K_FNAME = 10, K_FQTH, K_MEM3, SEND_MS = 300, SLOT_CALL = 4, SLOT_EXTRA = 8, TEXT_MOST = 57, EDIT_TOP = 112, PICK_MS = 300, RFG_BANDS = 13, TX_MARK = 0x80,
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, FILTER_AT = 0x2e800, TEXTS_AT = 0x2eb00, STATE_SIZE = 0x2f000, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, K_FNAME = 10, K_FQTH, K_MEM3, SEND_MS = 300, SLOT_CALL = 12, BUTTONS = 15, TEXT_MOST = 57, EDIT_TOP = 112, PICK_MS = 300, RFG_BANDS = 13, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 170, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
        IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, IO_RTC = 9, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, SET_ROWS = 4, SET_ROW_H = 14, SET_PAD = 7, MY_LINES = 11, CW_KEY_SET = 156,
        GRID_X = 6, GRID_Y = 150, GRID_W = 36, GRID_H = 22, GRID_N = 13, GRID_ROWS = 4,
@@ -39,7 +39,7 @@ typedef struct {
     volatile uint8_t pick;                  // the operator touched a word: the worker shall keep it as the call
     char touched[CWQ_CALL+1], picked[CWQ_CALL+1], picked_name[CWQ_NAME+1], picked_qth[CWQ_QTH+1];
     volatile uint8_t bunsaved;              // a text was edited and BUTTONS.TXT has not been written since
-    uint8_t edit_slot, btries, bread, seen;  // bread: BUTTONS.TXT of the card is in memory; seen: slots it names
+    uint8_t edit_slot, btries, bread;        // bread: the card has been looked at for BUTTONS.TXT
     uint16_t pick_x, pick_y;
     uint8_t reg_shown;                      // band stacking register written on the mode box
     uint32_t lock_at;                       // the mode of a locked register was set
@@ -49,9 +49,8 @@ typedef struct {
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;
 typedef struct {
-    char tmpl[7][TEXT_MOST+1];              // own texts of CQ, RST, INFO, 73 and of the fields CALL, NAME, QTH; "": as delivered
     char line_label[6], line_text[TEXT_MOST+1];     // the line of BUTTONS.TXT being read
-    struct { char label[6], text[TEXT_MOST+1]; } extra[8];  // the buttons of MEM2 and MEM3, from BUTTONS.TXT
+    struct { char label[6], text[TEXT_MOST+1]; } button[BUTTONS];   // the 12 tiles (MEM1-MEM3), then CALL, NAME, QTH
 } Texts;
 #define texts ((Texts *)(STATE_BASE+TEXTS_AT))
 #define ext ((Ext *)(STATE_BASE+EXT_AT))
@@ -452,32 +451,37 @@ static void tx_stop(void) {
 }
 
 // The texts of the buttons: * their call, & their name, ! their place, @ own call, $ own name, % own place, # report.
-static const char tx_names[] = "CQ\0\0\0RST\0\0INFO\0" "73\0\0\0CALL\0NAME\0QTH\0";
-static const char tx_default[7][16] = {"CQ CQ DE @ @ K", "* DE @ UR # # K", "NAME $ QTH % K", "* DE @ TU 73 SK", "* DE @ @ PSE K",
-                                       "R TNX & K", "R QTH ! K"};
-// CQ and the three fields are part of the program and send without a card; all other texts live on the card.
-static int tx_builtin(unsigned slot) { return slot == 0 || (slot >= SLOT_CALL && slot < SLOT_EXTRA); }
-static const char *tx_text_of(unsigned slot) {
-    return slot >= SLOT_EXTRA ? texts->extra[slot-SLOT_EXTRA].text : texts->tmpl[slot][0] || !tx_builtin(slot) ? texts->tmpl[slot] : tx_default[slot];
+// All of them, names and texts, are in BUTTONS.TXT of the card: the program holds none. The three buttons of the bar
+// have fixed names; a tile that the card gives no name shows its number, 1 to 12.
+static const char field_keys[] = "CALL\0NAME\0QTH\0";
+static const char *button_name(unsigned slot, char number[3]) {
+    if (slot >= SLOT_CALL) return field_keys+5*(slot-SLOT_CALL);
+    if (texts->button[slot].label[0]) return texts->button[slot].label;
+    unsigned n = slot+1;
+    char *p = number;
+    if (n >= 10) *p++ = '1', n -= 10;
+    *p++ = '0'+n; *p = 0;
+    return number;
 }
 
 // BUTTONS.TXT, any pieces: LABEL=TEXT. Lines that begin with # are comments.
 static void extra_reset(void) {
     Ext *e = ext;
     e->extra_n = e->extra_at = e->extra_text = 0;
-    for (unsigned i = 0; i < 8; ++i) texts->extra[i].label[0] = texts->extra[i].text[0] = 0;
-    for (unsigned i = 0; i < 7; ++i) texts->tmpl[i][0] = 0;
-    e->seen = 0;
+    texts->line_label[0] = 0;
+    for (unsigned i = 0; i < BUTTONS; ++i) texts->button[i].label[0] = texts->button[i].text[0] = 0;
 }
+// CALL=, NAME= and QTH= are the bar; every other line is the next tile.
 static void button_line(void) {
     Ext *e = ext;
-    for (unsigned i = 0; i < 7; ++i)
-        if (!differs(texts->line_label, tx_names+5*i)) { put(texts->tmpl[i], texts->line_text); e->seen |= 1u << (i & 7); return; }
-    if (e->extra_n < 8) {
-        put(texts->extra[e->extra_n].label, texts->line_label);
-        put(texts->extra[e->extra_n].text, texts->line_text);
-        ++e->extra_n;
+    unsigned slot = SLOT_CALL;
+    while (slot < BUTTONS && differs(texts->line_label, field_keys+5*(slot-SLOT_CALL))) ++slot;
+    if (slot == BUTTONS) {
+        if (e->extra_n >= SLOT_CALL) return;
+        slot = e->extra_n++;
     }
+    put(texts->button[slot].label, texts->line_label);
+    put(texts->button[slot].text, texts->line_text);
 }
 static void extra_feed(const char *s, unsigned n) {
     Ext *e = ext;
@@ -486,6 +490,7 @@ static void extra_feed(const char *s, unsigned n) {
         if (c == '\n') {
             if (e->extra_text == 1) button_line();
             e->extra_at = e->extra_text = 0;
+            texts->line_label[0] = 0;
         } else if (e->extra_text > 1 || (c == '#' && !(e->extra_at | e->extra_text))) {
             e->extra_text = 2;      // a comment
         } else if (c == '=' && !e->extra_text) {
@@ -501,7 +506,7 @@ static void extra_feed(const char *s, unsigned n) {
 }
 static unsigned first_button(void) { return ext->more == 2 ? K_MEM3 : ext->more ? K_MORE : K_CQ; }
 // The text slot of a key of the four.
-static unsigned button_slot(unsigned key) { return key >= K_MEM3 ? SLOT_EXTRA+4+(key-K_MEM3) : key >= K_MORE ? SLOT_EXTRA+(key-K_MORE) : key-K_CQ; }
+static unsigned button_slot(unsigned key) { return key >= K_MEM3 ? 8+(key-K_MEM3) : key >= K_MORE ? 4+(key-K_MORE) : key-K_CQ; }
 
 // "NAME " or "QTH " with nothing to follow it is left out.
 static char *drop_word(const char *from, char *p) {
@@ -509,6 +514,7 @@ static char *drop_word(const char *from, char *p) {
     if (p-from >= 4 && p[-4] == 'Q' && p[-3] == 'T' && p[-2] == 'H' && p[-1] == ' ') return p-4;
     return p;
 }
+static int has(const char *t, char c) { while (*t && *t != c) ++t; return *t == c; }
 static unsigned tx_expand(const char *t, const char *mine, const char *report) {
     Ext *e = ext;
     char *p = e->tx, *end = e->tx+sizeof e->tx-1;
@@ -533,10 +539,10 @@ static void tx_start(Session *s, unsigned key) {
         return;
     }
     unsigned slot = key == K_FNAME || key == K_FQTH ? SLOT_CALL+1+(key-K_FNAME) : key == K_CALL ? SLOT_CALL : button_slot(key);
-    const char *text = tx_text_of(slot);
+    const char *text = texts->button[slot].text;
     // A text memory (M1-M8) being keyed shares Icom's Morse generator.
     if (!*text || (key == K_CALL && !e->call[0]) || (key == K_FQTH && !e->qth[0]) || (KEYER_FLAGS & 0x80) || (U8(0x20380237) & 0x80)) return;
-    if (key == K_INFO && !differs(text, tx_default[2]) && !e->my_name[0] && !e->my_qth[0]) return;    // nothing to tell
+    if (key == K_INFO && !e->my_name[0] && !e->my_qth[0] && (has(text, '$') || has(text, '%'))) return;    // nothing to tell
     sent_report(report);
     if (!report[0]) put(report, "599");
     if (key == K_CQ) {  // A new contact: forget the last station and its strength.
