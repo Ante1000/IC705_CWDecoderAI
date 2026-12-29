@@ -123,14 +123,14 @@ cw_sim_boot:
     cmp r0, #0xee
     bne 2f
 
-    ldr r0, =0x2ee00            @ panel state 6400, then Line (dictionary, text window) and the audio queue
+    ldr r0, =0x2f000            @ panel state 6400, then Line (dictionary, text window) and the audio queue
     ldr ip, =0x20127b0c
     blx ip
     cmp r0, #0
     beq 2f
     mov r5, r0
     mov r1, #0
-    ldr r2, =0x2ee00
+    ldr r2, =0x2f000
 3:
     subs r2, r2, #4
     str r1, [r5, r2]
@@ -351,6 +351,38 @@ cw_swr_small_bridge:
     blx ip
     pop {r0, lr}
     ldr pc, =0x2015d328
+.global cw_register_force_bridge    // r0: draw the mode box in any case
+cw_register_force_bridge:
+    push {r4, lr}
+    ldr ip, =cw_register_redraw
+    blx ip
+    pop {r4, lr}
+    ldr pc, =0x2015ca64
+.global cw_register_bridge          // the mode box has been drawn: r4 frame, r7 its place
+cw_register_bridge:
+    push {r3, lr}
+    mov r0, r7
+    ldr ip, =cw_register_label
+    blx ip
+    ldrb r0, [r4, #0x13b]
+    pop {r3, pc}
+.global cw_battery_state_bridge     // r0: Icom's picture of the battery, r4: the state of the main screen
+cw_battery_state_bridge:
+    push {r3, lr}
+    ldr ip, =cw_battery_state
+    blx ip
+    strb r0, [r4, #0x2f]
+    pop {r3, pc}
+.global cw_battery_label_bridge     // painter of the battery, its place cleared: r4 the picture, r5 the place, r6 state
+cw_battery_label_bridge:
+    cmp r4, #8
+    ldrne r0, =0x203196f0           @ Icom's own table of pictures
+    bxne lr
+    mov r0, r5
+    ldrb r1, [r6, #5]
+    ldr ip, =cw_bolt_label
+    blx ip
+    pop {r4, r5, r6, pc}            @ the end of Icom's painter
 .global cw_volt_state_bridge        // r0: Icom's "USB COM", r4: the state of the main screen
 cw_volt_state_bridge:
     push {r3, lr}

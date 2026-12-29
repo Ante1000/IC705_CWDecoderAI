@@ -292,10 +292,11 @@ static int my_touch(unsigned col, unsigned y) {
         else if (e->row == 5) e->follow ^= 1;
         else if (e->row == 6) do e->rx_min = e->rx_min == sizeof rx_mins-1 ? 0 : e->rx_min+1; while (!rx_limits_fit());
         else if (e->row == 8) e->reject = "\2\3\1\0"[e->reject & 3];      // AUTO, LOW, NORMAL, HIGH
-        else if (e->row == 9) {
-            e->editing = EDIT_WAIT;
-            put(e->edit, "");
-            return 1;
+        else if (e->row == 9) {       // SCAN WAIT: the next of the list
+            static const uint8_t waits[] = {1, 2, 3, 5, 10, 15, 30, 60, 90};
+            unsigned now = scanset->wait ? scanset->wait : SCAN_WAIT, i = 0;
+            while (i < sizeof waits && waits[i] <= now) ++i;
+            scanset->wait = waits[i == sizeof waits ? 0 : i];
         }
         else if (e->row == 10) {
             ((void (*)(unsigned))0x2008014c)(CW_KEY_SET);       // Icom's own list: key type, paddle, side tone ...
@@ -320,7 +321,7 @@ static void open_editor(unsigned key) {
     else if (key == K_FQTH) e->editing = EDIT_F_QTH, put(e->edit, e->qth);
     else {
         e->editing = EDIT_BTN;
-        e->edit_slot = key >= K_MORE ? SLOT_EXTRA+(key-K_MORE) : key-K_CQ;
+        e->edit_slot = button_slot(key);
         put(e->edit, tx_text_of(e->edit_slot));
     }
     unlock(status);
@@ -331,7 +332,6 @@ static unsigned edit_most(void) {
     switch (e->editing) {
     case EDIT_FIND: return CWQ_CALL;
     case EDIT_LOG: return field_most[browse->field];
-    case EDIT_WAIT: return 2;
     case EDIT_NAME: return NAME_MAX;
     case EDIT_QTH: return QTH_MAX;
     case EDIT_F_CALL: return CWQ_CALL;
@@ -345,11 +345,7 @@ static unsigned edit_most(void) {
 static int edit_done(void) {
     Ext *e = ext;
     if (e->editing >= EDIT_LOG && e->editing <= EDIT_FIND) return browse_edited(e->edit);
-    if (e->editing == EDIT_WAIT) {           // 1 to 99 s; anything else: as before
-        unsigned v = 0, i = 0;
-        for (; e->edit[i] >= '0' && e->edit[i] <= '9'; ++i) v = v*10+e->edit[i]-'0';
-        if (!e->edit[i] && v && v < 100) scanset->wait = v, save_settings();
-    } else if (e->editing == EDIT_NAME || e->editing == EDIT_QTH) {
+    if (e->editing == EDIT_NAME || e->editing == EDIT_QTH) {
         put(e->editing == EDIT_NAME ? e->my_name : e->my_qth, e->edit);
         save_settings();
     } else if (e->editing == EDIT_F_CALL) {
@@ -631,8 +627,8 @@ unsigned cw_lab_touch(void) {
         } else if (!s->own_page && col == 2) {  // NO AI > AIF > AIF+AC
             ext->ai = ext->ai > 1 ? 0 : ext->ai+1;
             ext->unsaved = 1;
-        } else if (!s->own_page && col == 3) {  // MORE / BACK
-            ext->more ^= 1;
+        } else if (!s->own_page && col == 3) {  // MEM1 > MEM2 > MEM3
+            ext->more = ext->more >= 2 ? 0 : ext->more+1;
         } else if (col == 0) {
             s->own_page = s->own_page == PAGE_OWN ? 0 : s->own_page+1;
             if (s->own_page == PAGE_LOG) browse_open();
@@ -791,6 +787,7 @@ static void qso_poll(Session *s) {
         e->io = IO_RTC;
     }
     gps_poll(now);
+    mode_lock(now);
     if (e->loaded && !e->io) {                  // what MULTI turns: kept for the next start
         unsigned knob = U8(0x203e8503) ? U8(0x203e8504)+1u : 0;
         if (knob != e->knob && knob < 100) e->knob = knob, save_settings();
@@ -1208,8 +1205,9 @@ static void load_words(int card) {
     lists_init(lists);
     l->blind = 0;
     extra_reset();
-    static const char names_only[] = "AGN?=\nQRZ?=\nQSL=\nRIG=\n";            // without a card: labels, no texts
-    static const char delivered[] = "AGN?=PSE AGN AGN K\nQRZ?=QRZ? DE @ K\nQSL=* DE @ R R QSL TNX K\nRIG=RIG IC705 K\n";
+    static const char names_only[] = "AGN?=\nQRZ?=\nQSL=\nRIG=\nTU=\nNAME?=\nQTH?=\nQRL?=\n";            // without a card: labels, no texts
+    static const char delivered[] = "AGN?=PSE AGN AGN K\nQRZ?=QRZ? DE @ K\nQSL=* DE @ R R QSL TNX K\nRIG=RIG IC705 K\n"
+        "TU=* DE @ TU 73 E E\nNAME?=* DE @ PSE NAME? KN\nQTH?=* DE @ PSE QTH? KN\nQRL?=QRL? DE @\n";
     if (!ext->bunsaved || !ext->bread) extra_feed(names_only, sizeof names_only-1);
     for (unsigned i = 0; i < 8; ++i) {
         char path[40], piece[128];
@@ -1258,7 +1256,7 @@ static void buttons_file(void) {
     }
     e->bunsaved = 0;
     unsigned bad = 0;
-    for (unsigned i = 0; i < 12; ++i) {
+    for (unsigned i = 0; i < 16; ++i) {
         const char *label = i < 1 ? 0 : i < 8 ? tx_names+5*(i-1) : texts->extra[i-8].label;
         const char *text = i < 1 ? 0 : i < 8 ? texts->tmpl[i-1] : texts->extra[i-8].text;
         char *p = e->file;
@@ -1664,10 +1662,17 @@ static void draw_strip(const Session *s) {
 
 static void draw_buttons(void) {
     static const char names[] = "CQ\0\0\0RST\0\0INFO\0" "73";
+    unsigned size = 14;                             // one size for the page: the widest name fits its tile
     for (unsigned i = 0; i < 4; ++i) {
-        const char *name = ext->more ? texts->extra[i].label : names+5*i;
+        const char *name = ext->more ? texts->extra[i+4*(ext->more-1)].label : names+5*i;
+        unsigned sum = 0;
+        while (*name) sum += receive_advance(*name++);
+        while (size > 7 && sum*size > (BTN_W-6)*64*15) --size;
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        const char *name = ext->more ? texts->extra[i+4*(ext->more-1)].label : names+5*i;
         unsigned x = BTN_X+BTN_W/2+(i&1)*BTN_DX, y = BTN_Y+22+(i>>1)*BTN_DY;
-        draw_center(name, size_of(name), x, y, 14, 15);
+        draw_center(name, size_of(name), x, y, size, 15);
     }
 }
 
@@ -1856,7 +1861,7 @@ void cw_lab_draw(void) {
     } else {
         draw_key("< 1 >", 5, 0, 15);
         draw_key("-", 1, 1, 15);
-        draw_center(ext->more ? "BACK" : "MORE", 4, 48+3*KEY_STEP, SET_Y+19, 15, 15);
+        draw_center(ext->more == 2 ? "MEM3" : ext->more ? "MEM2" : "MEM1", 4, 48+3*KEY_STEP, SET_Y+19, 15, 15);
         static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;
         draw_center(name, size_of(name), 48+2*KEY_STEP, SET_Y+19, 15, ext->ai ? 15 : 6);

@@ -200,6 +200,42 @@ unsigned cw_tile_held(void) {
     return ((unsigned (*)(void))(uintptr_t)(U8(0x2038042c) == M60 ? 0x20084708 : 0x20084728))();
 }
 
+// Band stacking: the register in use, 1..3; 0: none to show (memory mode).
+static unsigned register_now(void) {
+    unsigned state = U8(0x203e84c0), vfo = state >> 3 & 1, bank = state >> 1 & 1;
+    if (U8(0x203ebc2e + 73*vfo) & 1) return 0;
+    if (on_m60()) return ext->m60_at+1;
+    unsigned band = ((unsigned (*)(uint32_t))0x2000ef64)(U32(VFO_HZ));
+    if (band > GENE) return 0;
+    unsigned slot = U8(REG_AT + bank*15 + band);
+    return slot < 3 ? slot+1 : 0;
+}
+// The amateur bands: 1.8-50, 144, 430 and 60 m. GENE, AIR and WFM are left alone.
+static int lock_band(void) {
+    if (on_m60()) return 1;
+    unsigned band = ((unsigned (*)(uint32_t))0x2000ef64)(U32(VFO_HZ));
+    return band < 10 || band == 12 || band == 13;
+}
+// Register 1 holds CW or CW-R, register 3 LSB or USB without DATA: any other mode, chosen by hand or by a computer,
+// is put back.
+static void mode_lock(uint32_t now) {
+    if (now-ext->lock_at < 300 || !lock_band()) return;
+    unsigned at = register_now(), b = U8(VFO_HZ+4), mode = b >> 4;
+    if (at != 1 && at != 3) return;
+    if (at == 1 ? mode == 2 || mode == 3 : mode < 2 && !(U8(VFO_HZ+5) & 1)) return;
+    ext->lock_at = now;
+    const uint8_t set[2] = {at == 1 ? 3 : mode < 2 ? mode : U32(VFO_HZ) < 10000000 && !on_m60() ? 0 : 1, (b & 15)+1};   // USB-D: USB
+    cat(0x2001dbd0, set, 2);
+}
+
+unsigned cw_register_redraw(unsigned all) {     // the painter of the mode box: draw it again if the number changed
+    return cw_state_anchor && register_now() != ext->reg_shown ? 1 : all;
+}
+unsigned cw_register_shown(void) {
+    if (!cw_state_anchor) return 0;
+    return ext->reg_shown = register_now();
+}
+
 // The small spectrum above the decoder: also when the full-screen one (page 9) or none is on. Icom's own M.SCOPE steps.
 static void small_scope(void) {
     if (U16(0x203e84c9) == 9) ((void (*)(void))0x200f0a38)();
@@ -333,6 +369,7 @@ unsigned cw_an_toggle(void) {
 // CALL held: CW with FIL1, small spectrum between edges 1, NR off, width Auto. The decoder then opens as after any change to CW, also if EXIT had closed it.
 unsigned cw_call_held(void) {
     static const uint8_t cw[2] = {3, 1};
+    if (lock_band() && register_now() == 3) cw_band_register();     // register 3 is for SSB: CW goes to register 1
     if (U8(VFO_HZ+4) != 0x20) cat(0x2001dbd0, cw, 2);
     small_scope();
     scope_edge();

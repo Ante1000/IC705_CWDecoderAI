@@ -22,7 +22,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 - **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
 - Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
-- The bottom row: `< 1 >` (next page), `-` (**held: scan**, see [below](#scan)), the correction level, `MORE` and `BW`.
+- The bottom row: `< 1 >` (next page), `-` (**held: scan**, see [below](#scan)), the correction level, `MEM1` and `BW`.
 
 ### RX window
 | Touch | What it does |
@@ -78,14 +78,21 @@ The **first reading** listens through a window of 30 ms. For a weak signal of up
 | `INFO` | `NAME ... QTH ... K` (nothing until your name or QTH is entered) | on the card |
 | `73` | `SP9ABC DE MYCALL TU 73 SK` | on the card |
 
-**`MORE`** shows four further buttons, `BACK` returns to the ones above. They always start with the main set. As delivered:
+**The key under the buttons** goes through three pages: `MEM1` (the ones above), `MEM2` and `MEM3`. They always start with `MEM1`. The four names of a page are written in one size, smaller if one of them is long (up to 5 characters). As delivered:
 
-| Button | Sends |
+| `MEM2` | Sends |
 |---|---|
 | `AGN?` | `PSE AGN AGN K` |
 | `QRZ?` | `QRZ? DE MYCALL K` |
 | `QSL` | `SP9ABC DE MYCALL R R QSL TNX K` |
 | `RIG` | `RIG IC705 K` |
+
+| `MEM3` | Sends |
+|---|---|
+| `TU` | `SP9ABC DE MYCALL TU 73 E E` |
+| `NAME?` | `SP9ABC DE MYCALL PSE NAME? KN` |
+| `QTH?` | `SP9ABC DE MYCALL PSE QTH? KN` |
+| `QRL?` | `QRL? DE MYCALL` |
 
 **Texts on the card** are in `IC-705/CWDICT/BUTTONS.TXT`, one `LABEL=TEXT` in each line; you can edit them there or on the radio. **Without a card** only `CQ` and the three fields send. In a text these signs are replaced:
 
@@ -167,6 +174,9 @@ How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` tha
 - **`MULTI` held** goes round: `kHz` → `NR LEV` → `NB LEV` → `FIL` → `kHz`. The signs at the top right are grey. With `NR LEV` or `NB LEV` the knob changes that level (`NB` 0 to 100), and while it turns, an orange sign shows the value alone. Icom's manual notch cannot be on the knob: its place is `FIL`. What the knob turns is kept on the SD card and is there again after power-off. **A turn switches `NR` or `NB` on; turned down to 0 it is switched off.** With `FIL` it goes through `FIL1`, `FIL2`, `FIL3`. While `RIT` or `∆TX` is on, holding clears the offset, as before.
 - **`SIDE TONE`** is the fourth place of the knob menu in CW (push `MULTI`): Icom's `Side Tone Level`, the same as in `KEYER > EDIT/SET > CW-KEY SET`. The buttons of the decoder use it too.
 - **Supply voltage**, for example `8.2V`, right of the battery symbol, as Icom's `Vd` meter measures it. Green; orange when the battery symbol is red or empty, or the radio is about to switch off for lack of voltage. It is not shown while `USB COM`, `T1`-`T8` or `M1`-`M8` stands in this place.
+- **External power and a full battery:** a yellow lightning stands in the place of the battery symbol, which Icom leaves empty then.
+- **Band stacking register:** a yellow `1`, `2` or `3` at the right edge of the mode box says which register of the band is in use. Not in memory mode.
+- **Modes of the registers**, on the amateur bands (1.8-50 MHz, 60 m, 144 and 430 MHz): register 1 holds `CW` or `CW-R`, register 3 `LSB` or `USB` without `DATA`, register 2 is free. Another mode, chosen by hand or by a computer, is put back. Holding `CALL/DR` or `DV` in register 3 goes to register 1 for CW. `GENE`, `AIR` and `WFM` are left alone.
 - **RF gain below 100 %** is shown in orange beside the S-meter in place of Icom's `RFG`, for example `RF 80%`. At 100 % the place is empty.
 - **The S-meter is corrected for the RF gain**, on the screen and in the report sent. It follows measurements on one radio: a signal of S9 at 100 % reads S1 at 50 %, one of S9+20 dB reads S1 at 30 %. That is about 1 dB for each percent. What falls below the reduced sensitivity stays S0. The squelch works as before.
 - **`HI SWR!`** in red while transmitting with an SWR of 4 or more, as Icom's own SWR meter measures it. With the small S-meter it stands right above the meter (in place of `COMP`), with the large one right behind the bar. It needs three readings in a row and goes out 1.5 s after the last one, so it does not flicker between the letters. On the call sign screens of D-STAR (`DR`) with the small S-meter there is no room for it.
@@ -242,7 +252,7 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 
 - It steps up by 0.8 kHz and starts again at the lower edge. Where it finds a keyed tone, it tunes to it and listens for up to 15 s. It stays only if letters come out: a carrier, static or noise does not keep it.
 - An orange `SCAN` blinks (a second on, a second off) at the right of the small audio waterfall as long as the scan runs; `Auto`, `Lock` or the filter width stay beside it.
-- **`SCAN WAIT`** on page `< 3 >` is how long a station may be silent before it goes on: 1 to 99 s, 30 s as delivered, kept on the SD card.
+- **`SCAN WAIT`** on page `< 3 >` is how long a station may be silent before it goes on. `EDIT` goes through 1, 2, 3, 5, 10, 15, 30, 60 and 90 s; 30 s as delivered, kept on the SD card.
 - A signal that keeps reading as junk (RTTY, for example) is left after 30 s and passed by for 10 minutes.
 - Turning the VFO, another mode, the `BW` key, transmitting, `EXIT` or holding `-` once more end the scan. An opened menu only holds it up. It is off after power-on.
 - It switches to the wide filter `FIL1` and `BW` `Auto`.
@@ -253,7 +263,7 @@ Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in
 | File | Contents |
 |---|---|
 | `STATIONS.TXT` | your regular stations: `CALL;NAME;QTH` |
-| `BUTTONS.TXT` | the texts of the buttons: `RST`, `INFO`, `73` and the four behind `MORE` |
+| `BUTTONS.TXT` | the texts of the buttons: `RST`, `INFO`, `73` and those of `MEM2` and `MEM3` |
 | `COUNTRY.TXT` | countries by prefix |
 | `PREFIX.TXT` | valid prefixes |
 | `ABBREV.TXT`, `WORDS.TXT` | abbreviations, equipment, words |

@@ -103,6 +103,6 @@ unsigned cw_home_zone(unsigned x, unsigned y) {
     if (y < 16 && x >= 366) return 0;                               // the clock is above AGC
     // AN (in CW: MN) stands between P.AMP and NB; where it can be had, it takes a strip of its own and shares NB's code.
     unsigned an = x >= 234 && x < 265 && notch_fits();
-    if (an || (x >= 265 && x < 302)) cw_an_zone(an);
-    return an ? 27 : x >= 170 && x < 250 ? 26 : x >= 254 && x < 302 ? 27 : x >= 304 && x < 354 ? 28 : x >= 366 && x < 452 ? 25 : 0;
+    if (an || (x >= 265 && x < 310)) cw_an_zone(an);
+    return an ? 27 : x >= 170 && x < 250 ? 26 : x >= 254 && x < 310 ? 27 : x >= 310 && x < 354 ? 28 : x >= 366 && x < 452 ? 25 : 0;
 }

@@ -6,8 +6,15 @@
 RST=* DE @ UR # # K
 INFO=NAME $ QTH % K
 73=* DE @ TU 73 SK
-# Guziki pod MORE (kolejno: gora lewy, gora prawy, dol lewy, dol prawy), napis do 5 znakow
+# Guziki MEM2 i MEM3 (w kazdej czworce: gora lewy, gora prawy, dol lewy, dol prawy), napis do 5 znakow.
+# Pierwsze cztery ponizsze linie to MEM2, nastepne cztery to MEM3.
+# MEM2
 AGN?=PSE AGN AGN K
 QRZ?=QRZ? DE @ K
 QSL=* DE @ R R QSL TNX K
 RIG=RIG IC705 K
+# MEM3
+TU=* DE @ TU 73 E E
+NAME?=* DE @ PSE NAME? KN
+QTH?=* DE @ PSE QTH? KN
+QRL?=QRL? DE @

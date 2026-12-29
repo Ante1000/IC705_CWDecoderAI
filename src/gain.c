@@ -14,13 +14,14 @@ static unsigned percent(void) {
 }
 
 // Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
-enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT };   // grey: 72 % black; bright: Icom's 0x808080 and 35 %
+enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT, OUR_YELLOW };   // grey: 72 % black; bright: Icom's 0x808080 and 35 %
 _Static_assert(OUR_BRIGHT == 0x63, "cw_bright_bridge");
 unsigned cw_colour(unsigned mode, unsigned colour, uint32_t *rgb) {
     if (colour == OUR_ORANGE) { *rgb = 0xff7d2dff; return 0; }
     if (colour == OUR_GREEN) { *rgb = 0x00dc00ff; return 0; }
     if (colour == OUR_GREY) { *rgb = 0x474747ff; return 0; }
     if (colour == OUR_BRIGHT) { *rgb = 0xacacacff; return 0; }
+    if (colour == OUR_YELLOW) { *rgb = 0xffdd00ff; return 0; }
     return ((unsigned (*)(unsigned, unsigned, uint32_t *))0x20141c10)(mode, colour, rgb);
 }
 // Text on Icom's main screen, from the left of one of its places.
@@ -52,7 +53,7 @@ static void off_sign(uint32_t place, const char *text, unsigned n, int x) {
 }
 // NB, NR (nr 1), AN (nr 2) and MN (nr 3). Returns the state, for Icom to go on with.
 unsigned cw_off_sign(uint32_t place, unsigned state, unsigned nr) {
-    if (!state) off_sign(place, nr == 3 ? "MN" : nr == 2 ? "AN" : nr ? "NR" : "NB", 2, nr >= 2 ? 1 : nr ? 0 : U8(0x204bab61) ? 3 : 5);
+    if (!state) off_sign(place, nr == 3 ? "MN" : nr == 2 ? "AN" : nr ? "NR" : "NB", 2, nr >= 2 ? 1 : nr ? 0 : U8(0x204bab61) ? 17 : 19);   // NB: midway to NR
     return state;
 }
 // HI SWR! in red and in the letters of P.AMP. With the large S-meter: right behind its bar, where P.AMP has its place in
@@ -85,6 +86,32 @@ void cw_clock_label(void) {
 void cw_clock_dot(unsigned flags) {      // orange: the chip's correction was changed
     uint32_t place = ((uint32_t (*)(unsigned))0x2015afe4)(0x18);
     for (unsigned i = 0; i < 4; ++i) label(place, ".", 1, 17, flags & 0x20 ? OUR_ORANGE : OUR_GREEN, 20+(i & 1), -(i >> 1));       // 3 by 3
+}
+
+// The band stacking register, yellow at the right edge of the mode box.
+unsigned cw_register_shown(void);
+void cw_register_label(unsigned place) {
+    char c = '0'+cw_register_shown();
+    if (c != '0') label(place, &c, 1, 12, OUR_YELLOW, 62, 10);
+}
+
+// External power and the pack full: Icom leaves the place of the battery empty. Ours is code 8 there, a lightning alone.
+unsigned cw_battery_state(unsigned icom) {
+    return !icom && U8(0x20380058) == 1 && !U8(0x20387176) ? 8 : icom;
+}
+// A lightning in the (cleared) place of the battery, smooth on black: 12 x 12, two bits a pixel for its strength.
+void cw_bolt_label(uint32_t place, unsigned theme) {
+    static const uint32_t row[12] = {0x1ffc00, 0x0bfe00, 0x02ff40, 0x00ffc0, 0x6affe0, 0x1ffff4,
+                                     0x07fffd, 0x00be54, 0x002f00, 0x000780, 0x0001d0, 0x000010};
+    static const uint32_t shade[4] = {0, 0x554a00ff, 0xaa9300ff, 0xffdd00ff};
+    uint16_t of[7];
+    ((void (*)(uint16_t *, unsigned, uint32_t))0x20142198)(of, 0, place);
+    for (unsigned y = 0; y < 12; ++y)
+        for (unsigned x = 0, bits = row[y]; bits; ++x, bits >>= 2) {
+            if (!(bits & 3)) continue;
+            int16_t at[4] = {of[1]+7+x, of[2]+2+y, 1, 1};
+            ((void (*)(unsigned, const int16_t *, uint32_t))0x2014775c)(theme == 2 ? 15 : theme == 1 ? 13 : 11, at, shade[bits & 3]);
+        }
 }
 
 // The PA temperature: Icom's smoothed reading of its sensor, 0..1023, which Icom shows only as the TEMP bar. The sensor
