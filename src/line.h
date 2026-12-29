@@ -10,7 +10,7 @@
 #define SEC_HOLD 600
 #define SEC_AWAY 500
 #endif
-enum { SEC_DONE = 60, SEC_AFTER = 400, SEC_IDLE = 300, SEC_OVER = 440, SEC_EVERY = 200, SEC_DOUBT = 800,   // 5 ms
+enum { SEC_DONE = 60, SEC_AFTER = 400, SEC_SEEN = 200, SEC_IDLE = 300, SEC_OVER = 440, SEC_EVERY = 200, SEC_DOUBT = 800,   // 5 ms
        LINE_OUT = 420, LINE_FULL = 150, LINE_GLUED = 12 };
 typedef struct { uint8_t n; Beat b[LM_MARKS]; uint32_t at[LM_MARKS]; } Marks;     // at: start, 5 ms steps of sec.now
 typedef struct { uint32_t checked, junk, all; uint8_t up, n; char w[10]; } Auto;  // up: steps above NORMAL
@@ -169,12 +169,31 @@ static void second_piece(Line *l, uint32_t from, uint32_t to, uint32_t last) {
         l->end = q;
     }
 }
+// Words that have had SEC_AFTER of sound behind them stay as they are read now: neither noise nor another station that
+// comes later shall change them. seen: how far the sound went at the reading that the marks come from.
+static void line_settle(Line *l, uint32_t now, uint32_t seen) {
+    Marks *m = &l->two;
+    if (!l->good) return;
+    for (unsigned i = m->n; i-- > l->sure+1; ) {
+        uint32_t end = m->at[i-1]+2*m->b[i-1].mark;
+        if (before(now, end+SEC_AFTER) || before(seen, end+SEC_SEEN) || m->b[i-1].gap < 5*m->b[i-1].dot) continue;
+        if (before(l->settled, end)) {
+            l->sure = i;
+            l->sure_end = end;
+            l->settled = m->at[i]-(m->b[i-1].gap > 60 ? 60 : m->b[i-1].gap);
+        }
+        break;
+    }
+}
 // final: no more of this will come
 static void second_run(Line *l, int final) {
     Second *s = &l->sec;
     Marks *m = &l->two;
     if (before(l->settled, s->start)) l->settled = s->start;
     uint32_t now = s->now-l->away;           // what came since is on another tone
+    if (before(now, l->settled)) now = l->settled;
+    // Before the sound is read anew: what has got old enough since the last reading stays as that one has it.
+    line_settle(l, now, l->ran);
     if (before(now, l->settled)) now = l->settled;
     m->n = l->sure;
     l->end = l->sure_end;
@@ -189,19 +208,7 @@ static void second_run(Line *l, int final) {
     }
     if (now != l->settled) second_piece(l, l->settled, now, now);
     if (l->good) l->wpm_dot = s->dot;
-    // Words that have had SEC_AFTER of sound behind them stay as they are read now: neither noise nor another station that
-    // comes later shall change them.
-    if (l->good && !final)
-        for (unsigned i = m->n; i-- > l->sure+1; ) {
-            uint32_t end = m->at[i-1]+2*m->b[i-1].mark;
-            if (before(now, end+SEC_AFTER) || m->b[i-1].gap < 5*m->b[i-1].dot) continue;
-            if (before(l->settled, end)) {
-                l->sure = i;
-                l->sure_end = end;
-                l->settled = m->at[i]-(m->b[i-1].gap > 60 ? 60 : m->b[i-1].gap);
-            }
-            break;
-        }
+    if (!final) line_settle(l, now, now);
     if (m->n) {
         unsigned gap = (s->now-l->end)/2;
         m->b[m->n-1].gap = gap > 255 || final ? 255 : gap;
@@ -411,7 +418,7 @@ static void line_over(Line *l) {
             if (cwq_is_call(p) && line_swap(l, from-1, 1, "", 0)) { --at; n += k; continue; }
             p[n] = 0;
         }
-        if (l->level == FIX_AI && k > 1 && k <= CWQ_CALL) {
+        if (k > 1 && k <= CWQ_CALL) {          // at AIF too: it is only noise that goes
             int pse = n == 3 && p[0] == 'P' && p[1] == 'S' && p[2] == 'E';
             if (w[0] == 'K' && ((pse && only_of(w+1, k-1, "EITSANU")) || (n && cwq_is_call(p) && only_of(w+1, k-1, "EIT")))) keep = 1;
             else if (k > 3 && w[0] == 'T' && w[1] == 'U' && only_of(w+2, k-2, "EIT")) keep = 2;
