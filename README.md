@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8c** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8d** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -350,22 +350,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.8c.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.8d.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.8c.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.8d.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8c.dat`.
-5. The start screen shows `A CWL6.8.8c` or `B CWL6.8.8c`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8d.dat`.
+5. The start screen shows `A CWL6.8.8d` or `B CWL6.8.8d`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.8c.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.8d.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS
