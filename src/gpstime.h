@@ -97,4 +97,9 @@ void cw_clock_forget(void) {
 // From Icom's code, right after it has set the clock from GPS, or has compared both and left the clock as it is: less than 1 s off.
 void cw_clock_set(void) { if (cw_state_anchor) gps->set = 1; }
 // TIME SET in place of the clock (0x80), or a green dot behind it (0x40)?
-unsigned cw_clock_state(unsigned icom) { return cw_state_anchor ? icom | gps->show << 7 | gps->right << 6 | ((RtcCal *)(STATE_BASE+RTC_AT))->corrected << 5 : icom; }
+// Bit 4: the half of the second pair in which the colon of the clock is dark, as SCAN is.
+unsigned cw_clock_state(unsigned icom) {
+    if (!cw_state_anchor) return icom;
+    return icom | gps->show << 7 | gps->right << 6 | ((RtcCal *)(STATE_BASE+RTC_AT))->corrected << 5
+         | (*(volatile uint32_t *)0x20381e08 >> 10 & 1) << 4;
+}

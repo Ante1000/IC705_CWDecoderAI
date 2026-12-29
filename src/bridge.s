@@ -451,7 +451,11 @@ cw_clock_state_bridge:
 cw_clock_label_bridge:
     ldrb r2, [r4, #0x3f]
     tst r2, #0x80
-    bxeq lr
+    bne 1f
+    tst r2, #0x10               @ no colon in this half: it blinks
+    movne r2, #0
+    bx lr
+1:
     ldr ip, =cw_clock_label
     blx ip
     ldr pc, =0x2015c834

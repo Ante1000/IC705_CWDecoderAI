@@ -43,7 +43,7 @@ void cw_gain_label(uint32_t place, unsigned state) {
     unsigned big = !U8(0x204bab61), narrow = big && U8(0x204bab80), p = state & 0x7f, n = narrow ? 2 : 3;
     if (p >= 10) { for (text[n] = '0'; p >= 10; p -= 10) ++text[n]; ++n; }
     text[n++] = '0'+p; text[n++] = '%';
-    label(place, text, n, 12, OUR_ORANGE, 0, big ? 11 : 9);
+    label(place, text, n, 12, OUR_VIVID, 0, big ? 11 : 9);
 }
 // P.AMP, NB and NR while off, in their places (cleared by Icom, which draws nothing there), so that one sees where
 // to touch. Not where the frequency stands there (the wide spectrum): then a touch does not reach them either.
@@ -129,7 +129,20 @@ static unsigned temp_degrees(void) {
 }
 // Left of the battery: "nn" and the degree sign, coloured as the TEMP bar is at this reading: green where the bar is
 // blue (to segment 11 of 35: under 44 degrees), red where it is underlined as hot (from segment 28: 86), orange between.
+// Before it, after the TX/RX box: the light sensor (PHOTOL, A/D channel 0, 0 to 1023), shown as its square root, 0 to
+// 31. Icom's own conversions cover the channel while receiving; the result is only read.
+static void light_label(unsigned place) {
+    unsigned v = *(volatile uint16_t *)0xe8005800 >> 6, r = 0, tens = 0, n = 0;
+    while ((r+1)*(r+1) <= v) ++r;
+    char text[2];
+    while (r >= 10) r -= 10, ++tens;
+    if (tens) text[n++] = '0'+tens;
+    text[n++] = '0'+r;
+    label(place, text, n, 12, OUR_VIVID, 8, 11);
+}
 void cw_temp_label(unsigned place, unsigned code) {
+    light_label(place);
+    code &= 0x7f;
     if (!code || code > 119) return;
     unsigned t = code-1, v = t, tens = 0, len = 0;
     char text[6];
@@ -145,7 +158,8 @@ void cw_temp_label(unsigned place, unsigned code) {
 unsigned cw_volt_state(unsigned usb, uint8_t *frame) {
     // Icom's signs left of the battery are off (+0x29, +0x2b): +0x2a, the picture number of the first, is free then.
     // It carries our temperature (degrees+1), so that the painter draws when it changes.
-    if (!frame[0x29] && !frame[0x2b]) frame[0x2a] = temp_degrees();
+    // Its top bit follows the seconds, so that the painter runs each second and the light reading stays fresh.
+    if (!frame[0x29] && !frame[0x2b]) frame[0x2a] = temp_degrees() | (U32(0x20381e08) >> 10 & 1) << 7;
     // For one look longer than T1 / M1: Icom clears its place after ours has been drawn, over the end of "13.8V".
     if (usb || frame[0x31] || U8(0x204bd690+0x31)) return usb;
     unsigned v = ((unsigned (*)(void))0x200b4d4c)()*10;         // Icom's Vd meter, 1/1024 V: tenths << 10
