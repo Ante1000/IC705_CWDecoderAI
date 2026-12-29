@@ -160,7 +160,7 @@ A **short touch of the frequency digits** does not switch the tuning step, so it
 
 How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` than for `P.AMP`. The areas of `P.AMP`, `NB` and `NR` reach a third higher than the indicators; above `AGC` is the clock. With the wide spectrum scope, where the frequency stands in this place, these keys do nothing.
 
-- `P.AMP`, `NB`, `NR` and `AN`/`MN` stand in dark grey while they are off, so that you see where to touch; while on they are a little brighter than Icom draws them.
+- `P.AMP`, `NB`, `NR` and `AN`/`MN` stand in dark grey while they are off, so that you see where to touch; while on they are brighter than Icom draws them, as are `AGC`, `BKIN`/`F-BKIN`, `VOX`, `TONE` and `BK`.
 - `VFO A` / `VFO B` are green. In memory mode a touch of this place does nothing; holding it opens the menu. No memory group and number are shown in VFO mode.
 - **Temperature of the power amplifier** left of the battery symbol, for example `29°`, coloured as Icom's `TEMP` bar. The reading is the sensor's 0-1023 as 0-102 plus 14°, set by comparison with a thermometer; it is not a calibrated value. Not shown while Icom's own signs stand in this place.
 - **RF gain is remembered for each amateur band** (160 m to 70 cm) and comes back when you change to that band. It is kept on the SD card; without a card until power-off.
@@ -227,7 +227,7 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 
 **A green dot behind the minutes** (`19:38.`) means that the clock was set from GPS, or found right, less than 12 h before the radio was switched on, or since then. It stays until the radio is switched off.
 
-**After the clock has been set by hand** (or over CI-V or the network) the dot goes out, and with `Auto` the radio turns GPS on again and checks the clock.
+**After the clock has been set by hand** (or over CI-V or the network) the dot goes out and the radio does not turn GPS on for it. The last setting from GPS is forgotten, so after the next power-on the check above runs again; to keep your own time for good, set Icom's `GPS Time Correct` to `OFF`.
 
 - A GPS that you have turned on yourself stays on. If you change the GPS setting during the search, the radio leaves it alone.
 - Your own GPS setting is what the radio remembers, even if it is switched off during the search.
@@ -241,7 +241,7 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 **Hold the key `-`** and the radio looks for CW stations by itself, on the band you are on, between the two frequencies of the **scope's `Fixed` `EDGE`** selected for that range. Set them in the scope settings (`M.SCOPE`: `EDGE`). It never transmits.
 
 - It steps up by 0.8 kHz and starts again at the lower edge. Where it finds a keyed tone, it tunes to it and listens for up to 15 s. It stays only if letters come out: a carrier, static or noise does not keep it.
-- `SCAN` stands at the right of the small audio waterfall as long as the scan runs; `Auto`, `Lock` or the filter width stay beside it.
+- An orange `SCAN` blinks (a second on, a second off) at the right of the small audio waterfall as long as the scan runs; `Auto`, `Lock` or the filter width stay beside it.
 - **`SCAN WAIT`** on page `< 3 >` is how long a station may be silent before it goes on: 1 to 99 s, 30 s as delivered, kept on the SD card.
 - A signal that keeps reading as junk (RTTY, for example) is left after 30 s and passed by for 10 minutes.
 - Turning the VFO, another mode, the `BW` key, transmitting, `EXIT` or holding `-` once more end the scan. An opened menu only holds it up. It is off after power-on.

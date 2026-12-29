@@ -88,7 +88,7 @@ def image(stock):
     put(0x2015f4b4,struct.pack('<I',0x204bd6fa),struct.pack('<I',0x204bd6fb))
     put(0x2015e814,h('61c0a0e3'),h('0530a0e3'))        # mov ip,#OUR_GREEN; r3 is 5 there already
     put(0x20142e30,bl(0x20142e30,sym['cw_colour_bridge']),bl(0x20142e30,0x20141c10))
-    for at in (0x2015d92c,0x2015db78,0x2015de18,0x2015d5bc): put(at,bl(at,sym['cw_bright_bridge']),bl(at,0x2014277c))
+    for at in (0x2015d92c,0x2015db78,0x2015de18,0x2015d5bc,0x2015d2f8,0x2015dc88,0x2015deb8,0x2015e384): put(at,bl(at,sym['cw_bright_bridge']),bl(at,0x2014277c))
     put(0x2015daa8,bl(0x2015daa8,sym['cw_nb_bridge']),h('5500dae5'));put(0x2015dd8c,bl(0x2015dd8c,sym['cw_nr_bridge']),h('5900dae5'))
     put(0x200960f8,bl(0x200960f8,sym['cw_swr_state_bridge']),h('000059e3'));put(0x2015d890,bl(0x2015d890,sym['cw_swr_label_bridge']),h('5300d6e5'))
     put(0x2015d494,struct.pack('<I',0xea000000|((sym['cw_swr_small_bridge']-0x2015d494-8)>>2&0xffffff)),h('a3ffffea'))

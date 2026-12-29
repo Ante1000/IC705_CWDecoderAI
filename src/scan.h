@@ -28,7 +28,7 @@ typedef struct {
 } Scan;
 // Apart from Scan, which has no room left: the Edge of the band in Hz, and the seconds without a signal before the
 // scan goes on (0: SCAN_WAIT).
-typedef struct { uint32_t low, high; uint8_t wait; } ScanSet;
+typedef struct { uint32_t low, high; uint8_t wait, blink; } ScanSet;       // blink: the half of SCAN shown last
 #ifdef __arm__
 extern const uintptr_t cw_state_anchor;
 #define scanset ((ScanSet *)(cw_state_anchor+0x2dd20))

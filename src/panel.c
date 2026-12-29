@@ -807,6 +807,10 @@ static void qso_poll(Session *s) {
     if (e->io || e->log_close)
         wake_worker();
     scan_poll(s, now);
+    if (night->state && scanset->blink != (now >> 10 & 1)) {        // SCAN blinks: about a second on, a second off
+        scanset->blink = now >> 10 & 1;
+        request_refresh();
+    }
     if (s->active) {
         tx_poll(s);
         uint32_t hz = U32(0x20380714);
@@ -1803,7 +1807,7 @@ void cw_lab_draw(void) {
         const char *text = browse->ask == B_FIND ? "..." : finder->want[0] ? finder->want : "FIND";
         draw_center(text, size_of(text), FALL_X+FFT_W/2, BTN_Y+14, 13, 15);
     } else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 181, 12);
-    if (!wide && night->state) draw_line("SCAN", 4, FALL_X+FFT_W-29, 181, 11);
+    if (!wide && night->state && !scanset->blink) draw_line_color("SCAN", 4, FALL_X+FFT_W-27, 181, 10, 0x60);       // our orange
     draw_strip(s);
     if (own) {
         if (own == PAGE_LOG) draw_log(); else draw_my_page();

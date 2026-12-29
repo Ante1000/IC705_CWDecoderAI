@@ -82,13 +82,15 @@ static void gps_poll(uint32_t now) {
         gps_end(g);
     }
 }
-// Set by hand, over CI-V or from the network: forget the last setting from GPS, so that it is looked at again.
+// Set by hand, over CI-V or from the network: the dot and the kept time of the last setting from GPS go. The operator
+// has chosen this time: the GPS is not turned on for it in this run, and is turned off again if we had turned it on.
 void cw_clock_forget(void) {
     if (!cw_state_anchor) return;
     GpsTime *g = gps;
     g->known = g->right = g->pending = g->set = g->show = 0;
     g->read = 1;
-    if (g->state == GPS_DONE) g->state = GPS_WAIT;
+    if (g->state == GPS_WAIT) g->state = GPS_DONE;
+    else if (g->state == GPS_ON) g->at -= GPS_MOST;      // ended by the next gps_poll()
     ext->unsaved = 1;
     request_refresh();
 }
