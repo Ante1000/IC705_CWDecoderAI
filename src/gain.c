@@ -129,11 +129,11 @@ static unsigned temp_degrees(void) {
 }
 // Left of the battery: "nn" and the degree sign, coloured as the TEMP bar is at this reading: green where the bar is
 // blue (to segment 11 of 35: under 44 degrees), red where it is underlined as hot (from segment 28: 86), orange between.
-// Before it, after the TX/RX box: the light sensor (PHOTOL, A/D channel 0, 0 to 1023), shown as its square root, 0 to
-// 31. Icom's own conversions cover the channel while receiving; the result is only read.
+// Before it, after the TX/RX box: the light sensor (PHOTOL, A/D channel 0, 0 to 1023), shown as lux on the sensor:
+// BH1620FVC in high gain gives 0.57 uA per lux, over 100 k 0.057 V, and a step of the converter is 3.3 V/1023 - so
+// lux = 0.0566 * reading, 0 to 58. Icom's own conversions cover the channel while receiving; the result is only read.
 static void light_label(unsigned place) {
-    unsigned v = *(volatile uint16_t *)0xe8005800 >> 6, r = 0, tens = 0, n = 0;
-    while ((r+1)*(r+1) <= v) ++r;
+    unsigned r = ((*(volatile uint16_t *)0xe8005800 >> 6)*58 + 512) >> 10, tens = 0, n = 0;
     char text[2];
     while (r >= 10) r -= 10, ++tens;
     if (tens) text[n++] = '0'+tens;
