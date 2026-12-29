@@ -1,6 +1,7 @@
 // TEST VERSION 6.8.8t3 only: the decoder, the tracker and the audio-fft may listen to the second stream the IF-DSP
 // sends beside the WLAN audio ("WL2") instead of the recording audio ("REC1", after noise reduction). On the radio a
-// station heard at a Hz stands in WL2 at a+1300 Hz (CW PITCH 700). It is moved back and filtered on the way:
+// station heard at a Hz stands in WL2 at 22700-a Hz (CW PITCH 700). Every other sample changes sign, which puts
+// it at a+1300 Hz, the right way round. It is then moved back and filtered on the way:
 // down by 2000 Hz into two channels, both low-passed, up again by 700 Hz, so that nothing folds onto the audio;
 // then a band filter of 300 to 1200 Hz, because this stream is as wide as the receiver's intermediate frequency.
 // The keys: a short touch of "-" changes the source. Integers only.
@@ -46,7 +47,7 @@ void cw_wl_feed(const int32_t *block) {                 // interrupt: 36 frames 
     for (unsigned n = 0; n < 6; ++n) {
         int32_t sum[2] = { 0, 0 };
         for (unsigned i = 0; i < 6; ++i) {
-            const int x = block[1] >> 16;               // the second sample of the frame
+            const int x = i & 1 ? -(block[1] >> 16) : block[1] >> 16;   // second sample of the frame, mirrored
             block += 2;
             sum[0] += x*wave[p] >> 3;
             sum[1] -= x*wave[p >= 6 ? p-6 : p+18] >> 3;
