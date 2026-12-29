@@ -291,14 +291,13 @@ static int my_touch(unsigned col, unsigned y) {
         else if (e->row == 4) e->auto_on ^= 1;
         else if (e->row == 5) e->follow ^= 1;
         else if (e->row == 6) do e->rx_min = e->rx_min == sizeof rx_mins-1 ? 0 : e->rx_min+1; while (!rx_limits_fit());
-        else if (e->row == 8) e->reject = "\2\3\1\0"[e->reject & 3];      // AUTO, LOW, NORMAL, HIGH
-        else if (e->row == 9) {       // SCAN WAIT: the next of the list
+        else if (e->row == 8) {       // SCAN WAIT: the next of the list
             static const uint8_t waits[] = {1, 2, 3, 5, 10, 15, 30, 60, 90};
             unsigned now = scanset->wait ? scanset->wait : SCAN_WAIT, i = 0;
             while (i < sizeof waits && waits[i] <= now) ++i;
             scanset->wait = waits[i == sizeof waits ? 0 : i];
         }
-        else if (e->row == 10) {
+        else if (e->row == 9) {
             ((void (*)(unsigned))0x2008014c)(CW_KEY_SET);       // Icom's own list: key type, paddle, side tone ...
             return 1;
         }
@@ -1277,8 +1276,7 @@ static void settings_file(void) {
         *p++ = '0'+e->rx_min;
         p = put(p, "\r\nMAX=");
         *p++ = '0'+e->rx_max;
-        p = put(p, "\r\nREJ=");
-        *p++ = '0'+e->reject;
+        p = put(p, "\r\nREJ=0");          // no longer a setting: the lines are read by their place
         {
             uint32_t v = gps->known ? gps->last : 0;
             p = put(p, "\r\nTIME=");
@@ -1366,7 +1364,6 @@ static void settings_file(void) {
                 unsigned v = c-'0';
                 if (i == 6) e->rx_min = v < sizeof rx_mins ? v : 0;
                 else if (i == 7) e->rx_max = v < sizeof rx_maxs ? v : 0;
-                else e->reject = v < 4 ? v : 0;
                 if (!rx_limits_fit()) e->rx_max = 0;
             } else if (i > 1) *(i == 2 ? &e->auto_on : i == 3 ? &e->rst_fixed : &e->follow) = c == '1';
             else if (n < (i ? QTH_MAX : NAME_MAX) && c <= 'Z') to[n++] = c;
@@ -1659,7 +1656,7 @@ static void draw_buttons(void) {
 }
 
 static void draw_my_page(void) {
-    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0NOISE REJECT\0SCAN WAIT\0   CW-KEY SET";
+    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0SCAN WAIT\0   CW-KEY SET";
     const Ext *e = ext;
     char mine[12], wait[] = "   s", low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
     meter[12] = '0'+s_unit(e->calm/16, 1);
@@ -1671,9 +1668,6 @@ static void draw_my_page(void) {
                                   e->rst_fixed ? "599" : meter, e->auto_on ? "ON (CW)" : "OFF",
                                   e->follow ? "AS RECEIVED" : "KEY SPEED",
                                   e->rx_min ? low : "Auto", e->rx_max ? high : "Auto",
-                                  e->reject ? e->reject == 1 ? "NORMAL" : e->reject == 2 ? "LOW" : "HIGH" :
-                                  // where AUTO has it now: 50 is NORMAL, 100 is HIGH
-                                  !window->au.up ? "Auto (50)" : window->au.up == 1 ? "Auto (75)" : "Auto (100)",
                                   wait, "OPEN"};
     for (unsigned i = 0, first = e->top; i < SET_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";

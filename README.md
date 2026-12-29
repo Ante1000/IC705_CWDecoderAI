@@ -8,15 +8,17 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t6** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8f** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
 *Pictures from an emulator.*
 
 ### Decoder screen
+- For the first 4 s after power on the backlight is at 25 % at most; then your brightness setting applies.
 - `MENU > KEYER` opens this screen: it takes the place of Icom's `KEYER` screen. Icom's keyer settings (`CW-KEY SET`: paddle, key type, side tone ...) are the last line of page `< 3 >`.
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
+- **The decoder listens to the receiver's intermediate frequency** (12 kHz), with its own band of 250 to 1250 Hz. The radio's filters (`FIL1`-`FIL3`, passband tuning), `NR`, `NB` and the notch do not change what it reads; `RF GAIN`, `P.AMP` and `ATT` do. What you hear is not affected.
 - One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 wpm`. Speed and threshold always adjust themselves.
 - Text appears at once and is corrected backwards in the line, but only the last three words (as many as make nine letters, if they are short). Older words are final and stay on the screen as they are. Call signs are orange, your own transmission has its own colour and line.
 - **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
@@ -113,20 +115,13 @@ In a text these signs are replaced:
 
 **`RX SPEED MIN`** and **`RX SPEED MAX`** on page `< 3 >`: `Auto`, or limits (10-25 and 20-40 WPM) for the speed that the decoder accepts, with 10 % to spare. A station outside the limits is not read. While a limit is set, the speed in the strip is orange.
 
-**`NOISE REJECT`** on page `< 3 >`: how strictly text made of noise (`ME E E T T A EE TE T M`) is hidden in `AIF` and `AIF+AC`.
-
-| Setting | Hidden |
-|---|---|
-| `Auto` (default) | moves between `NORMAL` and `HIGH` by itself; the page shows where it is: `Auto (50)` as `NORMAL`, `Auto (100)` as `HIGH`, `Auto (75)` between |
-| `LOW` | runs of `E`, `T`, `I` |
-| `NORMAL` | also long runs with `A`, `N`, `M`, `S` |
-| `HIGH` | also any run of three or more such letters that holds no word of the lists |
-
-The higher the setting, the cleaner the rhythm of the dots and dashes has to be. `Auto` counts how much of what the **first reading** hears is junk, over about 20 s, and every 5 s moves the threshold one step: up above 18 %, down below 10 %. The first reading does not depend on this setting, so a high threshold cannot hide the junk that would lower it.
+**Noise is rejected by itself** in `AIF` and `AIF+AC`: text made of noise (`ME E E T T A EE TE T M`) is hidden, and there is nothing to set. The decoder counts how much of what the **first reading** hears is junk, over about 20 s, and every 5 s moves its threshold one step of three: up above 18 %, down below 10 %. A higher step asks for a cleaner rhythm of the dots and dashes, and above the lowest step any run of three or more such letters that holds no word of the lists is hidden too. The first reading does not depend on the threshold, so a high one cannot hide the junk that would lower it.
 
 **The rhythm is judged word by word.** A word that is badly out of rhythm is dropped even if the rest is good, and a word with a clean rhythm is kept even if the piece around it has none.
 
-**In pauses** the second reading may see letters in noise. A word of `E`, `T`, `I`, `S`, `A`, `N`, `M` in which the first reading has not found a single letter is dropped, and so are such letters stuck to the `K` or `TU` at the end of an over (`PSE KEEE` becomes `PSE K`). This holds at every level.
+**`E E` after `K` or `TU`** is a farewell and stays: where the first reading hears it, a word apart, the text ends with just `E E`, however the second reading read it.
+
+**In pauses** the second reading may see letters in noise. A word of `E`, `T`, `I`, `S`, `A`, `N`, `M` in which the first reading has not found a single letter is dropped, and so are such letters stuck to the `K` or `TU` at the end of an over (`PSE KEEE` becomes `PSE K`). This holds at every step.
 
 MYCALL comes from `SET > My Station`; while it is missing, a sending touch opens page `< 3 >`. Your own name and QTH are entered on page `< 3 >` (press key `< 1 >` twice) with a QWERTY keyboard.
 
@@ -148,7 +143,7 @@ The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ
 | `MPAD` | band up, 1.8-50 MHz | writes to the memo pad (as before) |
 | `SCAN` | band down, 1.8-50 MHz | scan menu (as before) |
 | `SPEECH/LOCK` | tuning step (the `▼` of the kHz digits) on or off | dial lock (as before) |
-| `CALL/DR` | next of the three band stacking registers | CW mode with `FIL1` and the decoder, small spectrum scope above it in `FIX` mode with `EDGE 1` (`EDGE 4` on 60 m), `Auto` width, NR off |
+| `CALL/DR` | next of the three band stacking registers | CW mode with `FIL1` and the decoder, small spectrum scope above it in `FIX` mode with `EDGE 1` (`EDGE 4` on 60 m), `Auto` width |
 
 Holding `CALL/DR` replaces a full-screen scope by the small one and switches the small one on if there was none.
 
@@ -350,22 +345,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.8t6.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.8f.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.8t6.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.8f.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8t6.dat`.
-5. The start screen shows `A CWL6.8.8t6` or `B CWL6.8.8t6`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8f.dat`.
+5. The start screen shows `A CWL6.8.8f` or `B CWL6.8.8f`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.8t6.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.8f.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

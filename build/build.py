@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.8t6.patch.
+"""Compile src/ and write patch/cwl6.8.8f.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -189,7 +189,7 @@ def patch(s,m,code,old,keyer):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.8t6.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.8f.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -204,4 +204,4 @@ if __name__=='__main__':
     m,code,old,keyer=image(stock);info,blob=patch(stock,m,code,old,keyer)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.8t6.patch');print('written: patch/cwl6.8.8t6.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.8f.patch');print('written: patch/cwl6.8.8f.patch')

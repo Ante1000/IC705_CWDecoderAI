@@ -4,7 +4,7 @@
 #include "cwlists.h"
 enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, FILTER_AT = 0x2e800, TEXTS_AT = 0x2eb00, STATE_SIZE = 0x2f000, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, K_FNAME = 10, K_FQTH, K_MEM3, SEND_MS = 300, SLOT_CALL = 12, BUTTONS = 15, TEXT_MOST = 57, EDIT_TOP = 112, PICK_MS = 300, RFG_BANDS = 13, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 170, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
-       IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, IO_RTC = 9, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, SET_ROWS = 4, SET_ROW_H = 14, SET_PAD = 7, MY_LINES = 11, CW_KEY_SET = 156,
+       IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, IO_RTC = 9, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, SET_ROWS = 4, SET_ROW_H = 14, SET_PAD = 7, MY_LINES = 10, CW_KEY_SET = 156,
        GRID_X = 6, GRID_Y = 150, GRID_W = 36, GRID_H = 22, GRID_N = 13, GRID_ROWS = 4,
        SLOTS = 4, SLOT_MS = 500, METER_MOST = 32, IDLE_MS = 1500, OVER_MS = 2200 };
 #include "scan.h"
@@ -32,7 +32,6 @@ typedef struct {
     uint8_t narrow, narrow_mode, m60_ready, m60_at, m60[3][0x24];
     uint32_t narrow_hz, retune_at, tried_at, narrow_from;
     volatile uint8_t unsaved, tries;       // own data and AI level changed but not on the card yet; tries to read them
-    uint8_t reject;                         // NOISE REJECT, 0: AUTO, 1: NORMAL, 2: LOW, 3: HIGH
     uint8_t rx_min, rx_max, top;            // RX SPEED: places in rx_mins and rx_maxs; first line shown of page < 3 >
     uint8_t follow, fast;                   // send at the speed of the station; Icom's keyer runs at it now
     uint8_t more, extra_n, extra_at, extra_text;    // more: the page of buttons shown, 0..2: MEM1..MEM3 (until the panel closes)
@@ -82,7 +81,7 @@ static unsigned dot_low(void) {
     static const uint8_t dots[] = {0, 174, 139, 116, 99, 87};
     return dots[ext->rx_max];
 }
-static unsigned noise_pos(void) { static const uint8_t p[4] = {2, 2, 0, 4}; return ext->reject ? p[ext->reject & 3] : 2u+window->au.up; }
+static unsigned noise_pos(void) { return window->au.up; }
 static int rx_limits_fit(void) { return !ext->rx_min || !ext->rx_max || rx_mins[ext->rx_min] < rx_maxs[ext->rx_max]; }
 
 static unsigned size_of(const char *s) { unsigned n = 0; while (s[n]) ++n; return n; }

@@ -35,7 +35,7 @@ typedef struct {
     uint8_t hidden, noisy;                  // hidden: cut lies within noise left out; noisy: the window begins within such noise
     char firm[2][CWQ_CALL+1];               // calls read the same way twice or more
     uint32_t weighed;                       // words up to here have been compared with the first reading
-    Auto au;                                // NOISE REJECT AUTO
+    Auto au;                                // the noise step
 } Line;
 _Static_assert(sizeof(SecWork) <= sizeof(((Lm *)0)->cell), "the second detection works where lm_read will");
 
@@ -104,9 +104,9 @@ static void line_letter(Line *l, char ch) {
     if (l->one.n >= LINE_FULL) l->fresh = 1;
 }
 
-// How hard noise is rejected, in five steps: 0 LOW, 2 NORMAL, 4 HIGH. AUTO moves between NORMAL and HIGH.
+// How hard noise is rejected: three steps, 0 to 2, that move by themselves (au_heard).
 static unsigned noise_pos(void);
-static unsigned noise_reject(void) { static const uint8_t r[5] = {1, 2, 2, 3, 3}; return r[noise_pos()]; }
+static unsigned noise_reject(void) { return noise_pos() ? 3 : 2; }     // the ways of line_noise() in use
 static int line_noise(const Line *l, const char *s, unsigned n, unsigned more);
 // Letters that noise does not make so easily: not E, T, I or unread. CQ, DE, TU, BK, K and 73 count as enough.
 static unsigned line_strong(const char *w, unsigned n) {
@@ -148,15 +148,15 @@ static void second_weigh(Line *l) {
 }
 // The limit for the rhythm of a piece; the limit for a word of a piece read (percent of it); and up to what misfit
 // of the whole piece its words are still looked at one by one.
-static const uint16_t noise_fit[5] = {SEC_FIT, 8150, SEC_FIT_NORMAL, 7200, SEC_FIT_HIGH}, noise_drop[5] = {300, 275, 250, 225, 200},
-                      noise_rescue[5] = {12000, 11000, 10000, 10000, 10000};
+static const uint16_t noise_fit[3] = {SEC_FIT_NORMAL, 7200, SEC_FIT_HIGH}, noise_drop[3] = {250, 225, 200};
+enum { NOISE_RESCUE = 10000 };
 // Second reading of a piece; its marks that begin in from..to follow those of two.
 static void second_piece(Line *l, uint32_t from, uint32_t to, uint32_t last) {
     Marks *m = &l->two;
     SecWork *w = (SecWork *)l->lm.cell;
     uint32_t a = from-l->sec.start > SEC_SIDE ? from-SEC_SIDE : l->sec.start;
     unsigned p = noise_pos();
-    unsigned n = sec_read(&l->sec, w, a, last, 0, l->wpm_dot, dot_low(), dot_high(), noise_fit[p], noise_fit[p]*noise_drop[p]/100, noise_rescue[p]);
+    unsigned n = sec_read(&l->sec, w, a, last, 0, l->wpm_dot, dot_low(), dot_high(), noise_fit[p], noise_fit[p]*noise_drop[p]/100, NOISE_RESCUE);
     l->good = n != 0;
     if (!n) return;
     for (unsigned i = 0; i < n; i += 2) {
@@ -239,9 +239,9 @@ static void line_feed(Cwq *q, const char *s, unsigned n) {
     cwq_char(q, ' ');
 }
 
-// Noise reads as E, T, I ...: such a run is not text. NOISE REJECT NORMAL: neither are long pieces of 1.65 marks
+// Noise reads as E, T, I ...: such a run is not text. Neither are long pieces of 1.65 marks
 // a letter or less (TENNESSEE has 1.67), nor, by more, three or four and more very short pieces with A, N, M, S too.
-// HIGH: nor any run of three letters or more with 1.5 marks a letter or less and no word of the lists.
+// Above step 0: nor any run of three letters or more with 1.5 marks a letter or less and no word of the lists.
 static int line_noise(const Line *l, const char *s, unsigned n, unsigned more) {
     static const char marks[] = "24431434243422344331343444";
     unsigned sum = 0, only = 1;
@@ -258,7 +258,7 @@ static int line_noise(const Line *l, const char *s, unsigned n, unsigned more) {
         w[n] = 0;
         return !fix_word(&l->fix, w);
     }
-    return only || (noise_reject() > 1 && n >= 8 && 20*sum <= 33*n);
+    return only || (n >= 8 && 20*sum <= 33*n);
 }
 static void line_quiet(Line *l) {
     l->hidden = 0;
@@ -518,6 +518,33 @@ static void line_marks(Line *l, unsigned n) {
     }
 }
 
+// E E after the K or TU that ends an over is a farewell, not noise. The first reading hears it well; the second
+// loses one or both, or makes more of them. So where the first has it, the text ends with just that.
+static void line_bye(Line *l) {
+    unsigned state = 0, n = l->next_n;          // 1: after K or TU; 2: and one E; 3: and the second
+    char last = 0;
+    for (unsigned k = 0; k < l->first; ++k) {
+        char c = l->one.b[k].ch;
+        if (!c) continue;
+        if (c == 'K' || (c == 'U' && last == 'T')) state = 1;
+        else if (c == 'E' && state) {
+            const Beat *b = &l->one.b[k-1];     // and the pause before it
+            // A farewell is a word apart (not KEE) and follows soon (noise in the pause after an over comes late).
+            if (state < 3 && (b->gap > 20*b->dot || (state == 1 && b->gap < 5*b->dot))) state = 0;
+            else state = state < 3 ? state+1 : 3;
+        }
+        else if (state < 3 || (c != 'T' && c != 'I' && c != '~')) state = 0;
+        last = c;
+    }
+    if (state < 3) return;
+    while (n && only_of(l->next+n-1, 1, " ETI~")) --n;
+    unsigned sign = n && l->next[n-1] == 'K' ? 1 : n > 1 && l->next[n-1] == 'U' && l->next[n-2] == 'T' ? 2 : 0;
+    if (!sign || (n > sign && l->next[n-sign-1] != ' ')) return;     // the K or TU is a word of its own
+    l->next_n = n;
+    for (const char *t = " E E"; *t; ++t) line_put(l, *t);
+    l->tail = 0;
+}
+
 // Read the window into next[]; all: also the last word (the station paused).
 static void line_fix(Line *l, int all) {
     l->tail = 0;
@@ -525,7 +552,7 @@ static void line_fix(Line *l, int all) {
     unsigned n = l->one.n, end = all || l->letters >= LINE_GLUED || n >= LINE_FULL ? l->first : l->word, k;
     l->next_n = 0;
     l->fresh = 0;
-    if (l->pair) { second_fix(l, all); return; }
+    if (l->pair) { second_fix(l, all); line_bye(l); return; }
     if (l->level) {
         line_marks(l, end);
         l->next_n = lm_read(m, l->blind ? 2 : l->level == FIX_SPACES, all);
@@ -547,6 +574,7 @@ static void line_fix(Line *l, int all) {
         for (k = end; k < l->first; ++k) if (l->one.b[k].ch) line_put(l, l->one.b[k].ch);
         l->tail = l->next_n-l->tail;
     }
+    line_bye(l);
 }
 
 #ifndef LINE_BACK
@@ -677,7 +705,7 @@ static int line_closed(const Line *l) {
 }
 
 // Characters that have just been shown; 1: time to correct
-// NOISE REJECT AUTO: how much of what the first reading hears is junk (E TT I ME ~), over some 20 s; every 5 s the
+// The noise step: how much of what the first reading hears is junk (E TT I ME ~), over some 20 s; every 5 s the
 // threshold moves one step. The first reading does not depend on the threshold, so the threshold cannot hide the junk
 // it is set by.
 enum { AU_EVERY = 1000, AU_FEW = 6*16, AU_HIGH = 18, AU_LOW = 10 };       // 5 ms steps; letters*16; percent
