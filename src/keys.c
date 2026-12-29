@@ -71,6 +71,23 @@ unsigned cw_key_clock(void) {
     return 1;
 }
 
+// The VFO / MEMO sign at the top right. A touch: VFO A or B, only in a VFO. Held: Icom's menu.
+unsigned cw_vfo_swap(void) {
+    unsigned vfo = U8(0x203e84c0)>>3 & 1;
+    if (((unsigned (*)(unsigned))0x20207e10)(vfo) == 2 && !(U8(0x203809a1) & 0x30))     // the function of CI-V 07 00 / 07 01
+        ((unsigned (*)(unsigned, unsigned))0x2001dbe8)(vfo, (U8(0x203ebc78 + 5*vfo) >> 2 & 1) ^ 1);
+    return ((Action)(uintptr_t)0x2007d2c0)();
+}
+// Not while the decoder is open: the menu would come up behind it.
+static unsigned cw_vfo_menu(void) {
+    if (cw_state_anchor && U8(cw_state_anchor)) return ((Action)(uintptr_t)0x2007d2c0)();
+    return ((Action)(uintptr_t)0x200838f8)();
+}
+unsigned cw_key_vfo(void) {
+    ((void (*)(unsigned, unsigned, unsigned, unsigned))0x2007d4ec)((unsigned)(uintptr_t)cw_vfo_swap, (unsigned)(uintptr_t)cw_vfo_menu, 0x7d, 0);
+    return 1;
+}
+
 // NB's key, also AN's and MN's: they act when released, as the other two do; held, MN opens its window.
 unsigned cw_key_nb(void) {
     if (*(volatile uint16_t *)0x204021b8 != 27 || !cw_an_touched()) return ((Action)(uintptr_t)0x2007faf0)();

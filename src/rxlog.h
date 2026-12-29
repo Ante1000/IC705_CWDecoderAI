@@ -2,6 +2,8 @@
 // A: the letters as the first reading gave them; B: the same stretch of time as the RX window finally showed it.
 // A word goes into B when it can no longer be corrected; a value put into a field follows it in brackets.
 // With NO AI there is only A. The line ends when either is PAIR_WIDE long, and at a pause, a new station or TX.
+// Switched off to save memory: 1 brings the file back.
+enum { CW_RXLOG = 0 };
 enum { LOG_BUF = 2800, LOG_FIELDS = 5, LOG_IDLE = 6000, LOG_PAUSE = 1500, LOG_SAME = 2000,
        PAIR_AT = 0x2de00, RAW = 256, RAW_MANY = 160, PAIR_WIDE = 60, PAIR_A = PAIR_WIDE+RAW+4, PAIR_B = PAIR_WIDE+LINE_OUT+80 };
 typedef struct {
@@ -31,7 +33,7 @@ static void log_put(const char *s, unsigned n) {
 // From the decoder.
 static void log_raw(char c, uint32_t at) {
     Pair *p = rxpair;
-    if (night->logged == SCAN_LOOK) return;      // the noise between stations is not written
+    if (!CW_RXLOG || night->logged == SCAN_LOOK) return;      // the noise between stations is not written
     if (p->n < RAW) { p->at[p->n] = at; p->raw[p->n++] = c; }
 }
 static void pair_char(char *line, uint16_t *n, unsigned size, char c) {
@@ -75,6 +77,7 @@ static void log_final(Line *l, unsigned n, int gone, uint32_t to) {
     Pair *p = rxpair;
     Log *g = rxlog;
     unsigned word = 0, i = 0;
+    if (!CW_RXLOG) return;
     g->q = l->base;
     while (i < n) {
         if (l->shown[i] == ' ') { ++i; continue; }
@@ -99,6 +102,7 @@ static void log_final(Line *l, unsigned n, int gone, uint32_t to) {
 static void log_forget(void) { for (unsigned i = 0; i < LOG_FIELDS; ++i) rxlog->said[i][0] = 0; }
 
 static void log_all(unsigned n) {
+    if (!CW_RXLOG) return;
     rxlog->whole = n == window->shown_n && window->tail;
     log_final(window, n, 0, window->sec.now+1);
     log_line();
@@ -181,6 +185,7 @@ static void log_poll(void) {
     uint32_t quiet = U32(0x20381e08)-l->at;
     int closing = e->log_close;
     e->log_close = 0;       // once for each time the panel is left
+    if (!CW_RXLOG) { e->tx_log = 0; return; }
     scan_log();
     // The letters after the read words are those of the first reading: they may still change.
     unsigned read = l->pair && !closing ? l->shown_n > l->tail ? l->shown_n-l->tail : 0 : l->shown_n, words = 0;

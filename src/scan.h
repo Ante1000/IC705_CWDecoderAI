@@ -6,8 +6,8 @@
 #include <stdint.h>
 
 enum { SCAN_OFF, SCAN_LOOK, SCAN_CHECK, SCAN_STAY };
-enum { SCAN_LOW = 3500000, SCAN_HIGH = 3570000, SCAN_STEP = 800,
-       SCAN_SETTLE = 350, SCAN_GLANCE = 800, SCAN_LISTEN = 2000, SCAN_VERIFY = 15000, SCAN_SLICE = 3000, SCAN_LOST = 20000,   // ms
+enum { SCAN_STEP = 800,
+       SCAN_SETTLE = 350, SCAN_GLANCE = 800, SCAN_LISTEN = 2000, SCAN_VERIFY = 15000, SCAN_SLICE = 3000, SCAN_WAIT = 30,   // ms
        SCAN_ABOVE = 40, SCAN_MIN = 60,      // levels, 12 to a doubling of power: a tone stands 10 dB above the others
        SCAN_EDGES = 3, SCAN_LETTERS = 6, SCAN_BINS = 20,
        SCAN_WIDE = 7,           // more tones than this at once: a crash of static, not a station
@@ -26,6 +26,16 @@ typedef struct {
     uint32_t dial, since, heard, found;     // the dial as set; when the state (or its slice) began; last keyed tone
     uint32_t junk[SCAN_SHUN], junk_at[SCAN_SHUN];                // frequencies left as junk, and when; 0: none
 } Scan;
+// Apart from Scan, which has no room left: the Edge of the band in Hz, and the seconds without a signal before the
+// scan goes on (0: SCAN_WAIT).
+typedef struct { uint32_t low, high; uint8_t wait; } ScanSet;
+#ifdef __arm__
+extern const uintptr_t cw_state_anchor;
+#define scanset ((ScanSet *)(cw_state_anchor+0x2dd20))
+#else
+static ScanSet scanset_sim;
+#define scanset (&scanset_sim)
+#endif
 
 // One row of the audio spectrum, 40 ms. Runs on the worker.
 static void scan_row(Scan *c, const uint8_t *levels) {
@@ -85,7 +95,7 @@ static uint32_t scan_to(Scan *c, uint32_t dial, unsigned state, uint32_t now) {
 }
 static uint32_t scan_next(Scan *c, uint32_t from, uint32_t now) {
     uint32_t dial = from+SCAN_STEP;
-    if (dial > SCAN_HIGH || dial < SCAN_LOW) dial = SCAN_LOW;
+    if (dial > scanset->high || dial < scanset->low) dial = scanset->low;
     return scan_to(c, dial, SCAN_LOOK, now);
 }
 static void scan_shun(Scan *c, uint32_t now) {
@@ -101,7 +111,7 @@ static int scan_shunned(const Scan *c, uint32_t hz, uint32_t now) {
 static uint32_t scan_start(Scan *c, uint32_t dial, uint32_t now) {
     for (unsigned i = 0; i < SCAN_SHUN; ++i) c->junk[i] = 0;
     c->oldest = 0;
-    return scan_to(c, dial >= SCAN_LOW && dial <= SCAN_HIGH ? dial : SCAN_LOW, SCAN_LOOK, now);
+    return scan_to(c, dial >= scanset->low && dial <= scanset->high ? dial : scanset->low, SCAN_LOOK, now);
 }
 
 // From the main task, often. higher: a higher dial gives a higher tone. Returns the new dial, or 0.
@@ -148,6 +158,6 @@ static uint32_t scan_step(Scan *c, uint32_t now, unsigned pitch, int higher) {
             c->slices = c->good = c->bad = 0;
         }
     }
-    return now-c->heard > SCAN_LOST ? scan_next(c, c->dial, now) : 0;
+    return now-c->heard > 1000u*(scanset->wait ? scanset->wait : SCAN_WAIT) ? scan_next(c, c->dial, now) : 0;
 }
 #endif

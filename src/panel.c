@@ -19,7 +19,7 @@ enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP
        AF_RIGHT = 118, AF_TOP = 157,
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
        FALL_INTERVAL_MS = 240, FALL_SPECTRA = 6 };
-enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD, TOUCH_WIDE };
+enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD, TOUCH_WIDE, TOUCH_SCAN };
 enum { MIN_LEVEL = 350 };
 enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
 enum { RGB_FFT = 0x5ae7ffff, RGB_TX = (int)0xffaa28ff, RGB_RX = 0x00dc00ff, RGB_SIGN = (int)0xffff00ff };
@@ -292,7 +292,11 @@ static int my_touch(unsigned col, unsigned y) {
         else if (e->row == 5) e->follow ^= 1;
         else if (e->row == 6) do e->rx_min = e->rx_min == sizeof rx_mins-1 ? 0 : e->rx_min+1; while (!rx_limits_fit());
         else if (e->row == 8) e->reject = "\2\3\1\0"[e->reject & 3];      // AUTO, LOW, NORMAL, HIGH
-        else if (e->row == 9) scan_toggle(session);
+        else if (e->row == 9) {
+            e->editing = EDIT_WAIT;
+            put(e->edit, "");
+            return 1;
+        }
         else if (e->row == 10) {
             ((void (*)(unsigned))0x2008014c)(CW_KEY_SET);       // Icom's own list: key type, paddle, side tone ...
             return 1;
@@ -327,6 +331,7 @@ static unsigned edit_most(void) {
     switch (e->editing) {
     case EDIT_FIND: return CWQ_CALL;
     case EDIT_LOG: return field_most[browse->field];
+    case EDIT_WAIT: return 2;
     case EDIT_NAME: return NAME_MAX;
     case EDIT_QTH: return QTH_MAX;
     case EDIT_F_CALL: return CWQ_CALL;
@@ -340,7 +345,11 @@ static unsigned edit_most(void) {
 static int edit_done(void) {
     Ext *e = ext;
     if (e->editing >= EDIT_LOG && e->editing <= EDIT_FIND) return browse_edited(e->edit);
-    if (e->editing == EDIT_NAME || e->editing == EDIT_QTH) {
+    if (e->editing == EDIT_WAIT) {           // 1 to 99 s; anything else: as before
+        unsigned v = 0, i = 0;
+        for (; e->edit[i] >= '0' && e->edit[i] <= '9'; ++i) v = v*10+e->edit[i]-'0';
+        if (!e->edit[i] && v && v < 100) scanset->wait = v, save_settings();
+    } else if (e->editing == EDIT_NAME || e->editing == EDIT_QTH) {
         put(e->editing == EDIT_NAME ? e->my_name : e->my_qth, e->edit);
         save_settings();
     } else if (e->editing == EDIT_F_CALL) {
@@ -542,6 +551,14 @@ unsigned cw_lab_touch(void) {
             ext->touched[0] = 0;                        // once; the touch goes on towards CLR
             touch_done();
         }
+    } else if (s->touch == TOUCH_SCAN) {
+        if (x < 2+KEY_STEP || x >= 2+KEY_STEP+KEY_W || y < SET_Y || y >= SET_Y+KEY_H) {
+            s->touch = TOUCH_OTHER;
+        } else if (hold_now()-s->hold_started >= NARROW_MS) {   // the key '-' held: the scan on or off
+            s->touch = TOUCH_OTHER;
+            scan_toggle(s);
+            touch_done();
+        }
     } else if (s->touch == TOUCH_BW || s->touch == TOUCH_WIDE) {
         if (x < 2+4*KEY_STEP || y < SET_Y || y >= SET_Y+KEY_H) {
             s->touch = TOUCH_OTHER;
@@ -588,6 +605,10 @@ unsigned cw_lab_touch(void) {
         } else if (x >= SAVE_X-3 && x < SAVE_X+SAVE_W+6 && y >= TITLE_TOP && y < TITLE_TOP+22) {
             accepted = ext->call[0] != 0;
             contact_ask();
+        } else if (!s->own_page && col == 1) {
+            s->touch = TOUCH_SCAN;
+            s->hold_started = hold_now();
+            accepted = 0;
         } else if (s->own_page == PAGE_LOG && browse->view == V_LIST && x >= FALL_X-2 && y >= BTN_Y-1 && y < BTN_Y+22) {
             accepted = browse_touch(6, 0, x);
         } else if (s->own_page == PAGE_LOG && (col < 5 ? col || browse->view : (x < 287 || browse_wide()) && y >= BODY_TOP && y < BODY_BOTTOM-1)) {
@@ -1284,6 +1305,13 @@ static void settings_file(void) {
             *p++ = v ? "0123456789ABCDEF"[(v-1) >> 4] : '-';
             *p++ = v ? "0123456789ABCDEF"[(v-1) & 15] : '-';
         }
+        p = put(p, "\r\nWAIT=");
+        {
+            unsigned v = scanset->wait ? scanset->wait : SCAN_WAIT;
+            unsigned tens = v*205 >> 11;            // v/10, for v below 100
+            *p++ = '0'+tens;
+            *p++ = '0'+v-10*tens;
+        }
         p = put(p, "\r\n");
     }
     if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(
@@ -1306,16 +1334,21 @@ static void settings_file(void) {
     e->file[count] = 0;
     p = e->file;
     uint32_t last = 0;
-    for (unsigned i = 0; i < 12; ++i) {
+    for (unsigned i = 0; i < 13; ++i) {
         while (*p && *p != '=') ++p;
         if (!*p++) break;
+        if (i == 12) {              // WAIT: two digits
+            unsigned v = (p[0]-'0')*10u + (p[1]-'0');
+            if (p[0]-'0' < 10u && p[1]-'0' < 10u && v) scanset->wait = v;
+            break;
+        }
         if (i == 11) {              // RFG: two hex digits a band, -- where none is known
             for (unsigned band = 0; band < RFG_BANDS && p[0] >= ' ' && p[1] >= ' '; ++band, p += 2) {
                 unsigned hi = p[0] <= '9' ? p[0]-'0' : p[0]-'A'+10, lo = p[1] <= '9' ? p[1]-'0' : p[1]-'A'+10;
                 if (hi < 16 && lo < 16) e->rfg[band] = hi*16+lo+1;
             }
             e->rfg_band = 0;        // the value of this band is set now
-            break;
+            continue;
         }
         char *to = i ? e->my_qth : e->my_name;
         unsigned n = 0;
@@ -1615,11 +1648,12 @@ static void draw_buttons(void) {
 }
 
 static void draw_my_page(void) {
-    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0NOISE REJECT\0SCAN 80m\0    CW-KEY SET";
+    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0NOISE REJECT\0SCAN WAIT\0   CW-KEY SET";
     const Ext *e = ext;
-    char mine[12], low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
+    char mine[12], wait[] = "   s", low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
     meter[12] = '0'+s_unit(e->calm/16, 1);
     digits(meter+18, e->calm/16);
+    digits(wait+2, scanset->wait ? scanset->wait : SCAN_WAIT);
     digits(low+2, rx_mins[e->rx_min]);
     digits(high+2, rx_maxs[e->rx_max]);
     const char *const values[] = {my_call(mine) ? mine : "- (SET > My Station)", e->my_name, e->my_qth,
@@ -1629,7 +1663,7 @@ static void draw_my_page(void) {
                                   e->reject ? e->reject == 1 ? "NORMAL" : e->reject == 2 ? "LOW" : "HIGH" :
                                   // where AUTO has it now: 50 is NORMAL, 100 is HIGH
                                   !window->au.up ? "Auto (50)" : window->au.up == 1 ? "Auto (75)" : "Auto (100)",
-                                  night->state ? "ON" : "OFF", "OPEN"};
+                                  wait, "OPEN"};
     for (unsigned i = 0, first = e->top; i < SET_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
         draw_line(label, size_of(label), 9, BODY_TOP+SET_PAD+11+SET_ROW_H*i, 12);
@@ -1701,7 +1735,7 @@ static void draw_log_keys(void) {
 
 static void draw_edit(void) {
     const Ext *e = ext;
-    static const char btn_names[] = "MY NAME\0   MY QTH\0    ?\0         FIND CALL\0 CALL\0      NAME\0      QTH";
+    static const char btn_names[] = "MY NAME\0   MY QTH\0    ?\0         FIND CALL\0 CALL\0      NAME\0      QTH\0       ?\0         ?\0         WAIT 1-99 s";
     const char *title = e->editing == EDIT_LOG ? field_name[browse->field] : e->editing == EDIT_BTN ?
         (e->edit_slot >= SLOT_EXTRA ? texts->extra[e->edit_slot-SLOT_EXTRA].label : tx_names+5*e->edit_slot) : btn_names+11*(e->editing-1);
     draw_line(title, size_of(title), 9, EDIT_TOP+13, 12);
@@ -1748,7 +1782,7 @@ void cw_lab_draw(void) {
     if (find_shown()) {
         const char *text = browse->ask == B_FIND ? "..." : finder->want[0] ? finder->want : "FIND";
         draw_center(text, size_of(text), FALL_X+FFT_W/2, BTN_Y+14, 13, 15);
-    } else if (!wide && night->state) draw_line(night->state == SCAN_STAY ? "RX 80" : "Scan", night->state == SCAN_STAY ? 5 : 4, 387, 181, 12);
+    } else if (!wide && night->state) draw_line(night->state == SCAN_STAY ? "RX" : "Scan", night->state == SCAN_STAY ? 2 : 4, 387, 181, 12);
     else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 181, 12);
     draw_strip(s);
     if (own) {

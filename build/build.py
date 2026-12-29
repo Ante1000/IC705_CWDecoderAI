@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.7a.patch.
+"""Compile src/ and write patch/cwl6.8.8.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -114,6 +114,7 @@ def image(stock):
     put(0x2015b638,bl(0x2015b638,sym['cw_usb_place_bridge']),h('f8379fe5'))
     # MULTI held: the NR level on the knob, then the NB level, then AUTO NOTCH. Their signs are grey,
     # and in place of Icom's long window a turn shows the number alone on the orange sign.
+    put(0x202e2e44,struct.pack('<I',sym['cw_key_vfo']|1),struct.pack('<I',0x200838f8))
     put(0x202e2dd4,struct.pack('<I',sym['cw_key_clock']|1),struct.pack('<I',0x20088bac))
     put(0x2008417c,struct.pack('<I',sym['cw_knob_held']|1),struct.pack('<I',0x2008313c))
     for a in(0x203198a4,0x203198c8,0x2031991c): put(a,struct.pack('<I',1),struct.pack('<I',2))
@@ -182,7 +183,7 @@ def patch(s,m,code,old,keyer):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.7a.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.8.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -197,4 +198,4 @@ if __name__=='__main__':
     m,code,old,keyer=image(stock);info,blob=patch(stock,m,code,old,keyer)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.7a.patch');print('written: patch/cwl6.8.7a.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.8.patch');print('written: patch/cwl6.8.8.patch')

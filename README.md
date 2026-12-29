@@ -8,20 +8,21 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.7a** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
 *Pictures from an emulator.*
 
 ### Decoder screen
+- `MENU > KEYER` opens this screen: it takes the place of Icom's `KEYER` screen. Icom's keyer settings (`CW-KEY SET`: paddle, key type, side tone ...) are the last line of page `< 3 >`.
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
 - One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 wpm`. Speed and threshold always adjust themselves.
 - Text appears at once and is corrected backwards in the line, but only the last three words (as many as make nine letters, if they are short). Older words are final and stay on the screen as they are. Call signs are orange, your own transmission has its own colour and line.
 - **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
 - Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
-- The bottom row: `< 1 >` (next page), a key marked `-` that has no function for now, the correction level, `MORE` and `BW`.
+- The bottom row: `< 1 >` (next page), `-` (**held: scan**, see [below](#scan)), the correction level, `MORE` and `BW`.
 
 ### RX window
 | Touch | What it does |
@@ -49,12 +50,14 @@ The **first reading** listens through a window of 30 ms. For a weak signal of up
 
 **What was read right stays.** A word is corrected only while it is fresh. Once 2 s of sound have followed it, or the station has paused, its dots and dashes are final. A call sign that was read the same way twice is not replaced by a damaged copy. How this works in detail: [below](#rules-that-protect-text-already-read).
 
+**Noise stays out of the text.** What only the second reading hears is shown when it holds at least two letters other than `E`, `T`, `I` (`CQ`, `DE`, `TU`, `BK`, `K` and `73` always), and no dictionary words are made out of a run of very short letters. In `AIF+AC`, `FQ` or `EQ` before a call, `CQ`, `DE` or `TEST` is shown as `CQ`.
+
 **Calls that run together** are separated: `E70NE70NK` gives `E70N`, and `S58MUPSEK` gives `S58MU` if that call has just been read or stands behind `DE` or `CQ`.
 
 **A word touched in the RX window for 0.3 s** becomes the call sign. Only letters, digits and `/` are taken; signs such as `~` for an unread letter and prosigns are left out. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
 
 ### Filling in the fields
-- **Call sign:** after `DE`, `CQ`, in front of `TEST`, or when repeated. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
+- **Call sign:** at once after `DE` or with `/P` and the like; otherwise (after `CQ`, `TEST`, `DX`, `QRZ`) when it has been heard twice. A single copy that differs in one letter from a call heard three times is ignored the first time. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
 - **Name:** after `NAME` or `OP`, and listed names after `TNX`, `DR`, `GE` ... A word of the QSO language (`OP AT WORK`) is a name only when sent twice. Until a name is known the field shows `OM` in grey.
 - **QTH:** place or locator; until then the country from the prefix, in grey. Places that begin with a short word (`ST MALO`, `LA ROCHELLE`) are read whole. A locator counts after `LOC`, `GRID`, `QRA` or `QTH`, or when sent twice.
 - **Report received:** `599`, `5NN`, `57N`, `5 N N`, `5NN5NN` ..., after `RST`, `UR` or `RPRT`, or on its own as in `5NN TU`; shown in figures. A report that nothing announces is taken at once when it is `599`, any other (`559`) only when sent twice, because noise makes them.
@@ -140,7 +143,7 @@ In memory mode, in DR, while scanning and while transmitting `MPAD`, `SCAN` and 
 A **short touch of the frequency digits** does not switch the tuning step, so it cannot happen by accident. Holding the kHz digits still opens the list of steps, holding the Hz digits still selects 1 Hz. In the build this is `TOUCH_TS` in [`build/build.py`](build/build.py).
 
 ### Main screen
-- `RIT` and its value are red while RIT is on (`⊿TX` stays white).
+- `RIT` and its value are red while RIT is on, `⊿TX` and its value yellow.
 - While receiving the corner shows a green `RX`. Outside the amateur bands its frame is dotted. Transmitting shows Icom's filled red `TX`.
 - The places of the indicators above the frequency are keys, also with the decoder open and also while the indicator is off:
 
@@ -150,11 +153,18 @@ A **short touch of the frequency digits** does not switch the tuning step, so it
 | `NB` | on or off | NB settings |
 | `NR` | on or off | NR settings |
 | `AGC` | next AGC setting | AGC menu |
+| `AN` | automatic notch on or off | - |
+| `MN` (in CW and RTTY, in the place of `AN`) | manual notch on or off | its settings window |
+| `VFO A` / `VFO B` at the top right | the other VFO | Icom's `VFO/MEMORY` menu, while the decoder is closed (`EXIT`) |
+| the clock | - | clock menu |
 
 How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` than for `P.AMP`. The areas of `P.AMP`, `NB` and `NR` reach a third higher than the indicators; above `AGC` is the clock. With the wide spectrum scope, where the frequency stands in this place, these keys do nothing.
 
+- `P.AMP`, `NB`, `NR` and `AN`/`MN` stand in dark grey while they are off, so that you see where to touch.
+- `VFO A` / `VFO B` are green. In memory mode a touch of this place does nothing; holding it opens the menu. No memory group and number are shown in VFO mode.
+- **Temperature of the power amplifier** left of the battery symbol, for example `29°`, coloured as Icom's `TEMP` bar. The scale is assumed (sensor 0-1023 shown as 0-102°) and not yet checked against a thermometer. Not shown while Icom's own signs stand in this place.
 - **RF gain is remembered for each amateur band** (160 m to 70 cm) and comes back when you change to that band. It is kept on the SD card; without a card until power-off.
-- **`MULTI` held** goes round: `kHz` → `NR LEV` → `NB LEV` → `NOTCH` → `kHz`. The signs at the top right are grey. With `NR LEV` or `NB LEV` the knob changes that level (`NB` 0 to 100), and while it turns, an orange sign shows the value alone. **A turn switches `NR` or `NB` on; turned down to 0 it is switched off.** `NOTCH` here is the automatic notch: turned right it is `ON` (the screen shows `AN`), turned left `OFF`; the manual notch is never switched on by it. In CW and RTTY Icom has no automatic notch, so the step is left out there. The same holds for these two functions when you give them to the knob through Icom's own menu. While `RIT` or `∆TX` is on, holding clears the offset, as before.
+- **`MULTI` held** goes round: `kHz` → `NR LEV` → `NB LEV` → `FIL` → `kHz`. The signs at the top right are grey. With `NR LEV` or `NB LEV` the knob changes that level (`NB` 0 to 100), and while it turns, an orange sign shows the value alone. **A turn switches `NR` or `NB` on; turned down to 0 it is switched off.** With `FIL` it goes through `FIL1`, `FIL2`, `FIL3`. While `RIT` or `∆TX` is on, holding clears the offset, as before.
 - **`SIDE TONE`** is the fourth place of the knob menu in CW (push `MULTI`): Icom's `Side Tone Level`, the same as in `KEYER > EDIT/SET > CW-KEY SET`. The buttons of the decoder use it too.
 - **Supply voltage**, for example `8.2V`, right of the battery symbol, as Icom's `Vd` meter measures it. Green; orange when the battery symbol is red or empty, or the radio is about to switch off for lack of voltage. It is not shown while `USB COM`, `T1`-`T8` or `M1`-`M8` stands in this place.
 - **RF gain below 100 %** is shown in orange beside the S-meter in place of Icom's `RFG`, for example `RF 80%`. At 100 % the place is empty.
@@ -221,32 +231,19 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 - Your own GPS setting is what the radio remembers, even if it is switched off during the search.
 - The time of the last setting is kept on the SD card. Without a card the radio tries each time it is switched on.
 
+**The clock's own drift is corrected.** Every setting from GPS is written to `IC-705/RTC_SYNC.TXT`. When an earlier one is 48 hours to 60 days old and the clock has drifted by more than 1 s since, the digital offset of the clock chip is adjusted (steps of 3 ppm) and the dot behind the minutes is **orange** instead of green. Setting the clock by hand starts this anew.
+
 **The clock runs in UTC**, on the screen as well as in the log: `UTC Offset` is always kept at 0:00. When you set the clock by hand, enter UTC.
 
-### Received text on the SD card
-`IC-705/RX_HHMMSS.txt`, one file for each time the radio is switched on, in pairs of lines:
+### Scan
+**Hold the key `-`** and the radio looks for CW stations by itself, on the band you are on, between the two frequencies of the **scope's `Fixed` `EDGE`** selected for that range. Set them in the scope settings (`M.SCOPE`: `EDGE`). It never transmits.
 
-```
-A: WEA UHE SSI EEESI~ ~ISDN UTR UIVE SV SP9S~ NEE E F4VTS
-B: GA FB RST 569 CUAGN VY 73 SK SP9SOY DE F4VTS
-```
-
-- **`A:`** what the first reading heard, letter by letter, without any correction.
-- **`B:`** the same stretch of time after `AIF` or `AIF+AC`, as the RX window finally showed it. Values that went into the fields follow in brackets, for example `DE F5VTS (F5VTS) F5VTS`.
-- Prosigns are written as `<SK>`.
-- A pair ends when a line is full (about 60 to 140 characters), after 6 s of silence, when another station is tuned in and before your own transmission, which has its own line `TX:`.
-- An empty `B:` means that the correction took everything for noise. With `NO AI` there are only `A:` lines.
-
-### Night scan of 80 m
-`SCAN 80m` is the last line of page `< 3 >`. With `ON` the radio looks for CW stations between 3500 and 3570 kHz by itself and writes what it reads to `RX_HHMMSS.txt`. It never transmits.
-
-- It steps up by 0.6 kHz, about 3 s a step, and from 3570 starts again at 3500. Where it finds a keyed tone, it tunes to it and listens for up to 15 s. It stays only if letters come out: a carrier, static or noise does not keep it.
-- The strip over the waterfall shows `Scan` while it looks and `RX 80` on a station.
-- After 45 s without a keyed tone it goes on. A signal that keeps reading as junk (RTTY, for example) is left after 30 s and passed by for 10 minutes.
-- In the file each station begins with `--- HH:MM:SS 3523.40 kHz ---` (UTC) and ends with `--- end ---`. The first seconds of a station, while it was being found, are not in the file.
-- Turning the VFO, another mode, the `BW` key, transmitting, `EXIT` or `SCAN 80m` once more end the scan. An opened menu only holds it up. It is off after power-on.
+- It steps up by 0.8 kHz and starts again at the lower edge. Where it finds a keyed tone, it tunes to it and listens for up to 15 s. It stays only if letters come out: a carrier, static or noise does not keep it.
+- The strip over the waterfall shows `Scan` while it looks and `RX` on a station.
+- **`SCAN WAIT`** on page `< 3 >` is how long a station may be silent before it goes on: 1 to 99 s, 30 s as delivered, kept on the SD card.
+- A signal that keeps reading as junk (RTTY, for example) is left after 30 s and passed by for 10 minutes.
+- Turning the VFO, another mode, the `BW` key, transmitting, `EXIT` or holding `-` once more end the scan. An opened menu only holds it up. It is off after power-on.
 - It switches to the wide filter `FIL1` and `BW` `Auto`.
-- For a night: external power, `Auto Power OFF` off and the screen saver off.
 
 ### Word lists on the SD card
 Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in Polish, no accented letters):
@@ -332,22 +329,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.7a.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.8.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.7a.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.8.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.7a.dat`.
-5. The start screen shows `A CWL6.8.7a` or `B CWL6.8.7a`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8.dat`.
+5. The start screen shows `A CWL6.8.8` or `B CWL6.8.8`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.7a.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.8.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS
