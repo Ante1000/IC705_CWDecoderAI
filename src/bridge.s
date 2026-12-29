@@ -305,6 +305,15 @@ cw_an_label_bridge:
     blx ip
 1:  ldrb r0, [r6, #0x54]
     pop {r3, pc}
+.global cw_memory_bridge            // Icom's painter of the memory number, its places cleared; r4: the state
+cw_memory_bridge:
+    ldrb ip, [r4, #0x6a]            @ 1: VFO A, 2: VFO B
+    cmp ip, #1
+    cmpne ip, #2
+    ldrne pc, =0x2015eb7c           @ else on as Icom does
+    pop {r4, r5, r6, r7, r8, sb, sl, lr}
+    bx lr
+.ltorg
 .global cw_swr_state_bridge         // the state of the main screen is complete: P.AMP at r8+0x53
 cw_swr_state_bridge:
     push {r4, lr}

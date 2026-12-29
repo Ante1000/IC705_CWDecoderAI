@@ -81,6 +81,13 @@ def image(stock):
     # AN like NB and NR: its own state for "off, to be had", the grey sign, and its touch on NB's key.
     put(0x20096048,bl(0x20096048,sym['cw_an_state_bridge']),h('5400c8e5'));put(0x2015d51c,bl(0x2015d51c,sym['cw_an_label_bridge']),h('5400d6e5'))
     put(0x202e2d04,struct.pack('<I',sym['cw_key_nb']|1),struct.pack('<I',0x2007faf0))
+    # In a VFO no group and memory number at the top right; its painter also looks at VFO / MEMO, so that the number
+    # comes back. VFO A and VFO B in green.
+    put(0x2015f378,bl(0x2015f378,sym['cw_memory_bridge']),h('fffdffeb'))
+    put(0x2015f264,h('0420a0e3'),h('0320a0e3'));put(0x2015f268,h('6a0084e2'),h('6b0084e2'))     # 4 bytes from +0x6a
+    put(0x2015f4b4,struct.pack('<I',0x204bd6fa),struct.pack('<I',0x204bd6fb))
+    put(0x2015e814,h('61c0a0e3'),h('0530a0e3'))        # mov ip,#OUR_GREEN; r3 is 5 there already
+    put(0x20142e30,bl(0x20142e30,sym['cw_colour_bridge']),bl(0x20142e30,0x20141c10))
     put(0x2015daa8,bl(0x2015daa8,sym['cw_nb_bridge']),h('5500dae5'));put(0x2015dd8c,bl(0x2015dd8c,sym['cw_nr_bridge']),h('5900dae5'))
     put(0x200960f8,bl(0x200960f8,sym['cw_swr_state_bridge']),h('000059e3'));put(0x2015d890,bl(0x2015d890,sym['cw_swr_label_bridge']),h('5300d6e5'))
     put(0x2015d494,struct.pack('<I',0xea000000|((sym['cw_swr_small_bridge']-0x2015d494-8)>>2&0xffffff)),h('a3ffffea'))
