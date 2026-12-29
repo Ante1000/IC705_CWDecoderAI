@@ -635,6 +635,12 @@ cw_dial_bridge:
 .ltorg
 
 // A touch on the main screen that met none of Icom's zones: P.AMP, NB, NR and AGC above the frequency.
+.global cw_window_bridge            // a touch beside an open window
+cw_window_bridge:
+    ldr ip, =cw_window_touch
+    bx ip
+.ltorg
+
 .global cw_home_bridge
 cw_home_bridge:
     ldr ip, =cw_home_zone

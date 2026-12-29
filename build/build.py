@@ -143,6 +143,7 @@ def image(stock):
     hook(0x20164750,'slot_label_boot',stock[0x20164750-B:0x20164754-B]);hook(0x20180f44,'slot_label_page',bl(0x20180f44,0x2014277c))
     # Touch on P.AMP, NB, NR and AGC of the main screen: four codes no zone has get Icom's keys 0x21, 0x49, 0x4a and 0x82.
     put(0x20107f20,bl(0x20107f20,sym['cw_home_bridge']),bl(0x20107f20,0x20107c08))
+    put(0x2007da0c,bl(0x2007da0c,sym['cw_window_bridge']),bl(0x2007da0c,0x201089d8))
     for code_,key_,was in((25,0x82,0x10022),(26,0x21,0x23),(27,0x49,0x24),(28,0x4a,0x10025)): put(0x2030a22c+4*code_,struct.pack('<I',key_),struct.pack('<I',was))
     # Tuning step: not by a short touch of the kHz and Hz digits (TOUCH_TS = 1 brings it back), but by SPEECH. Held: as before.
     TOUCH_TS=0

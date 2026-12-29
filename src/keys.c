@@ -95,6 +95,21 @@ unsigned cw_key_nb(void) {
     return 1;
 }
 
+// With MN's window open Icom sees a touch on the sign only as a touch beside the window, and just closes it. The sign
+// takes that touch too: MN goes off at once.
+void cw_window_touch(unsigned code, void *out, void *state) {
+    uint16_t x = 9999, y = 9999;
+    unsigned side = U8(0x203e84c0)>>3 & 1;
+    if (code == 0x18) {                                                                 // beside an open window
+        ((void (*)(uint16_t *, uint16_t *, unsigned))0x20108634)(&x, &y, 0);              // where the finger is
+        if (x >= 234 && x < 265 && y >= 6 && y <= 47 && ((unsigned (*)(unsigned))0x20081ff0)(side) == 2) {
+            ((void (*)(unsigned, unsigned))0x20082044)(0, side);
+            *(volatile uint8_t *)0x203806f7 |= 0x40;                                    // the screen is to be updated
+        }
+    }
+    ((void (*)(unsigned, void *, void *))0x201089d8)(code, out, state);
+}
+
 // Touch codes 25 to 28 are used by nothing else; the build gives them Icom's own keys AGC, P.AMP/ATT, NB and NR.
 unsigned cw_home_zone(unsigned x, unsigned y) {
     unsigned (*icom)(unsigned, unsigned) = (unsigned (*)(unsigned, unsigned))0x20107c08;
