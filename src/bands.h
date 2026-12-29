@@ -72,16 +72,13 @@ static void narrow_on(Session *s) {
         e->narrow_from = U32(VFO_HZ);
         set_hz(e->narrow_from + (higher ? pitch-tone : tone-pitch));
     }
-    set_filter(2);
-    decoder_setting(s, FILTER_FIX, pitch);
+    decoder_setting(s, FILTER_FIX, pitch);      // the radio's own filter stays: tap.c narrows what is decoded
 }
 
-static void narrow_off(Session *s, int radio) {
+static void narrow_off(Session *s) {
     Ext *e = ext;
     if (!e->narrow) return;
     e->narrow = 0;
-    if (radio && cw_mode()) set_filter(1);
-    else if (radio) e->fil_back = 1;  // Already in another mode: when CW comes back.
     decoder_setting(s, e->narrow_mode, e->narrow_hz);
 }
 
@@ -89,7 +86,7 @@ static void narrow_off(Session *s, int radio) {
 static void width_auto(Session *s) {
     ext->narrow_mode = FILTER_AUTO;
     ext->narrow_hz = 0;
-    if (ext->narrow) narrow_off(s, 1);
+    if (ext->narrow) narrow_off(s);
     else decoder_setting(s, FILTER_AUTO, 0);
 }
 
@@ -106,7 +103,7 @@ static void width_wide(Session *s, int same_hold) {
     }
     e->narrow_mode = FILTER_WIDE;
     e->narrow_hz = 0;
-    narrow_off(s, 1);
+    narrow_off(s);
 }
 
 // Tuned elsewhere: the fixed filter would listen beside the station.
@@ -120,15 +117,7 @@ static void leave_fix(Session *s) {
         decoder_setting(s, FILTER_AUTO, 0);
 }
 
-// Another filter came by itself (band change, FIL key): narrow reception is over.
 static int on_m60(void) { return U32(VFO_HZ)-M60_LOW < M60_HIGH-M60_LOW; }
-static void narrow_poll(Session *s, uint32_t now) {
-    if (ext->fil_back && cw_mode()) {
-        ext->fil_back = 0;
-        if ((U8(VFO_HZ+4) & 15) == 1) set_filter(1);
-    }
-    if (ext->narrow && now-ext->retune_at >= RETUNE_MS && (U8(VFO_HZ+4) & 15) != 1) narrow_off(s, 0);
-}
 
 // Every band change passes here instead of 0x200845c0. Icom has no 60 m band: 5 MHz belongs to GENE.
 // Band 15 borrows a GENE register for the length of the call; the GENE registers are then put back.

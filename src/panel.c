@@ -488,7 +488,7 @@ unsigned cw_lab_touch(void) {
         if (s->touch == TOUCH_BW) {
             if (!ext->narrow) next_width(s);
             else {
-                narrow_off(s, 1);
+                narrow_off(s);
                 touch_done();
             }
         }
@@ -811,7 +811,6 @@ static void qso_poll(Session *s) {
     if (s->active) {
         tx_poll(s);
         uint32_t hz = U32(0x20380714);
-        narrow_poll(s, now);
         if (e->retune_at && now-e->retune_at < RETUNE_MS) {
             e->hz = hz;  // Narrow moved the dial onto the same station.
         } else if (hz-e->hz+100 > 200) {  // Tuned away by more than 100 Hz: another station.
@@ -872,7 +871,7 @@ void cw_lab_input(void) {
         }
         if (leave) {
             tx_stop();
-            narrow_off(session, 1);
+            narrow_off(session);
             ext->editing = ext->press = 0;
             // Back from Icom's CW-KEY SET, opened from the Settings, the decoder returns even with AUTO DECODER off.
             ext->want_open = U8(0x203e84c9) == CW_KEY_SET ? 3 : !exit;
