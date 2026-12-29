@@ -314,16 +314,23 @@ unsigned cw_an_state(unsigned icom) {
 void cw_an_zone(unsigned on) { if (cw_state_anchor) ext->an_touch = on; }
 // Its touch zone shares NB's code and key; which of the two was touched last is remembered.
 int cw_an_touched(void) { return cw_state_anchor && ext->an_touch && notch_kinds(); }
-// Icom's own action of holding NOTCH: MN on, with its window for the frequency (POSITION) and width.
-#define NOTCH_HELD 0x20082118
-unsigned cw_an_held(void) { return notch_kinds() == 2 ? NOTCH_HELD : 0x2007d2c0; }
+// MN on and Icom's window for its frequency (POSITION) and width. As holding NOTCH does it, without Icom's passing
+// box "MN / WIDE", which would cover the signs next to MN.
+unsigned cw_mn_open(void) {
+    unsigned side = U8(0x203e84c0)>>3 & 1;
+    if (((unsigned (*)(unsigned))0x20081ff0)(side) != 2) ((void (*)(unsigned, unsigned))0x20082044)(2, side);
+    ((void (*)(unsigned))0x200b700c)(0xd);
+    *(volatile uint8_t *)0x203806f7 |= 0x40;            // the screen is to be updated
+    return 4;
+}
+unsigned cw_an_held(void) { return notch_kinds() == 2 ? (unsigned)(uintptr_t)cw_mn_open : 0x2007d2c0; }
 unsigned cw_an_toggle(void) {
     unsigned side = U8(0x203e84c0)>>3 & 1;
     if (notch_kinds() & 1) {
         uint8_t set[2] = {0x41, U8(0x203eb12e) != 1};                              // CAT 16 41
         cat(0x2001f510, set, 2);
     } else if (((unsigned (*)(unsigned))0x20081ff0)(side) != 2)
-        return ((unsigned (*)(void))NOTCH_HELD)();
+        return cw_mn_open();
     else ((void (*)(unsigned, unsigned))0x20082044)(0, side);
     *(volatile uint8_t *)0x203806f7 |= 0x40;            // the screen is to be updated
     return 1;
