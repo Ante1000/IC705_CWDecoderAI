@@ -791,6 +791,10 @@ static void qso_poll(Session *s) {
         e->io = IO_RTC;
     }
     gps_poll(now);
+    if (e->loaded && !e->io) {                  // what MULTI turns: kept for the next start
+        unsigned knob = U8(0x203e8503) ? U8(0x203e8504)+1u : 0;
+        if (knob != e->knob && knob < 100) e->knob = knob, save_settings();
+    }
     if (now-e->volt_at > 1000) {                // the voltage beside the battery: nothing else redraws it in time
         e->volt_at = now;
         const uint8_t *frame = (const uint8_t *)0x204bab5c;
@@ -1312,6 +1316,12 @@ static void settings_file(void) {
             *p++ = '0'+tens;
             *p++ = '0'+v-10*tens;
         }
+        p = put(p, "\r\nKNOB=");
+        {
+            unsigned tens = e->knob*205 >> 11;
+            *p++ = '0'+tens;
+            *p++ = '0'+e->knob-10*tens;
+        }
         p = put(p, "\r\n");
     }
     if (U8(0x20380172)-3u >= 2 || ((int (*)(const char *, unsigned, int *))0x2023ffac)(
@@ -1334,12 +1344,22 @@ static void settings_file(void) {
     e->file[count] = 0;
     p = e->file;
     uint32_t last = 0;
-    for (unsigned i = 0; i < 13; ++i) {
+    for (unsigned i = 0; i < 14; ++i) {
         while (*p && *p != '=') ++p;
         if (!*p++) break;
         if (i == 12) {              // WAIT: two digits
             unsigned v = (p[0]-'0')*10u + (p[1]-'0');
             if (p[0]-'0' < 10u && p[1]-'0' < 10u && v) scanset->wait = v;
+            continue;
+        }
+        if (i == 13) {              // KNOB: two digits
+            unsigned v = (p[0]-'0')*10u + (p[1]-'0');
+            if (p[0]-'0' < 10u && p[1]-'0' < 10u) {
+                e->knob = v;
+                if (v) *(volatile uint8_t *)0x203e8504 = v-1;
+                *(volatile uint8_t *)0x203e8503 = v != 0;
+                *(volatile uint8_t *)0x203806f7 |= 0x40;    // the screen is to be updated
+            }
             break;
         }
         if (i == 11) {              // RFG: two hex digits a band, -- where none is known
@@ -1782,8 +1802,8 @@ void cw_lab_draw(void) {
     if (find_shown()) {
         const char *text = browse->ask == B_FIND ? "..." : finder->want[0] ? finder->want : "FIND";
         draw_center(text, size_of(text), FALL_X+FFT_W/2, BTN_Y+14, 13, 15);
-    } else if (!wide && night->state) draw_line(night->state == SCAN_STAY ? "RX" : "Scan", night->state == SCAN_STAY ? 2 : 4, 387, 181, 12);
-    else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 181, 12);
+    } else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 181, 12);
+    if (!wide && night->state) draw_line("SCAN", 4, FALL_X+FFT_W-29, 181, 11);
     draw_strip(s);
     if (own) {
         if (own == PAGE_LOG) draw_log(); else draw_my_page();

@@ -82,6 +82,16 @@ static void gps_poll(uint32_t now) {
         gps_end(g);
     }
 }
+// Set by hand, over CI-V or from the network: forget the last setting from GPS, so that it is looked at again.
+void cw_clock_forget(void) {
+    if (!cw_state_anchor) return;
+    GpsTime *g = gps;
+    g->known = g->right = g->pending = g->set = g->show = 0;
+    g->read = 1;
+    if (g->state == GPS_DONE) g->state = GPS_WAIT;
+    ext->unsaved = 1;
+    request_refresh();
+}
 // From Icom's code, right after it has set the clock from GPS, or has compared both and left the clock as it is: less than 1 s off.
 void cw_clock_set(void) { if (cw_state_anchor) gps->set = 1; }
 // TIME SET in place of the clock (0x80), or a green dot behind it (0x40)?

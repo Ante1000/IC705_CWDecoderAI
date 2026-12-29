@@ -233,31 +233,25 @@ static int filter_fits(void) {
     unsigned mode = U8(VFO_HZ+4) >> 4;
     return mode != 8 && mode != 10;
 }
-static unsigned knob_own(void) {
-    return U8(0x203e8503) && U8(0x203e8504) == KNOB_NOTCH && cw_state_anchor && ext->knob_own;
-}
+static unsigned knob_own(void) { return U8(0x203e8503) && U8(0x203e8504) == KNOB_NOTCH; }
 
 // MULTI held goes round: kHz, NR level, NB level, FIL. With RIT or dTX Icom's own stays: the offset is cleared.
 // Any other function assigned to the knob is taken back, as Icom does.
 unsigned cw_knob_held(void) {
-    unsigned side = U8(0x203e84c0)>>3 & 1, to = 0, own = 0;
+    unsigned side = U8(0x203e84c0)>>3 & 1, to = 0;
     if (U8(0x203e8503)) {
         unsigned now = U8(0x203e8504);
         if (now == KNOB_NR) to = KNOB_NB;
-        else if (now == KNOB_NB && cw_state_anchor && filter_fits()) to = KNOB_NOTCH, own = 1;
+        else if (now == KNOB_NB && cw_state_anchor && filter_fits()) to = KNOB_NOTCH;
     } else if (!((unsigned (*)(unsigned))0x2002ee0c)(side) && !((unsigned (*)(unsigned))0x2002e8e0)(side))
         to = KNOB_NR;
     if (!to) return ((unsigned (*)(void))0x2008313c)();
-    if (cw_state_anchor) ext->knob_own = own;
     *(volatile uint8_t *)0x203e8504 = to;
     *(volatile uint8_t *)0x203e8503 = 1;
     *(volatile uint8_t *)0x2038071f = 0;                // no value shown from before
     *(volatile uint8_t *)0x203806f7 |= 0x40;            // the screen is to be updated
     return 1;
 }
-
-// Icom's own menu has given the knob a function.
-void cw_knob_menu(void) { if (cw_state_anchor) ext->knob_own = 0; }
 
 // A value is shown (or not) on the screen: for FIL it also says which, so that a change is drawn.
 unsigned cw_knob_popup(unsigned visible) {

@@ -275,6 +275,14 @@ cw_nb_bridge:
     ldr ip, =cw_off_sign
     blx ip
     pop {r1, pc}
+.global cw_bright_bridge            // Icom draws a lit P.AMP, NB, NR or AN: its grey 6 a little brighter
+cw_bright_bridge:
+    ldr ip, [sp, #8]
+    cmp ip, #6
+    moveq ip, #0x63
+    streq ip, [sp, #8]
+    ldr pc, =0x2014277c
+.ltorg
 .global cw_nr_bridge                // the same for NR
 cw_nr_bridge:
     push {r1, lr}
@@ -471,13 +479,6 @@ cw_knob_state_bridge:
     pop {r1, lr}
     strb r0, [r1, #0x42]
     bx lr
-.global cw_knob_menu_bridge         // Icom's menu gives the knob a function
-cw_knob_menu_bridge:
-    strb r5, [r4, #0x44]
-    push {r0-r3, ip, lr}
-    ldr ip, =cw_knob_menu
-    blx ip
-    pop {r0-r3, ip, pc}
 .global cw_knob_turn_bridge
 cw_knob_turn_bridge:
     ldr pc, =cw_knob_turn
@@ -498,6 +499,8 @@ cw_clock_hand_bridge:
     ldr ip, =0x200e4698
     blx ip
     ldr ip, =cw_rtc_manual
+    blx ip
+    ldr ip, =cw_clock_forget
     blx ip
     pop {r4, pc}
 .global cw_clock_same_bridge        // GPS time and clock compared; r4: Icom's GPS time, r6, r7: too far off for the first, a later time

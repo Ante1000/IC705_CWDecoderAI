@@ -3,7 +3,7 @@
 
 #define U8(a) (*(volatile uint8_t *)(uintptr_t)(a))
 #define U32(a) (*(volatile uint32_t *)(uintptr_t)(a))
-enum { SCOPE_ZOOM = 0 };                    // 1: Icom's magnifying window opens first, as in the original
+enum { SCOPE_ZOOM = 0, TEMP_ADD = 14 };     // TEMP_ADD: degrees, as compared with a thermometer                    // 1: Icom's magnifying window opens first, as in the original
 
 // As Icom's pop-up shows it. 100 also where the radio does not use the setting (DV).
 static unsigned percent(void) {
@@ -14,11 +14,13 @@ static unsigned percent(void) {
 }
 
 // Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
-enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY };     // grey: 84 % black
+enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT };   // grey: 78 % black; bright: Icom's 0x808080 and 15 %
+_Static_assert(OUR_BRIGHT == 0x63, "cw_bright_bridge");
 unsigned cw_colour(unsigned mode, unsigned colour, uint32_t *rgb) {
     if (colour == OUR_ORANGE) { *rgb = 0xff7d2dff; return 0; }
     if (colour == OUR_GREEN) { *rgb = 0x00dc00ff; return 0; }
-    if (colour == OUR_GREY) { *rgb = 0x292929ff; return 0; }
+    if (colour == OUR_GREY) { *rgb = 0x383838ff; return 0; }
+    if (colour == OUR_BRIGHT) { *rgb = 0x939393ff; return 0; }
     return ((unsigned (*)(unsigned, unsigned, uint32_t *))0x20141c10)(mode, colour, rgb);
 }
 // Text on Icom's main screen, from the left of one of its places.
@@ -91,20 +93,20 @@ static unsigned temp_degrees(void) {
     unsigned raw = ((unsigned (*)(void))0x200b4ce8)();
     if (raw < 7) return 0;                                      // as Icom: no sensor
     unsigned t = (raw*102 + 512) >> 10;
-    return t > 102 ? 103 : t+1;
+    return (t > 102 ? 103 : t+1) + TEMP_ADD;
 }
 // Left of the battery: "nn" and the degree sign, coloured as the TEMP bar is at this reading: green where the bar is
 // blue (to segment 11 of 35: under 22 degrees), red where it is underlined as hot (from segment 28: 53), orange between.
 void cw_temp_label(unsigned place, unsigned code) {
-    if (!code || code > 103) return;
-    unsigned t = code-1, v = t, tens = 0, len = 0;
+    if (!code || code > 103+TEMP_ADD) return;
+    unsigned t = code-1, v = t, tens = 0, len = 0, bar = t-TEMP_ADD;   // bar: the colour follows the TEMP bar
     char text[6];
     while (v >= 10) v -= 10, ++tens;
     if (tens >= 10) text[len++] = '1', tens -= 10, text[len++] = '0'+tens;
     else if (tens) text[len++] = '0'+tens;
     text[len++] = '0'+v; text[len++] = '\x81'; text[len++] = '\x8b';
     int x = len == 3 ? 40 : len == 4 ? 33 : 26;         // ends beside the battery, 1 to 3 digits
-    label(place, text, len, 12, t >= 53 ? 9 : t >= 22 ? OUR_ORANGE : OUR_GREEN, x, 11);
+    label(place, text, len, 12, bar >= 53 ? 9 : bar >= 22 ? OUR_ORANGE : OUR_GREEN, x, 11);
 }
 // The supply voltage behind the battery, where Icom writes "USB COM", and only while that sign (or T1 / M1 beside it) is
 // not shown. The flag of the sign carries it: 0 nothing, 1 USB COM, from 2 our text: 2*(tenths-50) + 1 if low.
