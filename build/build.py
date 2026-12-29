@@ -25,7 +25,7 @@ def sections(path):
 LO,HI=0x2036a000,0x2037f000
 TABLE,STRIDE,COUNT=0x202e66b0,72,277
 REFS=(0x200cde6c,0x200cfc64,0x200d1a6c,0x200d35c0,0x20140c04)
-OLD=('cwlm','cwsecond','cwlists')
+OLD=('cwlm','cwsecond','cwlists','keys')
 KEYER_AT,KEYER_SIZE,IN_KEYER=0x2017a980,3196,('rtccal',)       # Icom's drawing code of the KEYER screen
 OB=('bridge','worker','label','marks','gain','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists','rtccal')
 def bl(site,to): return struct.pack('<I',0xeb000000|((to-site-8)>>2)&0xffffff)
@@ -95,6 +95,7 @@ def image(stock):
     for a,w,was in((0x2031c3da,49,30),(0x2031cb58,43,30),(0x2031cf10,43,30),(0x2031ded0,49,26),(0x2031e64e,49,27),(0x2031ea06,49,27)):
         at4=a&~3;old4=stock[at4-B:at4-B+4];o=a-at4;assert old4[o:o+2]==bytes((was,0));put(at4,old4[:o]+bytes((w,0))+old4[o+2:],old4)
     # The supply voltage in the place of "USB COM" (T1, M1 are not shown with it).
+    put(0x2015b364,bl(0x2015b364,sym['cw_temp_label_bridge']),h('2b00d4e5'))   # TEMP left of the battery
     put(0x20095698,bl(0x20095698,sym['cw_volt_state_bridge']),h('3000c4e5'));put(0x2015b604,bl(0x2015b604,sym['cw_volt_label_bridge']),h('28089fe5'))
     for a in(0x2015b708,0x2015b72c): put(a,bl(a,sym['cw_volt_clear_bridge']),bl(a,0x201431c8))
     # That place starts 4 pixels further left, next to the battery, and is as wide as "13.8V" needs; Icom's "USB COM"
@@ -155,6 +156,7 @@ def image(stock):
                       (0x20303098,0x1b060501,0x00060501)):
         put(a_,struct.pack('<I',new),struct.pack('<I',was))
     hook(0x20043ce4,'cw_dial_bridge',h('070080e0'))
+    assert B+len(m)<=HI,hex(B+len(m))                     # also what was added behind the tables
     n=[a for a in range(0,len(stock),4) if stock[a:a+4]!=m[a:a+4] and not TABLE<=B+a<TABLE+len(old) and not KEYER_AT<=B+a<KEYER_AT+len(keyer)];assert sorted(B+a for a in n)==sorted(changed)
     print('our code',len(code),'in the old table',len(old),'in the keyer',len(keyer),'selector table',len(tab)+len(data),'| changed Icom instructions/pointers:',len(changed),'| end',hex(B+len(m)))
     return bytes(m),len(code),len(old),len(keyer)

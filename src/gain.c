@@ -85,9 +85,33 @@ void cw_clock_dot(unsigned flags) {      // orange: the chip's correction was ch
     for (unsigned i = 0; i < 4; ++i) label(place, ".", 1, 17, flags & 0x20 ? OUR_ORANGE : OUR_GREEN, 20+(i & 1), -(i >> 1));       // 3 by 3
 }
 
+// The PA temperature: Icom's smoothed reading of its sensor, 0..1023, which Icom shows only as the TEMP bar. To degrees
+// for now: 0 is 0, 1023 is 102 (not measured; to be replaced by a measured scale). Returns degrees+1, 0: nothing.
+static unsigned temp_degrees(void) {
+    unsigned raw = ((unsigned (*)(void))0x200b4ce8)();
+    if (raw < 7) return 0;                                      // as Icom: no sensor
+    unsigned t = (raw*102 + 512) >> 10;
+    return t > 102 ? 103 : t+1;
+}
+// Left of the battery: "nn" and the degree sign, coloured as the TEMP bar is at this reading: green where the bar is
+// blue (to segment 11 of 35: under 22 degrees), red where it is underlined as hot (from segment 28: 53), orange between.
+void cw_temp_label(unsigned place, unsigned code) {
+    if (!code || code > 103) return;
+    unsigned t = code-1, v = t, tens = 0, len = 0;
+    char text[6];
+    while (v >= 10) v -= 10, ++tens;
+    if (tens >= 10) text[len++] = '1', tens -= 10, text[len++] = '0'+tens;
+    else if (tens) text[len++] = '0'+tens;
+    text[len++] = '0'+v; text[len++] = '\x81'; text[len++] = '\x8b';
+    int x = len == 3 ? 40 : len == 4 ? 33 : 26;         // ends beside the battery, 1 to 3 digits
+    label(place, text, len, 12, t >= 53 ? 9 : t >= 22 ? OUR_ORANGE : OUR_GREEN, x, 11);
+}
 // The supply voltage behind the battery, where Icom writes "USB COM", and only while that sign (or T1 / M1 beside it) is
 // not shown. The flag of the sign carries it: 0 nothing, 1 USB COM, from 2 our text: 2*(tenths-50) + 1 if low.
-unsigned cw_volt_state(unsigned usb, const uint8_t *frame) {
+unsigned cw_volt_state(unsigned usb, uint8_t *frame) {
+    // Icom's signs left of the battery are off (+0x29, +0x2b): +0x2a, the picture number of the first, is free then.
+    // It carries our temperature (degrees+1), so that the painter draws when it changes.
+    if (!frame[0x29] && !frame[0x2b]) frame[0x2a] = temp_degrees();
     // For one look longer than T1 / M1: Icom clears its place after ours has been drawn, over the end of "13.8V".
     if (usb || frame[0x31] || U8(0x204bd690+0x31)) return usb;
     unsigned v = ((unsigned (*)(void))0x200b4d4c)()*10;         // Icom's Vd meter, 1/1024 V: tenths << 10

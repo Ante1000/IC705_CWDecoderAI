@@ -351,6 +351,18 @@ cw_volt_state_bridge:
     blx ip
     strb r0, [r4, #0x30]
     pop {r3, pc}
+.global cw_temp_label_bridge        // painter of the signs left of the battery, cleared: r4 state, r6 first place
+cw_temp_label_bridge:
+    push {r3, lr}
+    ldrb r0, [r4, #0x2b]
+    cmp r0, #0
+    bne 1f
+    mov r0, r6
+    ldrb r1, [r4, #0x2a]
+    ldr ip, =cw_temp_label
+    blx ip
+    mov r0, #0
+1:  pop {r3, pc}
 .global cw_volt_label_bridge        // in the painter of "USB COM", its place cleared: r4 the flag, r5 the place
 cw_volt_label_bridge:
     cmp r4, #2
