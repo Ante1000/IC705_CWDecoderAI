@@ -140,7 +140,7 @@ static void light_label(unsigned place) {
     if (hundreds) text[n++] = '0'+hundreds;
     if (hundreds || tens) text[n++] = '0'+tens;
     text[n++] = '0'+r;
-    label(place, text, n, 12, OUR_VIVID, 8, 11);
+    label(place, text, n, 12, OUR_VIVID, 3, 11);
 }
 void cw_temp_label(unsigned place, unsigned code) {
     light_label(place);
