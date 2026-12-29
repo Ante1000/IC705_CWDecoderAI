@@ -757,6 +757,8 @@ static void qso_poll(Session *s) {
     Ext *e = ext;
     uint32_t now = hold_now();
     int cw = cw_mode();
+    // Power on: cw_backlight_bridge in bridge.s holds the brightness down for 4 s. Then Icom is asked to send it again.
+    if (now-4000 < 300) W8(0x203802d7) = 1;
     // The clock is UTC, set from GPS, from NTP or by hand: Icom's UTC Offset stays at 0:00.
     if (*(volatile int16_t *)0x203eae88) *(volatile int16_t *)0x203eae88 = 0;
     if (!e->ready) {

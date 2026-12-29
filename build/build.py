@@ -89,6 +89,7 @@ def image(stock):
     put(0x2015e814,h('61c0a0e3'),h('0530a0e3'))        # mov ip,#OUR_GREEN; r3 is 5 there already
     put(0x20142e30,bl(0x20142e30,sym['cw_colour_bridge']),bl(0x20142e30,0x20141c10))
     for at in (0x2015d92c,0x2015db78,0x2015de18,0x2015d5bc,0x2015d2f8,0x2015dc88,0x2015deb8,0x2015e384): put(at,bl(at,sym['cw_bright_bridge']),bl(at,0x2014277c))
+    put(0x2006c2f0,bl(0x2006c2f0,sym['cw_backlight_bridge']),bl(0x2006c2f0,0x20061b74))     # 25 % at power on
     put(0x200953e0,bl(0x200953e0,sym['cw_battery_state_bridge']),h('2f00c4e5'));put(0x2015b548,bl(0x2015b548,sym['cw_battery_label_bridge']),h('dc089fe5'))
     put(0x2015db18,h('1310a0e3'),h('0510a0e3'));put(0x2015db20,h('1110a0e3'),h('0310a0e3'))      # NB 14 to the right
     put(0x20163910,bl(0x20163910,sym['cw_register_force_bridge']),bl(0x20163910,0x2015ca64));put(0x2015cbc0,bl(0x2015cbc0,sym['cw_register_bridge']),h('3b01d4e5'))

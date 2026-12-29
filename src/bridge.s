@@ -50,6 +50,22 @@ cw_input_bridge:
     ldr lr, =0x2007f110
     ldr pc, =0x2007d45c
 
+@ Icom asks for the brightness to send to the processor of the backlight. In the first 4 s after power on it is 25 % at
+@ most; the stored setting is not touched.
+.global cw_backlight_bridge
+cw_backlight_bridge:
+    push {r4, lr}
+    ldr ip, =0x20061b74         @ the replaced call: the set or the automatic level, 0 to 255
+    blx ip
+    ldr r1, =0x20381e08         @ milliseconds since power on
+    ldr r1, [r1]
+    cmp r1, #4000
+    bhs 1f
+    cmp r0, #64
+    movhi r0, #64
+1:
+    pop {r4, pc}
+
 @ A finished block of the WLAN serial input of the IF-DSP, before Icom reads it: it carries the IF.
 .global cw_wl_bridge
 cw_wl_bridge:
