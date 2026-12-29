@@ -1,9 +1,9 @@
-# IMIONA operatorow
-# Zwykly tekst, wielkie lub male litery, slowa oddzielone odstepem albo nowa linia.
-# Po znaku # jest komentarz. Nazw [SEKCJI] nie zmieniaj. Zmiany dzialaja po wylaczeniu i wlaczeniu radia.
+# Operators' NAMES
+# Plain text, upper or lower case, words separated by a space or a new line.
+# # starts a comment. Do not rename the [SECTIONS]. Changes work after the radio is switched off and on.
 
 [NAMES]
-# imie z tej listy ma pierwszenstwo przed nieznanym slowem po NAME
+# a name from this list takes precedence over an unknown word after NAME
 ADAM ADRIAN ADRIEN AHMAD AHMED ALAN ALBERT ALEC ALEKS ALEKSANDER ALEKSANDR
 ALEKSANDRA ALEX ALEXANDER ALEXANDRA ALEXEI ALEXEY ALFRED ALLAN ANDERS ANDRE
 ANDREA ANDREAS ANDREI ANDREJ ANDRES ANDREW ANTON ANTONIO ARMAND ARMIN ARNOLD

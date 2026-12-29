@@ -1,9 +1,9 @@
-# SLOWA angielskie (formy podstawowe; koncowki -S -ED -ING -ER radio zna samo)
-# Zwykly tekst, wielkie lub male litery, slowa oddzielone odstepem albo nowa linia.
-# Po znaku # jest komentarz. Nazw [SEKCJI] nie zmieniaj. Zmiany dzialaja po wylaczeniu i wlaczeniu radia.
+# English WORDS (base forms; the radio knows the endings -S -ED -ING -ER itself)
+# Plain text, upper or lower case, words separated by a space or a new line.
+# # starts a comment. Do not rename the [SECTIONS]. Changes work after the radio is switched off and on.
 
 [ENGLISH]
-# znane slowa: sa sklejane z kawalkow, ale nigdy nie zmieniane
+# known words: joined from pieces, but never changed
 ABOUT ABOVE ABSENT ABSOLUTELY ACCEPT ACCESS ACCIDENT ACROSS ACTION ACTIVE
 ACTIVITY ACTUAL ADAPT ADD ADDITION ADDRESS ADJUST ADJUSTMENT ADMIT ADULT
 ADVANCE ADVANTAGE ADVICE AFFECT AFTER AFTERNOON AGAIN AGAINST AGENCY AGENT
@@ -234,7 +234,7 @@ WILD WINNER WINNING WOMAN WOMEN WONDER WORKERS WORRIED WRITERS WRITTEN
 WROTE YARD YEAH YOURSELF YOUTH ZERO
 
 [STOP]
-# krotkie slowa, z ktorych nigdy nie powstaje znak
+# short words that never become a call sign
 A I AN AS AT BE BY DO HE IF IN IS IT ME MY NO OF ON OR SO TO UP US WE ALL
 AND ANY ARE BUT CAN DAY DID DUE FOR GET HAD HAS HER HIM HIS HOW HRS ITS LET
 MAY NEW NOT NOW OLD ONE OUR OUT OWN SAY SEE SHE THE TOO TWO USE WAS WAY WHO

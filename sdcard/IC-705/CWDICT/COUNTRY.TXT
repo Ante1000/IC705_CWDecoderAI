@@ -1,5 +1,5 @@
-# KRAJ: prefiksy. Zakres SN-SR oznacza SN SO SP SQ SR. Decyduje najdluzszy pasujacy prefiks. Gwiazdka to dowolna litera.
-# Wedlug listy cty.dat (AD1C, country-files.com). Mozna poprawiac i dopisywac; nazwa do 14 znakow.
+# COUNTRY: prefixes. A range SN-SR means SN SO SP SQ SR. The longest matching prefix wins. An asterisk is any letter.
+# After the cty.dat list (AD1C, country-files.com). Edit and add as you like; name up to 14 characters.
 Afghanistan: T6 YA
 African Italy: IG9 IH9
 Agalega & St. : 3B6 3B7

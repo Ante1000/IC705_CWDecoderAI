@@ -1,5 +1,5 @@
-# MIEJSCOWOSCI i kraje, bez polskich liter i bez odstepow. Dopisz tu swoje okolice.
-# Pomagaja rozdzielic zlepiony tekst i skleic nazwe podzielona na kawalki.
+# PLACES and countries, letters A-Z only, no spaces. Add your own area here.
+# They help to split run-together text and to join a name broken into pieces.
 
 [PLACES]
 WARSZAWA WARSAW KRAKOW LODZ WROCLAW POZNAN GDANSK GDYNIA SZCZECIN BYDGOSZCZ

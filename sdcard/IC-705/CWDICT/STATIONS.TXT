@@ -1,5 +1,5 @@
-# TWOI STALI KORESPONDENCI: ZNAK;IMIE;QTH  (jedna stacja w wierszu, do ok. 300 stacji)
-# Gdy radio rozpozna taki znak, wpisze imie i QTH stad, a znak latwiej odczyta w szumie.
-# Imie do 12 znakow, QTH do 24, bez polskich liter. Wiersz przykladowy: stacja centrali ARRL w USA.
+# YOUR REGULAR STATIONS: CALL;NAME;QTH  (one station per line, up to about 300)
+# When the radio recognises such a call it fills in name and QTH from here, and reads the call more easily in noise.
+# Name up to 12 characters, QTH up to 24, letters A-Z. Example line: the ARRL headquarters station in the USA.
 
 W1AW;ARRL HQ;NEWINGTON CT

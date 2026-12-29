@@ -1,14 +1,14 @@
-# MAKRA NADAWCZE: NAPIS=TEKST. Zmiana tutaj albo w radiu (krotkie dotkniecie guzika).
-# * znak korespondenta  & jego imie (bez imienia: OM)  ! jego QTH  # raport
-# @ Twoj znak  $ Twoje imie  % Twoje QTH
-# Tekst do 57 znakow: litery bez polskich, cyfry, spacja oraz / ? . , - = ' : ^
-# Pasek nad oknem RX: te trzy napisy sa stale (CALL, NAME, QTH).
+# SEND MACROS: LABEL=TEXT. Change them here or on the radio (short touch of the button).
+# * their call sign  & their name (no name: OM)  ! their QTH  # report
+# @ your call sign  $ your name  % your QTH
+# Text up to 57 characters: letters A-Z, digits, space and / ? . , - = ' : ^
+# Bar above the RX window: these three labels are fixed (CALL, NAME, QTH).
 CALL=* DE @ @ PSE K
 NAME=R TNX & K
 QTH=R QTH ! K
-# Kafelki: 12 kolejnych linii, w kazdej czworce gora lewy, gora prawy, dol lewy, dol prawy.
-# Napis do 5 znakow. Linia bez napisu (=TEKST) pokazuje na kafelku swoj numer.
-# MEM1: kafelek 1 zaczyna nowa lacznosc (czysci pola), kafelek 4 konczy ja (pyta o zapis do logu).
+# Tiles: the next 12 lines, each four as top left, top right, bottom left, bottom right.
+# Label up to 5 characters. A line without a label (=TEXT) shows its number on the tile.
+# MEM1: tile 1 starts a new contact (clears the fields), tile 4 ends it (asks to save to the log).
 CQ=CQ CQ DE @ @ K
 RST=* DE @ UR # # K
 INFO=NAME $ QTH % K
