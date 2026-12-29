@@ -48,9 +48,9 @@ static void off_sign(uint32_t place, const char *text, unsigned n, int x) {
     unsigned layout = U8(0x204bab61);           // letters and place as Icom has them in this layout
     label(place, text, n, layout ? 13 : 14, OUR_GREY, x, layout ? 10 : 11);
 }
-// NB, NR (nr 1) and AN (nr 2). Returns the state, for Icom to go on with.
+// NB, NR (nr 1), AN (nr 2) and MN (nr 3). Returns the state, for Icom to go on with.
 unsigned cw_off_sign(uint32_t place, unsigned state, unsigned nr) {
-    if (!state) off_sign(place, nr == 2 ? "AN" : nr ? "NR" : "NB", 2, nr == 2 ? 1 : nr ? 0 : U8(0x204bab61) ? 3 : 5);
+    if (!state) off_sign(place, nr == 3 ? "MN" : nr == 2 ? "AN" : nr ? "NR" : "NB", 2, nr >= 2 ? 1 : nr ? 0 : U8(0x204bab61) ? 3 : 5);
     return state;
 }
 // HI SWR! in red and in the letters of P.AMP. With the large S-meter: right behind its bar, where P.AMP has its place in

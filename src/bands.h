@@ -223,10 +223,10 @@ static void scope_edge(void) {
 // manual notch number and takes sign 21, an empty record that no function of this radio uses.
 enum { KNOB_NB = 6, KNOB_NR = 9, KNOB_NOTCH = 10, SIGN_FIL = 21 };
 
-// Icom has the automatic notch only where a steady tone is noise: not in CW and RTTY.
-static int notch_auto_fits(void) {
+// Which notches Icom has in this mode: 1 automatic (not where a steady tone is the signal, as in CW), 2 manual.
+static unsigned notch_kinds(void) {
     unsigned side = U8(0x203e84c0)>>3 & 1, mode = U8(0x203e2128 + 7*side) >> 4;
-    return U8(0x202e2a56 + ((unsigned (*)(unsigned))0x2002e534)(mode)) & 1;
+    return U8(0x202e2a56 + ((unsigned (*)(unsigned))0x2002e534)(mode)) & 3;
 }
 // The selected VFO: mode in the high half, filter 0..2 in the low one. Icom's own FIL sign does nothing in modes 8 and 10.
 static int filter_fits(void) {
@@ -304,15 +304,27 @@ unsigned cw_knob_turn(unsigned direction, unsigned steps) {
     return changed;
 }
 
-// AN, the automatic notch, on the main screen like NB and NR. Not in CW and RTTY, where Icom has none.
-// The state of the sign: Icom's 0 off, 1 AN, 2 MN; 3 (ours) off but to be had, drawn dark grey.
-unsigned cw_an_state(unsigned icom) { return !icom && notch_auto_fits() ? 3 : icom; }
+// The notch on the main screen like NB and NR: AN where there is an automatic one, else (CW, RTTY) MN.
+// The state of the sign: Icom's 0 off, 1 AN, 2 MN; ours for "off but to be had", drawn dark grey: 3 AN, 5 MN
+// (Icom has no text for these two; 4 is its OVF).
+unsigned cw_an_state(unsigned icom) {
+    unsigned kinds = notch_kinds();
+    return icom || !kinds ? icom : kinds & 1 ? 3 : 5;
+}
 void cw_an_zone(unsigned on) { if (cw_state_anchor) ext->an_touch = on; }
 // Its touch zone shares NB's code and key; which of the two was touched last is remembered.
-int cw_an_touched(void) { return cw_state_anchor && ext->an_touch && notch_auto_fits(); }
+int cw_an_touched(void) { return cw_state_anchor && ext->an_touch && notch_kinds(); }
+// Icom's own action of holding NOTCH: MN on, with its window for the frequency (POSITION) and width.
+#define NOTCH_HELD 0x20082118
+unsigned cw_an_held(void) { return notch_kinds() == 2 ? NOTCH_HELD : 0x2007d2c0; }
 unsigned cw_an_toggle(void) {
-    uint8_t set[2] = {0x41, U8(0x203eb12e) != 1};                                  // CAT 16 41
-    cat(0x2001f510, set, 2);
+    unsigned side = U8(0x203e84c0)>>3 & 1;
+    if (notch_kinds() & 1) {
+        uint8_t set[2] = {0x41, U8(0x203eb12e) != 1};                              // CAT 16 41
+        cat(0x2001f510, set, 2);
+    } else if (((unsigned (*)(unsigned))0x20081ff0)(side) != 2)
+        return ((unsigned (*)(void))NOTCH_HELD)();
+    else ((void (*)(unsigned, unsigned))0x20082044)(0, side);
     *(volatile uint8_t *)0x203806f7 |= 0x40;            // the screen is to be updated
     return 1;
 }

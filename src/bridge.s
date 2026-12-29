@@ -296,10 +296,11 @@ cw_an_label_bridge:
     push {r3, lr}
     ldrb r1, [r6, #0x54]
     cmp r1, #3
-    bne 1f
+    blo 1f
     mov r0, r4
+    mov r2, #2                  @ 3: AN
+    movhi r2, #3                @ 5: MN
     mov r1, #0
-    mov r2, #2
     ldr ip, =cw_off_sign
     blx ip
 1:  ldrb r0, [r6, #0x54]
