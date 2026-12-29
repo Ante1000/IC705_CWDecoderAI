@@ -96,9 +96,12 @@ void cw_register_label(unsigned place) {
     if (c != '0') label(place, &c, 1, 12, OUR_YELLOW, 62, 12);
 }
 
-// External power and the pack full: Icom leaves the place of the battery empty. Ours is code 8 there, a lightning alone.
+// Icom leaves the battery's place empty on external power once the pack is full, or with no pack. A lightning stands
+// there then: external power is told by the Vd meter (13.8 V; a pack has 8.4 V at most). While the pack charges, Icom's
+// own blinking sign stays as it is.
 unsigned cw_battery_state(unsigned icom) {
-    return !icom && U8(0x20380058) == 1 && !U8(0x20387176) ? 8 : icom;
+    if (icom || U8(0x20387172) || U8(0x20387176)) return icom;      // a picture, charging, or Icom's own blinking
+    return ((unsigned (*)(void))0x200b4d4c)() >= 10*1024 ? 8 : icom;
 }
 // A lightning in the (cleared) place of the battery, smooth on black: 12 x 12, two bits a pixel for its strength.
 void cw_bolt_label(uint32_t place, unsigned theme) {
