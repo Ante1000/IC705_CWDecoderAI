@@ -90,7 +90,7 @@ static void measure(unsigned stream) {
     d->got[stream].ok = 1;
 }
 
-// Decoder thread: one capture every 300 ms, the four streams in turn.
+// Decoder thread: the four streams in turn, half a second from the end of one calculation to the next.
 void cw_diag_run(void) {
     Diag *d = diag;
     const uint32_t now = *(volatile uint32_t *)0x20381e08;
@@ -102,13 +102,13 @@ void cw_diag_run(void) {
             d->seen[i] = have;
         }
     }
-    if (now-d->began < 300) return;
+    if (now-d->began < 500) return;
     if (!d->armed && d->n == N) measure(d->stream & 3);
     else d->got[d->stream & 3].ok = 0;                              // nothing came from this input
     d->armed = 0;
     d->stream = (d->stream+1) & 3;
     d->n = 0;
-    d->began = now;
+    d->began = *(volatile uint32_t *)0x20381e08;                  // measure() takes long on the radio
     d->armed = 1;
 }
 
