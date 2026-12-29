@@ -41,7 +41,8 @@ typedef struct {
     volatile uint8_t bunsaved;              // a text was edited and BUTTONS.TXT has not been written since
     uint8_t edit_slot, btries, bread, seen;  // bread: BUTTONS.TXT of the card is in memory; seen: slots it names
     uint16_t pick_x, pick_y;
-    uint8_t knob_own;                       // the knob has our AUTO NOTCH (1) or FIL (2), not Icom's manual notch
+    uint8_t knob_own;                       // the knob has our FIL, not Icom's manual notch
+    uint8_t an_touch;                       // the last touch of NB's zone was on AN
     uint8_t edge, on60;                     // EDGE of 2..6 MHz before 60 m, 1..4, 0: not on 60 m; on60: 60 m now
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;

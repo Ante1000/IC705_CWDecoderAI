@@ -17,6 +17,11 @@ unsigned cw_band_up(void);
 unsigned cw_band_down(void);
 unsigned cw_band_register(void);
 unsigned cw_call_held(void);
+void cw_an_zone(unsigned on);
+int cw_an_touched(void);
+unsigned cw_an_state(unsigned icom);
+unsigned cw_an_toggle(void);
+static int notch_fits(void) { return cw_an_state(0) == 3; }
 #define FN(f) (unsigned)(uintptr_t)(f)
 unsigned cw_key_mpad(void) { return key(0x20084a00, FN(cw_band_up), 0x2008485c); }
 unsigned cw_key_scan(void) { return key(0x200e8114, FN(cw_band_down), 0x200e7cf0); }
@@ -65,11 +70,21 @@ unsigned cw_key_clock(void) {
     return 1;
 }
 
+// NB's key, also AN's: AN acts when released, as the other two do.
+unsigned cw_key_nb(void) {
+    if (*(volatile uint16_t *)0x204021b8 != 27 || !cw_an_touched()) return ((Action)(uintptr_t)0x2007faf0)();
+    ((void (*)(unsigned, unsigned, unsigned, unsigned))0x2007d4ec)((unsigned)(uintptr_t)cw_an_toggle, 0x2007d2c0, 0x7d, 0);
+    return 1;
+}
+
 // Touch codes 25 to 28 are used by nothing else; the build gives them Icom's own keys AGC, P.AMP/ATT, NB and NR.
 unsigned cw_home_zone(unsigned x, unsigned y) {
     unsigned (*icom)(unsigned, unsigned) = (unsigned (*)(unsigned, unsigned))0x20107c08;
     unsigned zone = icom(x, y);
     if (zone || y < 6 || y > 47 || icom(300, 25)) return zone;      // with the wide spectrum the frequency stands there
     if (y < 16 && x >= 366) return 0;                               // the clock is above AGC
-    return x >= 170 && x < 250 ? 26 : x >= 254 && x < 302 ? 27 : x >= 304 && x < 354 ? 28 : x >= 366 && x < 452 ? 25 : 0;
+    // AN stands between P.AMP and NB; where it can be had, it takes a strip of its own and shares NB's code.
+    unsigned an = x >= 234 && x < 265 && notch_fits();
+    if (an || (x >= 265 && x < 302)) cw_an_zone(an);
+    return an ? 27 : x >= 170 && x < 250 ? 26 : x >= 254 && x < 302 ? 27 : x >= 304 && x < 354 ? 28 : x >= 366 && x < 452 ? 25 : 0;
 }

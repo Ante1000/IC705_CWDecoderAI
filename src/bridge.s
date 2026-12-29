@@ -284,6 +284,26 @@ cw_nr_bridge:
     ldr ip, =cw_off_sign
     blx ip
     pop {r1, pc}
+.global cw_an_state_bridge          // r0: Icom's state of AN / MN
+cw_an_state_bridge:
+    push {r4, lr}
+    ldr ip, =cw_an_state
+    blx ip
+    strb r0, [r8, #0x54]
+    pop {r4, pc}
+.global cw_an_label_bridge          // r4: the place of AN / MN, already cleared; r6: the screen's state
+cw_an_label_bridge:
+    push {r3, lr}
+    ldrb r1, [r6, #0x54]
+    cmp r1, #3
+    bne 1f
+    mov r0, r4
+    mov r1, #0
+    mov r2, #2
+    ldr ip, =cw_off_sign
+    blx ip
+1:  ldrb r0, [r6, #0x54]
+    pop {r3, pc}
 .global cw_swr_state_bridge         // the state of the main screen is complete: P.AMP at r8+0x53
 cw_swr_state_bridge:
     push {r4, lr}
@@ -384,14 +404,11 @@ cw_clock_dot_bridge:
     ldrb r3, [r4, #0x42]
     cmp r3, #0
     beq 1f
-    cmp r0, #11                 @ a value of NB, NR, FIL or our notch: the orange picture of RF PWR carries it
+    cmp r0, #11                 @ a value of NB, NR or FIL: the orange picture of RF PWR carries it
     cmpne r0, #14
     cmpne r0, #21
     beq 2f
-    cmp r0, #15
-    bne 1f
-    cmp r3, #2                  @ 1: Icom's manual notch, which keeps its own window
-    blo 1f
+    b 1f
 2:  mov r0, #5
 1:  pop {r3, pc}
 .global cw_popup_bridge             // r4 as above; r0: Icom's long window with a value is to be drawn
@@ -402,10 +419,6 @@ cw_popup_bridge:
     cmpne ip, #14
     cmpne ip, #21
     moveq r0, #0                @ not for NB, NR and FIL
-    cmp ip, #15                 @ nor for our notch
-    bxne lr
-    cmp r0, #2
-    movhs r0, #0
     bx lr
 .global cw_badge_text_bridge        // in the painter of the sign: r2 its text, r3 the length, r5 the screen's state
 cw_badge_text_bridge:
@@ -419,12 +432,7 @@ cw_badge_text_bridge:
     ldrb ip, [r5, #0x40]
     cmp ip, #11
     cmpne ip, #14
-    beq 1f
-    cmp ip, #15
     bxne lr
-    ldrb ip, [r5, #0x42]
-    cmp ip, #2
-    bxlo lr
 1:  push {r0, r1, r4, lr}
     mov r0, r5
     add r1, sp, #16+0x1c        @ a word of the painter's frame that is no longer read

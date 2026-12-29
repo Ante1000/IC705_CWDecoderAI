@@ -78,6 +78,9 @@ def image(stock):
     # RF gain in % at the place of RFG, and the S-meter corrected for it. TIME SET over the clock, after GPS has set it.
     put(0x20096054,bl(0x20096054,sym['cw_gain_state_bridge']),h('5200c8e5'));put(0x2015d778,bl(0x2015d778,sym['cw_gain_label_bridge']),h('5200d6e5'))
     # HI SWR!: the states of P.AMP and COMP carry it in bit 7; it is drawn with them.
+    # AN like NB and NR: its own state for "off, to be had", the grey sign, and its touch on NB's key.
+    put(0x20096048,bl(0x20096048,sym['cw_an_state_bridge']),h('5400c8e5'));put(0x2015d51c,bl(0x2015d51c,sym['cw_an_label_bridge']),h('5400d6e5'))
+    put(0x202e2d04,struct.pack('<I',sym['cw_key_nb']|1),struct.pack('<I',0x2007faf0))
     put(0x2015daa8,bl(0x2015daa8,sym['cw_nb_bridge']),h('5500dae5'));put(0x2015dd8c,bl(0x2015dd8c,sym['cw_nr_bridge']),h('5900dae5'))
     put(0x200960f8,bl(0x200960f8,sym['cw_swr_state_bridge']),h('000059e3'));put(0x2015d890,bl(0x2015d890,sym['cw_swr_label_bridge']),h('5300d6e5'))
     put(0x2015d494,struct.pack('<I',0xea000000|((sym['cw_swr_small_bridge']-0x2015d494-8)>>2&0xffffff)),h('a3ffffea'))
@@ -105,7 +108,7 @@ def image(stock):
     # and in place of Icom's long window a turn shows the number alone on the orange sign.
     put(0x202e2dd4,struct.pack('<I',sym['cw_key_clock']|1),struct.pack('<I',0x20088bac))
     put(0x2008417c,struct.pack('<I',sym['cw_knob_held']|1),struct.pack('<I',0x2008313c))
-    for a in(0x203198a4,0x203198c8,0x203198d4,0x2031991c): put(a,struct.pack('<I',1),struct.pack('<I',2))
+    for a in(0x203198a4,0x203198c8,0x2031991c): put(a,struct.pack('<I',1),struct.pack('<I',2))
     put(0x20047448,bl(0x20047448,sym['cw_knob_turn_bridge']),bl(0x20047448,0x200b7c70))
     put(0x200951d0,bl(0x200951d0,sym['cw_knob_state_bridge']),h('4200c1e5'));put(0x200b7294,bl(0x200b7294,sym['cw_knob_menu_bridge']),h('4450c4e5'))
     put(0x2015c7d4,bl(0x2015c7d4,sym['cw_popup_bridge']),h('4200d4e5'));put(0x2015c0e0,bl(0x2015c0e0,sym['cw_badge_text_bridge']),h('20209de5'))
