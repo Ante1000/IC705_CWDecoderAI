@@ -242,11 +242,6 @@ static void small_scope(void) {
     if (!(U8(0x203e84c0) & 4) && !((unsigned (*)(void))0x200f1f2c)()) ((void (*)(unsigned))0x200f1fe8)(1);
 }
 
-static void nr_off(void) {
-    static const uint8_t off[2] = {0x40, 0};  // CAT 16 40 00
-    if (((unsigned (*)(unsigned))0x2007f814)(U8(0x203e84c0) >> 3 & 1)) cat(0x2001f3a8, off, 2);
-}
-
 // Spectrum between fixed edges, those of number 1.
 static void scope_edge(void) {
     uint8_t fixed[3] = {0x14, 0, 1 | (U8(0x203e8dc9) & 1) << 1}, edge[3] = {0x16, 0, 1};  // CAT 27 14, 27 16
@@ -366,14 +361,13 @@ unsigned cw_an_toggle(void) {
     return 1;
 }
 
-// CALL held: CW with FIL1, small spectrum between edges 1, NR off, width Auto. The decoder then opens as after any change to CW, also if EXIT had closed it.
+// CALL held: CW with FIL1, small spectrum between edges 1, width Auto; NR stays as it is. The decoder then opens as after any change to CW, also if EXIT had closed it.
 unsigned cw_call_held(void) {
     static const uint8_t cw[2] = {3, 1};
     if (lock_band() && register_now() == 3) cw_band_register();     // register 3 is for SSB: CW goes to register 1
     if (U8(VFO_HZ+4) != 0x20) cat(0x2001dbd0, cw, 2);
     small_scope();
     scope_edge();
-    nr_off();
     if (cw_state_anchor) width_auto(session);
     if (cw_state_anchor && !session->active) ext->want_open = 2;
     return 4;

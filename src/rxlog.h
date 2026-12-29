@@ -48,7 +48,7 @@ static void log_char(char c) { if (night->logged != SCAN_LOOK) pair_char(rxpair-
 static void log_text(const char *s) { while (*s) log_char(*s++); }
 static void log_line(void) {
     Pair *p = rxpair;
-    if (!p->a && !p->b) return;
+    if (!CW_RXLOG || (!p->a && !p->b)) return;     // off: its memory is the IF demodulator's
     if (p->a && p->line_a[p->a-1] == ' ') --p->a;
     if (p->b && p->line_b[p->b-1] == ' ') --p->b;
     if (rxlog->n+p->a+p->b+10u <= LOG_BUF) {
@@ -110,6 +110,7 @@ static void log_all(unsigned n) {
 // Our own transmission, as far as it was sent.
 static void log_sent(void) {
     Ext *e = ext;
+    if (!CW_RXLOG) { e->tx_log = 0; return; }
     log_all(window->shown_n);
     log_put("TX: ", 4); log_put(e->tx, e->tx_log); log_put("\r\n", 2);
     e->tx_log = 0;
@@ -119,7 +120,7 @@ static void log_store(void) {
     uint32_t now = U32(0x20381e08);
     unsigned got = 0;
     int fd, ok;
-    if (night->logged == SCAN_CHECK) return;     // not yet known whether this is a station
+    if (!CW_RXLOG || night->logged == SCAN_CHECK) return;     // off, or not yet known whether this is a station
     if (!g->n || U8(0x20380172)-3u >= 2 || (g->failed && now-g->retry_at < 5000)) return;
     if (!g->path[0]) {                      // The radio's clock, in BCD.
         char *p = put(g->path, "C:\\IC-705\\RX_");

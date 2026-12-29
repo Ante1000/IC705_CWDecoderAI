@@ -1,4 +1,4 @@
-// TEST VERSION: the tables of tap.c.
+// The tables of tap.c.
 #include <stdint.h>
 // Windowed sincs: 3800 Hz at 48000 samples a second (1 << 15), 500 Hz at 8000 (1 << 14). A turn of the sine (1 << 14).
 const int16_t cw_if_first[36] = {

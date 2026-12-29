@@ -50,7 +50,7 @@ cw_input_bridge:
     ldr lr, =0x2007f110
     ldr pc, =0x2007d45c
 
-@ Test version: a finished block of the WLAN serial input of the IF-DSP, before Icom reads it.
+@ A finished block of the WLAN serial input of the IF-DSP, before Icom reads it: it carries the IF.
 .global cw_wl_bridge
 cw_wl_bridge:
     save

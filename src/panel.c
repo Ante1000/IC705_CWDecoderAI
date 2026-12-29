@@ -312,9 +312,7 @@ static int my_touch(unsigned col, unsigned y) {
 
 static void word_take(void);
 static void wake_worker(void);
-const int16_t *cw_wl_pick(const int16_t *block);       // tap.c: test version only
-unsigned cw_wl_on(void);
-void cw_wl_toggle(void);
+const int16_t *cw_wl_pick(const int16_t *block, unsigned narrow);     // tap.c
 // A short touch on a field or a button: its content in the editor.
 static void open_editor(unsigned key) {
     Ext *e = ext;
@@ -486,10 +484,6 @@ unsigned cw_lab_touch(void) {
         if (s->touch == TOUCH_WORD && hold_now()-ext->press_at < PICK_MS) {
             end_hold_touch(s, 0);           // a short touch of the received text: HOLD on or off
             ((void (*)(unsigned))0x2007d3e0)(1);
-        }
-        if (s->touch == TOUCH_SCAN) {                   // test version: a short touch of '-' changes the source
-            cw_wl_toggle();
-            touch_done();
         }
         if (s->touch == TOUCH_BW) {
             if (!ext->narrow) next_width(s);
@@ -990,8 +984,8 @@ static void append_received(Session *s, const char *out, unsigned count, unsigne
 
 
 void cw_lab_pcm(const int16_t *block) {
-    block = cw_wl_pick(block);
     Session *s = session;
+    block = cw_wl_pick(block, ext->narrow);
     uint32_t status = lock();
     if (!receiving(s)) {
         unlock(status);
@@ -1848,7 +1842,7 @@ void cw_lab_draw(void) {
         draw_key("DOWN", 4, 3, 15);
     } else {
         draw_key("< 1 >", 5, 0, 15);
-        draw_key(cw_wl_on() ? "IF" : "AF", 2, 1, 15);
+        draw_key("-", 1, 1, 15);
         draw_center(ext->more == 2 ? "MEM3" : ext->more ? "MEM2" : "MEM1", 4, 48+3*KEY_STEP, SET_Y+19, 15, 15);
         static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;
