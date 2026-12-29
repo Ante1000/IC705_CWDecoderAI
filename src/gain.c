@@ -3,7 +3,7 @@
 
 #define U8(a) (*(volatile uint8_t *)(uintptr_t)(a))
 #define U32(a) (*(volatile uint32_t *)(uintptr_t)(a))
-enum { SCOPE_ZOOM = 0, TEMP_ADD = 14 };     // TEMP_ADD: degrees, as compared with a thermometer                    // 1: Icom's magnifying window opens first, as in the original
+enum { SCOPE_ZOOM = 0 };                    // 1: Icom's magnifying window opens first, as in the original
 
 // As Icom's pop-up shows it. 100 also where the radio does not use the setting (DV).
 static unsigned percent(void) {
@@ -87,26 +87,30 @@ void cw_clock_dot(unsigned flags) {      // orange: the chip's correction was ch
     for (unsigned i = 0; i < 4; ++i) label(place, ".", 1, 17, flags & 0x20 ? OUR_ORANGE : OUR_GREEN, 20+(i & 1), -(i >> 1));       // 3 by 3
 }
 
-// The PA temperature: Icom's smoothed reading of its sensor, 0..1023, which Icom shows only as the TEMP bar. To degrees
-// for now: 0 is 0, 1023 is 102 (not measured; to be replaced by a measured scale). Returns degrees+1, 0: nothing.
+// The PA temperature: Icom's smoothed reading of its sensor, 0..1023, which Icom shows only as the TEMP bar. The sensor
+// is a thermistor (R961, NTC) in a divider. Modelled as 10 kohm / B 3435 over 1.8 k + 330 ohm, with an offset of 76 in
+// the reading, fitted to two measurements (11 degrees: 30, 20 degrees: 70; above that not measured). The curve is this
+// cubic, within 0.5 degrees of the model from 30 to 600. Returns degrees+1, 0: nothing.
 static unsigned temp_degrees(void) {
-    unsigned raw = ((unsigned (*)(void))0x200b4ce8)();
-    if (raw < 7) return 0;                                      // as Icom: no sensor
-    unsigned t = (raw*102 + 512) >> 10;
-    return (t > 102 ? 103 : t+1) + TEMP_ADD;
+    int x = ((unsigned (*)(void))0x200b4ce8)();
+    if (x < 7) return 0;                                        // as Icom: no sensor
+    if (x > 700) x = 700;                                       // 118 degrees
+    int k = ((1195*x) >> 8) - 4961;                             // times 2^24
+    k = ((k*x) >> 8) + 15248;                                   // times 2^16
+    return ((k*x + 305968 + 32768) >> 16) + 1;
 }
 // Left of the battery: "nn" and the degree sign, coloured as the TEMP bar is at this reading: green where the bar is
-// blue (to segment 11 of 35: under 22 degrees), red where it is underlined as hot (from segment 28: 53), orange between.
+// blue (to segment 11 of 35: under 44 degrees), red where it is underlined as hot (from segment 28: 86), orange between.
 void cw_temp_label(unsigned place, unsigned code) {
-    if (!code || code > 103+TEMP_ADD) return;
-    unsigned t = code-1, v = t, tens = 0, len = 0, bar = t-TEMP_ADD;   // bar: the colour follows the TEMP bar
+    if (!code || code > 119) return;
+    unsigned t = code-1, v = t, tens = 0, len = 0;
     char text[6];
     while (v >= 10) v -= 10, ++tens;
     if (tens >= 10) text[len++] = '1', tens -= 10, text[len++] = '0'+tens;
     else if (tens) text[len++] = '0'+tens;
     text[len++] = '0'+v; text[len++] = '\x81'; text[len++] = '\x8b';
     int x = len == 3 ? 40 : len == 4 ? 33 : 26;         // ends beside the battery, 1 to 3 digits
-    label(place, text, len, 12, bar >= 53 ? 9 : bar >= 22 ? OUR_ORANGE : OUR_GREEN, x, 11);
+    label(place, text, len, 12, t >= 86 ? 9 : t >= 44 ? OUR_ORANGE : OUR_GREEN, x, 11);
 }
 // The supply voltage behind the battery, where Icom writes "USB COM", and only while that sign (or T1 / M1 beside it) is
 // not shown. The flag of the sign carries it: 0 nothing, 1 USB COM, from 2 our text: 2*(tenths-50) + 1 if low.

@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8a** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8c** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -162,7 +162,7 @@ How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` tha
 
 - `P.AMP`, `NB`, `NR` and `AN`/`MN` stand in dark grey while they are off, so that you see where to touch; while on they are brighter than Icom draws them, as are `AGC`, `BKIN`/`F-BKIN`, `VOX`, `TONE` and `BK`.
 - `VFO A` / `VFO B` are green. In memory mode a touch of this place does nothing; holding it opens the menu. No memory group and number are shown in VFO mode.
-- **Temperature of the power amplifier** left of the battery symbol, for example `29°`, coloured as Icom's `TEMP` bar. The reading is the sensor's 0-1023 as 0-102 plus 14°, set by comparison with a thermometer; it is not a calibrated value. Not shown while Icom's own signs stand in this place.
+- **Temperature of the power amplifier** left of the battery symbol, for example `29°`, coloured as Icom's `TEMP` bar. The degrees come from a model of the thermistor on the amplifier board, fitted to two measurements at 11° and 20°. Higher up it is extrapolated, not calibrated: take it as a guide (±3° low, more when hot). Green below 44°, orange from 44°, red from 86°, where Icom's `TEMP` bar is blue, plain and underlined. Not shown while Icom's own signs stand in this place.
 - **RF gain is remembered for each amateur band** (160 m to 70 cm) and comes back when you change to that band. It is kept on the SD card; without a card until power-off.
 - **`MULTI` held** goes round: `kHz` → `NR LEV` → `NB LEV` → `FIL` → `kHz`. The signs at the top right are grey. With `NR LEV` or `NB LEV` the knob changes that level (`NB` 0 to 100), and while it turns, an orange sign shows the value alone. Icom's manual notch cannot be on the knob: its place is `FIL`. What the knob turns is kept on the SD card and is there again after power-off. **A turn switches `NR` or `NB` on; turned down to 0 it is switched off.** With `FIL` it goes through `FIL1`, `FIL2`, `FIL3`. While `RIT` or `∆TX` is on, holding clears the offset, as before.
 - **`SIDE TONE`** is the fourth place of the knob menu in CW (push `MULTI`): Icom's `Side Tone Level`, the same as in `KEYER > EDIT/SET > CW-KEY SET`. The buttons of the decoder use it too.
@@ -331,22 +331,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.8a.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.8c.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.8a.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.8c.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8a.dat`.
-5. The start screen shows `A CWL6.8.8a` or `B CWL6.8.8a`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8c.dat`.
+5. The start screen shows `A CWL6.8.8c` or `B CWL6.8.8c`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.8a.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.8c.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS
