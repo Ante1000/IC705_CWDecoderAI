@@ -32,6 +32,20 @@ static void label(unsigned place, const char *text, unsigned n, unsigned size, u
     ((void (*)(unsigned, uint32_t, const char *, unsigned, unsigned, unsigned, unsigned, const int16_t *, unsigned, unsigned))0x2014277c)
         (theme == 2 ? 15 : theme == 1 ? 13 : 11, place, text, n, 1, size, colour, at, 0, 0);
 }
+// HI SWR! (bit 7), ALC! (bit 6) or both as one text: a second one would cut off the end of the first.
+static void warning(unsigned place, unsigned high, unsigned size, int x, int y) {
+    if (high == 0x80) label(place, "HI SWR!", 7, size, 9, x, y);
+    else if (high == 0x40) label(place, "ALC!", 4, size, 9, x, y);
+    else if (size == 14) label(place, "HI SWR! ALC!", 12, 14, 9, x, y);
+    else label(place, "SWR!ALC!", 8, 11, 9, x, y);                  // smaller and shorter: the frequency is close
+}
+// Black over what is left of a longer text, beyond the place it was written from. rect: x, y, width, height.
+static void blank(unsigned layer, int x, int y, int width, int height) {
+    int16_t rect[4] = {x, y, width, height};
+    uint32_t black;
+    ((int (*)(unsigned, unsigned, uint32_t *))0x20141c10)(U8(0x20380cdc), 0, &black);
+    ((void (*)(unsigned, const int16_t *, uint32_t))0x2014775c)(layer, rect, black);
+}
 // Beside the S-meter: "RF 80%" where Icom writes RFG, only while the gain is below 100 %.
 unsigned cw_gain_state(unsigned icom) {
     unsigned p = icom ? percent() : 100;
@@ -60,23 +74,27 @@ unsigned cw_off_sign(uint32_t place, unsigned state, unsigned nr) {
 // HI SWR! in red and in the letters of P.AMP. With the large S-meter: right behind its bar, where P.AMP has its place in
 // the layout with a call sign (there it stands in place of P.AMP). Returns what is still to be drawn of P.AMP.
 unsigned cw_swr_label(uint32_t place, unsigned state) {
-    unsigned called = U8(0x204bab80), high = state & 0x80;
-    if (!(state & 0x7f) && !(high && called && !U8(0x204bab61))) off_sign(place, "P.AMP", 5, 0);
-    if (U8(0x204bab61)) return state & 0x7f;
-    if (!called) ((void (*)(unsigned, unsigned, unsigned))0x201431c8)(11, place = 0xaa, 0);     // cleared by us
-    if (high) label(place, "HI SWR!", 7, 14, 9, 0, 11);
-    return high && called ? 0 : state & 0x7f;
+    unsigned called = U8(0x204bab80), high = state & 0xc0;
+    if (!(state & 0x3f) && !(high && called && !U8(0x204bab61))) off_sign(place, "P.AMP", 5, 0);
+    if (U8(0x204bab61)) return state & 0x3f;
+    if (!called) {
+        ((void (*)(unsigned, unsigned, unsigned))0x201431c8)(11, place = 0xaa, 0);     // cleared by us
+        blank(11, 346, 114, 43, 19);            // the end of HI SWR! ALC! is beyond that place
+    }
+    // On the call sign screens there is only the place of P.AMP: HI SWR! alone there when both apply.
+    if (high) warning(place, high == 0xc0 && called ? 0x80 : high, 14, 0, 11);
+    return high && called ? 0 : state & 0x3f;
 }
 // With the small S-meter: right above it, in place of COMP; below P.AMP the digits of the frequency leave no room.
 void cw_swr_small(uint32_t place) {
     unsigned theme = U8(0x204bab61), wide = U32(0x20380714) >= 100000000;      // the digits begin at 157 then, else at 180
     if (!theme || U8(0x204bab80)) return;
     // Icom has cleared the place of COMP, up to 146.
-    int16_t rest[4] = {146, 46, wide ? 11 : 22, 13};
-    uint32_t black;
-    ((int (*)(unsigned, unsigned, uint32_t *))0x20141c10)(U8(0x20380cdc), 0, &black);
-    ((void (*)(unsigned, const int16_t *, uint32_t))0x2014775c)(theme == 2 ? 15 : 13, rest, black);
-    if (U8(0x204babac) & 0x80) label(place, "HI SWR!", 7, 13, 9, wide && U8(0x204babab) != 3 ? 0 : 10, 10);     // clear of F-BKIN
+    blank(theme == 2 ? 15 : 13, 146, 46, wide ? 11 : 34, 13);
+    int x = wide && U8(0x204babab) != 3 ? 0 : 10;                       // clear of F-BKIN
+    unsigned high = U8(0x204babac) & 0xc0;
+    if (wide && high == 0xc0) high = 0x80;          // on 144 and 430 MHz there is room for one only
+    if (high) warning(place, high, 13, x, 10);
 }
 // Over the clock and the function indicator beside it.
 void cw_clock_label(void) {
@@ -175,7 +193,7 @@ unsigned cw_volt_state(unsigned usb, uint8_t *frame) {
     }
     if (t < 50 || t > 170) return 0;                            // nothing measured
     unsigned icon = frame[0x2f];                                // Icom's battery picture: 5 red, 1 empty
-    unsigned low = icon == 5 || icon == 1 || U8(0x20387176);    // the last: about to switch off
+    unsigned low = t < 70 || icon == 5 || icon == 1 || U8(0x20387176);  // the last: about to switch off
     return 2+2*(t-50)+low;
 }
 void cw_volt_label(unsigned place, unsigned code) {
