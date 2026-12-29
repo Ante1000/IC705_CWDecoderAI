@@ -50,17 +50,23 @@ cw_input_bridge:
     ldr lr, =0x2007f110
     ldr pc, =0x2007d45c
 
-@ Test version: a finished block of the WLAN serial input of the IF-DSP, before Icom reads it.
-.global cw_wl_bridge
-cw_wl_bridge:
+@ Test version: a finished block of each serial input of the IF-DSP, before Icom reads it.
+.macro tap name, input, from, back
+.global \name
+\name:
     save
     skip_before_cw_init 1f
-    ldr r0, [sp, #24]           @ the block: r4 as it was (the test above uses r4)
-    bl cw_wl_feed
+    ldr r0, [sp, #\from]        @ the block: the register that holds it, as it was
+    mov r1, #\input
+    bl cw_rec_feed
 1:
     restore
     mov r0, #0                  @ the replaced instruction
-    ldr pc, =0x20100194
+    ldr pc, =\back
+.endm
+tap cw_tap_rec, 0, 16, 0x200ffdd4       @ r2
+tap cw_tap_lan, 1, 24, 0x20100194       @ r4
+tap cw_tap_fmt, 2, 16, 0x201000b8       @ r2
 
 .global cw_pcm_bridge
 cw_pcm_bridge:

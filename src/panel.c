@@ -312,9 +312,10 @@ static int my_touch(unsigned col, unsigned y) {
 
 static void word_take(void);
 static void wake_worker(void);
-const int16_t *cw_wl_pick(const int16_t *block);       // tap.c: test version only
-unsigned cw_wl_on(void);
-void cw_wl_toggle(void);
+unsigned cw_rec_busy(void);                              // rec.c: test version only
+unsigned cw_rec_run(void);
+void cw_rec_start(void);
+const char *cw_rec_label(void);
 // A short touch on a field or a button: its content in the editor.
 static void open_editor(unsigned key) {
     Ext *e = ext;
@@ -488,7 +489,7 @@ unsigned cw_lab_touch(void) {
             ((void (*)(unsigned))0x2007d3e0)(1);
         }
         if (s->touch == TOUCH_SCAN) {                   // test version: a short touch of '-' changes the source
-            cw_wl_toggle();
+            cw_rec_start();
             touch_done();
         }
         if (s->touch == TOUCH_BW) {
@@ -990,11 +991,16 @@ static void append_received(Session *s, const char *out, unsigned count, unsigne
 
 
 void cw_lab_pcm(const int16_t *block) {
-    block = cw_wl_pick(block);
     Session *s = session;
     uint32_t status = lock();
     if (!receiving(s)) {
         unlock(status);
+        return;
+    }
+    if (cw_rec_busy()) {                                   // the queue holds the recording: no sound for now
+        s->read = s->write;
+        unlock(status);
+        wake_worker();
         return;
     }
     if (s->write - s->read == QUEUE) {
@@ -1385,6 +1391,8 @@ static void settings_file(void) {
 unsigned cw_lab_work(unsigned budget) {
     Session *s = session;
     unsigned done = 0;
+    if (cw_rec_run())
+        request_refresh();
     if (ext->io)
         settings_file();
     if (s->active && ext->ready && window->fix.words) {
@@ -1848,7 +1856,7 @@ void cw_lab_draw(void) {
         draw_key("DOWN", 4, 3, 15);
     } else {
         draw_key("< 1 >", 5, 0, 15);
-        draw_key(cw_wl_on() ? "WL2" : "REC1", cw_wl_on() ? 3 : 4, 1, 15);
+        draw_key(cw_rec_label(), 3, 1, 15);
         draw_center(ext->more == 2 ? "MEM3" : ext->more ? "MEM2" : "MEM1", 4, 48+3*KEY_STEP, SET_Y+19, 15, 15);
         static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.8t4.patch.
+"""Compile src/ and write patch/cwl6.8.8t5.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -27,10 +27,10 @@ TABLE,STRIDE,COUNT=0x202e66b0,72,277
 REFS=(0x200cde6c,0x200cfc64,0x200d1a6c,0x200d35c0,0x20140c04)
 OLD=('cwlm','cwsecond','cwlists','keys')
 KEYER_AT,KEYER_SIZE,IN_KEYER=0x2017a980,3196,('rtccal','marks')       # Icom's drawing code of the KEYER screen
-OB=('bridge','worker','label','marks','gain','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists','rtccal','tap')
+OB=('bridge','worker','label','marks','gain','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists','rtccal','rec')
 def bl(site,to): return struct.pack('<I',0xeb000000|((to-site-8)>>2)&0xffffff)
 def image(stock):
-    for f in('marks.c','gain.c','keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwsecond.c','cwlists.c','rtccal.c','tap.c'): sh(*C,*(['-O2'] if f in('cwlm.c','cwsecond.c') else []),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
+    for f in('marks.c','gain.c','keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwsecond.c','cwlists.c','rtccal.c','rec.c'): sh(*C,*(['-O2'] if f in('cwlm.c','cwsecond.c') else []),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
     for f in('bridge','worker','label'): sh(*A,'-Wa,--defsym,LEAN=1',S+f'/{f}.s','-o',O+f'/{f}.o')
     items=[]
     for o in OB:
@@ -62,7 +62,7 @@ def image(stock):
         to=sym[name];assert to%4==0,name;put(a,struct.pack('<I',0xea000000|((to-a-8)>>2)&0xffffff),was)
     h=bytes.fromhex
     hook(0x2007f074,'cw_touch_bridge',bl(0x2007f074,0x201086e0));hook(0x2007f10c,'cw_input_bridge',bl(0x2007f10c,0x2007d45c))
-    hook(0x2010ff90,'cw_pcm_bridge',h('0040a0e3'));hook(0x20100190,'cw_wl_bridge',h('0000a0e3'));hook(0x2013d58c,'cw_rtx_draw_bridge',stock[0x2013d58c-B:0x2013d590-B])
+    hook(0x2010ff90,'cw_pcm_bridge',h('0040a0e3'));hook(0x200ffdd0,'cw_tap_rec',h('0000a0e3'));hook(0x20100190,'cw_tap_lan',h('0000a0e3'));hook(0x201000b4,'cw_tap_fmt',h('0000a0e3'));hook(0x2013d58c,'cw_rtx_draw_bridge',stock[0x2013d58c-B:0x2013d590-B])
     w,=struct.unpack('<I',stock[0x2013d58c-B:0x2013d590-B]);assert w&0xfffff000==0xe59f0000 and stock[0x2013d594+(w&0xfff)-B:][:4]==struct.pack('<I',0x20380c98)
     hook(0x200d4fd4,'cw_sim_boot',bl(0x200d4fd4,0x2011e024));hook(0x200878f8,'cw_open_entry',h('0d00a0e3'))
     put(0x2013a7e0,h('1eff2fe1'),struct.pack('<I',0xea000000|((KEYER_AT-0x2013a7e0-8)>>2)&0xffffff))       # no KEYER screen
@@ -188,7 +188,7 @@ def patch(s,m,code,old,keyer):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.8t4.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.8t5.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -203,4 +203,4 @@ if __name__=='__main__':
     m,code,old,keyer=image(stock);info,blob=patch(stock,m,code,old,keyer)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.8t4.patch');print('written: patch/cwl6.8.8t4.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.8t5.patch');print('written: patch/cwl6.8.8t5.patch')
