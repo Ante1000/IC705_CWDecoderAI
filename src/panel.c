@@ -1792,7 +1792,7 @@ void cw_lab_draw(void) {
         const char *text = browse->ask == B_FIND ? "..." : finder->want[0] ? finder->want : "FIND";
         draw_center(text, size_of(text), FALL_X+FFT_W/2, BTN_Y+14, 13, 15);
     } else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 181, 12);
-    if (!wide && night->state && !scanset->blink) draw_line_color("SCAN", 4, FALL_X+FFT_W-27, 181, 10, 0x60);       // our orange
+    if (!wide && night->state && !scanset->blink) draw_line_color("SCAN", 4, FALL_X+FFT_W-27, 181, 10, 0x65);       // a vivid orange of its own
     draw_strip(s);
     if (own) {
         if (own == PAGE_LOG) draw_log(); else draw_my_page();

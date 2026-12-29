@@ -14,7 +14,7 @@ static unsigned percent(void) {
 }
 
 // Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
-enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT, OUR_YELLOW };   // grey: 72 % black; bright: Icom's 0x808080 and 35 %
+enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT, OUR_YELLOW, OUR_VIVID };   // grey: 72 % black; bright: Icom's 0x808080 and 35 %
 _Static_assert(OUR_BRIGHT == 0x63, "cw_bright_bridge");
 unsigned cw_colour(unsigned mode, unsigned colour, uint32_t *rgb) {
     if (colour == OUR_ORANGE) { *rgb = 0xff7d2dff; return 0; }
@@ -22,6 +22,7 @@ unsigned cw_colour(unsigned mode, unsigned colour, uint32_t *rgb) {
     if (colour == OUR_GREY) { *rgb = 0x474747ff; return 0; }
     if (colour == OUR_BRIGHT) { *rgb = 0xacacacff; return 0; }
     if (colour == OUR_YELLOW) { *rgb = 0xffdd00ff; return 0; }
+    if (colour == OUR_VIVID) { *rgb = 0xff9a00ff; return 0; }     // SCAN
     return ((unsigned (*)(unsigned, unsigned, uint32_t *))0x20141c10)(mode, colour, rgb);
 }
 // Text on Icom's main screen, from the left of one of its places.
