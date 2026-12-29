@@ -95,6 +95,16 @@ static int marked(const char *w) {
     return t && (same(t, "P") || same(t, "M") || same(t, "MM") || same(t, "AM") || same(t, "A") || same(t, "QRP"));
 }
 
+/* one letter wrong, lost or added, or one letter read as two */
+static int slip(const char *w, const char *call) {
+    int k = len(w), n = len(call), a = 0, b = 0;
+    if (k+1 < n || k > n+1) return 0;
+    while (a < k && a < n && w[a] == call[a]) a++;
+    if (a == n && k == n) return 0;
+    while (b < k-a && b < n-a && w[k-1-b] == call[n-1-b]) b++;
+    for (int i = 0; i < k; i++) if (w[i] == '/') return 0;
+    return a + b + 1 >= n;
+}
 static void add_call(Cwq *q, const char *c, int pts, int strong) {
     int i, at = -1, low = 0, cur = -1, n = len(c);
     if (q->fixed & CWQ_FIXED_CALL) return;
@@ -107,7 +117,13 @@ static void add_call(Cwq *q, const char *c, int pts, int strong) {
         if (same(q->cand[i].c, c)) at = i;
         if (q->cand[i].score < q->cand[low].score) low = i;
     }
-    if (at < 0) { at = low; copy(q->cand[at].c, c, CWQ_CALL); q->cand[at].score = 0; }
+    if (at < 0) {
+        at = low; copy(q->cand[at].c, c, CWQ_CALL); q->cand[at].score = q->cand[at].heard = 0;
+        /* A slip in a call known well counts for nothing the first time; heard again, it may be another station. */
+        for (i = 0; i < CWQ_CANDS; i++)
+            if (i != at && q->cand[i].heard >= 3 && slip(c, q->cand[i].c)) { q->cand[at].heard = 1; q->joined = 0; return; }
+    }
+    if (q->cand[at].heard < 99) q->cand[at].heard++;
     for (i = 0; i < CWQ_CANDS; i++) {
         if (same(q->cand[i].c, q->call) && q->call[0]) cur = i;
         if (strong && i != at && q->cand[i].score && !close_to(q->cand[i].c, c) && !extends(q->cand[i].c, c)) q->cand[i].score--;
@@ -193,13 +209,13 @@ static void look_for_call(Cwq *q, const char *w, int v) {
     if (stuck(q, w, u)) w = u;
     if (cwq_is_call(w)) {
         int p = vocab_at(p1), s = q->pieced || marked(w) || p == V_DE || p == V_CQ || p == V_DX || p == V_TEST || p == V_QRZ;
-        add_call(q, w, s ? 4 : same(w, p1) ? 3 : 2, s);
+        add_call(q, w, q->pieced || marked(w) || p == V_DE ? 4 : same(w, p1) ? 3 : 2, s);
         q->joined = 0;
         return;
     }
     int n = len(w);
     if (n > 5 && ((w[0] == 'D' && w[1] == 'E') || (w[0] == 'C' && w[1] == 'Q')) && cwq_is_call(w + 2)) {
-        add_call(q, w + 2, 4, 1); q->joined = 0; return;       /* DESP9ABC */
+        add_call(q, w + 2, w[0] == 'D' ? 4 : 2, 1); q->joined = 0; return;       /* DESP9ABC */
     }
     if (n >= 8 && !(n & 1)) {                                  /* SP9ABCSP9ABC */
         copy(t, w, n / 2);

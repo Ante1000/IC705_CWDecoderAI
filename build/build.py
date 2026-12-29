@@ -26,7 +26,7 @@ LO,HI=0x2036a000,0x2037f000
 TABLE,STRIDE,COUNT=0x202e66b0,72,277
 REFS=(0x200cde6c,0x200cfc64,0x200d1a6c,0x200d35c0,0x20140c04)
 OLD=('cwlm','cwsecond','cwlists','keys')
-KEYER_AT,KEYER_SIZE,IN_KEYER=0x2017a980,3196,('rtccal',)       # Icom's drawing code of the KEYER screen
+KEYER_AT,KEYER_SIZE,IN_KEYER=0x2017a980,3196,('rtccal','marks')       # Icom's drawing code of the KEYER screen
 OB=('bridge','worker','label','marks','gain','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists','rtccal')
 def bl(site,to): return struct.pack('<I',0xeb000000|((to-site-8)>>2)&0xffffff)
 def image(stock):

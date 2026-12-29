@@ -108,8 +108,20 @@ static void line_letter(Line *l, char ch) {
 static unsigned noise_pos(void);
 static unsigned noise_reject(void) { static const uint8_t r[5] = {1, 2, 2, 3, 3}; return r[noise_pos()]; }
 static int line_noise(const Line *l, const char *s, unsigned n, unsigned more);
-// In a pause the second reading makes letters of noise. A word of E, T, I, S, A, N, M where the first reading has not found
-// a single letter is not one. Each word is judged once, when its marks are final.
+// Letters that noise does not make so easily: not E, T, I or unread. CQ, DE, TU, BK, K and 73 count as enough.
+static unsigned line_strong(const char *w, unsigned n) {
+    static const char *const calls[] = {"CQ", "DE", "TU", "BK", "K", "73"};
+    unsigned strong = 0;
+    for (unsigned i = 0; i < 6; ++i) {
+        unsigned k = 0;
+        while (k < n && calls[i][k] == w[k]) ++k;
+        if (k == n && !calls[i][k]) return 3;
+    }
+    for (unsigned i = 0; i < n; ++i) strong += w[i] != 'E' && w[i] != 'T' && w[i] != 'I' && w[i] != '~';
+    return strong;
+}
+// In a pause the second reading makes letters of noise. A word with fewer than two such letters where the first reading
+// has not found a single letter is not one. Each word is judged once, when its marks are final.
 static void second_weigh(Line *l) {
     Marks *m = &l->two;
     char w[8];
@@ -126,7 +138,7 @@ static void second_weigh(Line *l) {
         for (unsigned j = 0; j < l->one.n; ++j)
             if (l->one.b[j].ch && !before(l->one.at[j]+60, m->at[i]) && before(l->one.at[j], l->weighed+60)) heard = 1;
         if (heard || !n || (n == 4 && w[0] == 'T' && w[1] == 'E' && w[2] == 'S' && w[3] == 'T')) continue;
-        if (n < 4 ? !line_noise(l, w, n, 1) : 20*marks > 33*n) continue;
+        if (line_strong(w, n < sizeof w ? n : sizeof w) >= 2 && (n < 4 || 20*marks > 33*n)) continue;
         for (unsigned j = k; j < m->n; ++j) { m->b[j-marks] = m->b[j]; m->at[j-marks] = m->at[j]; }
         m->n -= marks;
         l->sure -= marks;
@@ -410,6 +422,21 @@ static void line_over(Line *l) {
     }
 }
 
+// FQ and EQ before a call, CQ, DE or TEST are CQ with a dash lost.
+static void line_rules(Line *l) {
+    char w[CWQ_CALL+1], p[CWQ_CALL+1];
+    unsigned at = 0, k;
+    if (l->level != FIX_AI) return;
+    while ((k = line_word(l->next, l->next_n, &at, w))) {
+        unsigned next = at, m;
+        if (k != 2 || w[1] != 'Q' || (w[0] != 'F' && w[0] != 'E')) continue;
+        m = line_word(l->next, l->next_n, &next, p);
+        if (!m || m > CWQ_CALL) continue;
+        if (cwq_is_call(p) || (m == 2 && ((p[0] == 'C' && p[1] == 'Q') || (p[0] == 'D' && p[1] == 'E'))) ||
+            (m == 4 && p[0] == 'T' && p[1] == 'E' && p[2] == 'S' && p[3] == 'T')) l->next[at-2] = 'C';
+    }
+}
+
 static void line_put(Line *l, char c) { if (l->next_n < LINE_OUT) l->next[l->next_n++] = c; }
 
 // The marks of the second reading into next[], then what only the first has.
@@ -451,6 +478,7 @@ static int second_fix(Line *l, int all) {
     line_quiet(l);
     line_keep(l);
     line_over(l);
+    line_rules(l);
     l->view = l->base;
     line_feed(&l->view, l->next, l->next_n);
     if (all && l->good) return end;
@@ -498,6 +526,7 @@ static void line_fix(Line *l, int all) {
         line_quiet(l);
         line_keep(l);
         line_over(l);
+        line_rules(l);
         l->view = l->base;
         line_feed(&l->view, l->next, l->next_n);
     } else {
@@ -550,6 +579,7 @@ static void line_trim(Line *l) {
     line_quiet(l);
     line_keep(l);
     line_over(l);
+    line_rules(l);
     for (k = l->cut; k < l->next_n; ++k) if (l->next[k] != ' ' && (k == l->cut || l->next[k-1] == ' ')) ++words;
     skip = l->shown_n > l->tail ? l->shown_n-l->tail : 0;
     for (; words && skip; --words) {

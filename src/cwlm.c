@@ -422,6 +422,16 @@ static void token_out(Lm *m, const char *w, unsigned mark, unsigned ctx, unsigne
     m->token[m->tokens++].len = n;
 }
 
+// Noise: of the seven letters around this mark hardly one has more than a mark or two (E, T, I, and their like).
+static int junk_at(const Lm *m, unsigned i) {
+    unsigned a = i, b = i, back = 0, letters = 0;
+    while (a && back < 3) back += m->beat[--a].ch != 0;
+    while (b < m->n && letters < 7) { letters += m->beat[b].ch != 0; ++b; }
+    while (b < m->n && !m->beat[b].ch) ++b;
+    for (letters = 0, i = a; i < b; ++i) letters += m->beat[i].ch != 0;
+    return letters >= 5 && 10*(b-a) <= 12*letters;
+}
+
 static void pass(Lm *m, int spaces_only) {
     Fist f;
     unsigned u = m->unit[m->n/2];
@@ -460,6 +470,7 @@ static void pass(Lm *m, int spaces_only) {
         for (unsigned x = 0; x < STATES; x++) if (m->cell[i][x].cost > low + (x < CTX ? X(12) : X(30))) if (low < NONE) m->cell[i][x].cost = NONE;
         if (low < NONE && m->free[i] < NONE) {
             Look l = {m, &f, i};
+            if (!junk_at(m, i))
             look(&l);
             for (unsigned k = 0; k < LM_CALLS; k++) if (m->extra[k][0]) known(&l, k);
         }
