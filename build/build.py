@@ -125,6 +125,9 @@ def image(stock):
     put(0x202e2dd4,struct.pack('<I',sym['cw_key_clock']|1),struct.pack('<I',0x20088bac))
     put(0x2008417c,struct.pack('<I',sym['cw_knob_held']|1),struct.pack('<I',0x2008313c))
     for a in(0x203198a4,0x203198b0,0x203198c8,0x2031991c): put(a,struct.pack('<I',1),struct.pack('<I',2))
+    # SCAN SET - Resume Timer: two more steps, 10 and 20 s (the menu's last number, its words, the scan's times).
+    put(0x202f4df8,struct.pack('<I',8),struct.pack('<I',6));put(0x202f4e20,struct.pack('<I',sym['cw_resume_names']),struct.pack('<I',0x202edf00))
+    put(0x200e7b58,struct.pack('<I',sym['cw_resume_times']),struct.pack('<I',0x2030410a))
     put(0x20047448,bl(0x20047448,sym['cw_knob_turn_bridge']),bl(0x20047448,0x200b7c70))
     put(0x200951d0,bl(0x200951d0,sym['cw_knob_state_bridge']),h('4200c1e5'))
     put(0x2015c7d4,bl(0x2015c7d4,sym['cw_popup_bridge']),h('4200d4e5'));put(0x2015c0e0,bl(0x2015c0e0,sym['cw_badge_text_bridge']),h('20209de5'))

@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 enum { SCAN_IDLE, SCAN_CHECK, SCAN_KEEP, SCAN_DROP };
-enum { SCAN_VERIFY = 15000, SCAN_EARLY = 3000, SCAN_SLICE = 3000, SCAN_PASS = 8000, SCAN_SILENT = 15000,   // ms
+enum { SCAN_VERIFY = 15000, SCAN_EARLY = 3000, SCAN_SLICE = 3000, SCAN_PASS = 22000, SCAN_SILENT = 15000,   // ms
        SCAN_ABOVE = 40, SCAN_MIN = 60,      // levels, 12 to a doubling of power: a tone stands 10 dB above the others
        SCAN_EDGES = 3, SCAN_LETTERS = 6, SCAN_BINS = 20,
        SCAN_WIDE = 7,           // more tones than this at once: a crash of static, not a station
@@ -87,7 +87,7 @@ static void scan_judge(Scan *c, int running, int open, uint32_t dial, uint32_t n
         else if (!open) scan_to(c, SCAN_IDLE, now);             // gone: the scan goes on by itself
         else if (in > SCAN_VERIFY || (in > SCAN_EARLY && !c->good && !scan_keyed(c, SCAN_EDGES))) scan_to(c, SCAN_DROP, now);
     } else if (c->state == SCAN_DROP) {
-        if (in > SCAN_PASS) scan_to(c, SCAN_IDLE, now);         // the scan did not leave (its timer HOLD): look again
+        if (in > SCAN_PASS) scan_to(c, SCAN_IDLE, now);         // still here past any Resume Timer (HOLD): look again
     } else if (!open) {
         scan_to(c, SCAN_IDLE, now);
     } else {

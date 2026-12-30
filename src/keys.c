@@ -49,6 +49,12 @@ static unsigned cw_scan_held(void) {
 unsigned cw_key_scan(void) { return key(0x200e8114, FN(cw_band_down), FN(cw_scan_held)); }
 unsigned cw_key_call(void) { return key(0x20083f14, FN(cw_band_register), FN(cw_call_held)); }
 
+// SCAN SET - Resume Timer has 10 and 20 s before HOLD: the list of the menu (Icom's own words, 0 to 5 s, 10 s, 20 s,
+// HOLD) and the times of the scan in tenths of a second, 255 for HOLD. The build also raises the menu's last number.
+const uint32_t cw_resume_names[9] = {0x20358db0, 0x20358db8, 0x20358dc0, 0x20358dc8, 0x20358dd0, 0x20358c88,
+                                     0x20358c70, 0x2035948c, 0x2035945c};
+const uint8_t cw_resume_times[9] = {0, 10, 20, 30, 40, 50, 100, 200, 255};
+
 // MAIN DIAL Auto TS. Icom's own measurement calls the dial fast only from 585 steps a second, kept up for a second: no hand
 // turns it so. Here 100 steps a second for 0.1 s are enough, 220 are very fast.
 // Low: the smaller step of Icom's two (twice); High: the larger one (five times) when very fast, else the smaller;
