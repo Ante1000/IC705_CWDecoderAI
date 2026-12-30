@@ -29,7 +29,7 @@ static void set_hz(uint32_t hz) {
 // The tone being received: what AUTO follows, else the strongest one of the last two seconds.
 static unsigned tone_now(const Session *s) {
     uint8_t top[CW_SPECTRUM_BINS];
-    unsigned best = 0, sum = 0, from = 0, to = CW_SPECTRUM_BINS;
+    unsigned best = 0, sum = 0;
     if (s->filter_mode == FILTER_AUTO) return s->tracked_hz;
     for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
         top[i] = 0;
@@ -39,8 +39,8 @@ static unsigned tone_now(const Session *s) {
         }
         sum += top[i];
     }
-    // A fixed width: the station under the cursor, a peak within 50 Hz of it. Only when none is there, the loudest
-    // tone up to 100 Hz beside it: so a stronger neighbour does not draw the filter to itself.
+    // A fixed width: only the station under the cursor, a peak within 50 Hz of it. With none there the filter takes
+    // the cursor's own tone: never a neighbour's.
     if (s->filter_mode == FILTER_FIX) {
         unsigned at = pitch_bin(s->fix_hz), floor = sum/CW_SPECTRUM_BINS+30, found = 0;
         if (floor < 78) floor = 78;
@@ -49,12 +49,11 @@ static unsigned tone_now(const Session *s) {
             if (!found || top[i] > top[best]) best = i, found = 1;
         }
         // The skirt of a stronger station two places off would pull the estimate towards it: then the place itself.
-        if (found) return (best >= 2 && top[best-2] > top[best]) || (best+2 < CW_SPECTRUM_BINS && top[best+2] > top[best])
-                          ? 300+50*best : peak_pitch(top, best);
-        from = at > 2 ? at-2 : 0;
-        if (at+3 < to) to = at+3;
+        if (!found) return s->fix_hz;
+        return (best >= 2 && top[best-2] > top[best]) || (best+2 < CW_SPECTRUM_BINS && top[best+2] > top[best])
+               ? 300+50*best : peak_pitch(top, best);
     }
-    for (unsigned i = best = from; i < to; ++i)
+    for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i)
         if (top[i] > top[best]) best = i;
     return top[best] < 78 || top[best] < sum/CW_SPECTRUM_BINS+30 ? 0 : peak_pitch(top, best);
 }
