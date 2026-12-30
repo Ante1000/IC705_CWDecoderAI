@@ -137,19 +137,17 @@ void cw_bolt_label(uint32_t place, unsigned theme) {
 }
 
 // The PA temperature: Icom's smoothed reading of its sensor, 0..1023, which Icom shows only as the TEMP bar. The sensor
-// is a thermistor (R961, NTC) in a divider. Modelled as 10 kohm / B 3435 over 1.8 k + 330 ohm, with an offset of 76 in
-// the reading, fitted to two measurements (11 degrees: 30, 20 degrees: 70; above that not measured). The curve is this
-// cubic, within 0.5 degrees of the model from 30 to 600. Returns degrees+1, 0: nothing.
+// is a thermistor (R961, NTC) in a divider. Two straight lines: x/4 + 5 as measured on the radio (15 degrees at 42,
+// 20 at 62, 24 to 27 at 82), and x/8 + 18 above 31 degrees (not measured; the slope of a 10 kohm / B 3435 thermistor
+// there, a single line would run far too high). Returns degrees+1 (at most 127), 0: nothing.
 static unsigned temp_degrees(void) {
-    int x = ((unsigned (*)(void))0x200b4ce8)();
+    unsigned x = ((unsigned (*)(void))0x200b4ce8)();
     if (x < 7) return 0;                                        // as Icom: no sensor
-    if (x > 700) x = 700;                                       // 118 degrees
-    int k = ((1195*x) >> 8) - 4961;                             // times 2^24
-    k = ((k*x) >> 8) + 15248;                                   // times 2^16
-    return ((k*x + 305968 + 32768) >> 16) + 1;
+    if (x > 700) x = 700;                                       // 105 degrees
+    return (x < 104 ? (x+20) >> 2 : (x+144) >> 3) + 1;
 }
 // Left of the battery: "nn" and the degree sign, coloured as the TEMP bar is at this reading: green where the bar is
-// blue (to segment 11 of 35: under 44 degrees), red where it is underlined as hot (from segment 28: 86), orange between.
+// blue (to segment 11 of 35: under 44 degrees), red where it is underlined as hot (from segment 28: 83), orange between.
 // Before it, after the TX/RX box: the reading of the light sensor (PHOTOL, A/D channel 0) as it is, 0 to 999 (the
 // converter goes to 1023). Icom's own conversions cover the channel while receiving; the result is only read.
 static void light_label(unsigned place) {
@@ -174,7 +172,7 @@ void cw_temp_label(unsigned place, unsigned code) {
     else if (tens) text[len++] = '0'+tens;
     text[len++] = '0'+v; text[len++] = '\x81'; text[len++] = '\x8b';
     int x = len == 3 ? 40 : len == 4 ? 33 : 26;         // ends beside the battery, 1 to 3 digits
-    label(place, text, len, 12, t >= 86 ? 9 : t >= 44 ? OUR_ORANGE : OUR_GREEN, x, 11);
+    label(place, text, len, 12, t >= 83 ? 9 : t >= 44 ? OUR_ORANGE : OUR_GREEN, x, 11);
 }
 // The supply voltage behind the battery, where Icom writes "USB COM", and only while that sign (or T1 / M1 beside it) is
 // not shown. The flag of the sign carries it: 0 nothing, 1 USB COM, from 2 our text: 2*(tenths-50) + 1 if low.
