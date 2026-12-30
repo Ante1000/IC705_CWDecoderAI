@@ -1,6 +1,6 @@
 # Network code
 
-Notes on `src/net.c` (solar data and QRZ over Wi-Fi). Settings, names and passwords are in
+Notes on `src/net.c` (solar data, MUF and QRZ over Wi-Fi). Settings, names and passwords are in
 `IC-705/NET.TXT` on the card (example in `sdcard/`). The Wi-Fi function addresses were read from BI1BIF's
 `HFE04.APP`.
 

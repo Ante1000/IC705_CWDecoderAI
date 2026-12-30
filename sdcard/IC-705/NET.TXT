@@ -4,6 +4,11 @@ SOLAR_HOST=www.hamqsl.com
 SOLAR_PATH=/solarxml.php
 # Root certificate in the Wi-Fi unit; empty: the server is not checked.
 SOLAR_CA=
+# MUF for 3000 km from the ionosonde in Pruhonice (PQ052). Another station: its URSI code in the path.
+# Data: GIRO, CC-BY-NC-SA 4.0 - not for commercial use.
+GIRO_HOST=lgdc.uml.edu
+GIRO_PATH=/fastchar/getbest?ursiCode=PQ052&charName=MUF(D)
+GIRO_CA=
 QRZ_HOST=xmldata.qrz.com
 QRZ_PATH=/xml/current/
 QRZ_USER=

@@ -83,5 +83,20 @@ int main(void) {
     reset(); card = "QRZ_HOST=a\r\nQRZ_PATH=/\r\nQRZ_USER=u\r\nQRZ_PASS=p\r\n"; conn_rc = -453; replies[0] = KEY; replies[1] = CALL;
     assert(qrz_lookup(&port, "X", &st) == NET_OK);       // no certificate: the server is not checked
     reset(); card = 0; assert(solar_fetch(&port, &sun) == NET_NO_CONFIG && !opened);
+    static const char GIRO[] = "HTTP/1.1 200 OK\r\nDate: x\r\n\r\n# GIRO\n# Time  CS MUF(D) QD\n"
+        "2026-12-30T22:00:00.000Z  80  9.893 //\n2026-12-30T22:05:00.000Z  90 10.271 //\n2026-12-30T22:10:00.000Z   0    --- __\n";
+    static const char NINE[] = "HTTP/1.0 200 OK\r\n\r\n2026-01-01T00:00:00.000Z  80  9.503 //\n";
+    static const uint8_t noon[] = {0x26, 0x12, 0x30, 0, 0x20}, early[] = {0x27, 0x01, 0x01, 0, 0x00};
+    char muf[3];
+    for (unsigned seed = 0; seed < 3000; ++seed) {
+        srand(seed); reset(); replies[0] = GIRO;
+        card = "GIRO_HOST=lgdc.uml.edu\nGIRO_PATH=/fastchar/getbest?ursiCode=PQ052&charName=MUF(D)\n";
+        assert(muf_fetch(&port, noon, muf) == NET_OK && !strcmp(muf, "10"));
+        assert(strstr(sent[0], "charName=MUF(D)&fromDate=2026/12/30%2019:00:00&toDate=2026/12/30%2023:59:59 HTTP/1.0\r\n"));
+    }
+    reset(); replies[0] = NINE; assert(muf_fetch(&port, early, muf) == NET_OK && !strcmp(muf, "10"));
+    assert(strstr(sent[0], "fromDate=2027/01/01%2000:00:00"));
+    reset(); replies[0] = "HTTP/1.0 200 OK\r\n\r\n# nothing\n"; assert(muf_fetch(&port, noon, muf) == NET_NO_DATA && !muf[0]);
+    reset(); card = "QRZ_HOST=a\n"; assert(muf_fetch(&port, noon, muf) == NET_NO_CONFIG && !opened);
     puts("all passed");
 }

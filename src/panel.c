@@ -813,7 +813,8 @@ static __attribute__((noinline)) void netui_poll(uint32_t now) {
         request_refresh();
     }
     if (n->running || U8(0x20380172)-3u >= 2) return;
-    unsigned job = n->wanted ? NET_QRZ : now > NET_FIRST && (int32_t)(now-n->next) >= 0 ? NET_SUN : 0;
+    unsigned job = n->wanted ? NET_QRZ : now <= NET_FIRST ? 0 : (int32_t)(now-n->next) >= 0 ? NET_SUN
+        : (int32_t)(now-n->muf_next) >= 0 ? NET_MUF : 0;
     if (!job) return;
     if (!net_ready()) {
         if (job == NET_QRZ) { n->qrz_rc = NET_NO_WIFI; n->wanted = 0; request_refresh(); }

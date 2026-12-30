@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t4** (a test version: its Wi-Fi part has not yet run on a radio) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t5** (a test version: its Wi-Fi part has not yet run on a radio) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -259,11 +259,13 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 
 **The clock runs in UTC**, on the screen as well as in the log: `UTC Offset` is always kept at 0:00. When you set the clock by hand, enter UTC.
 
-### Wi-Fi: solar data and QRZ (test)
+- **`RX` box**: the same picture at 40 % while the squelch is closed.
+
+### Wi-Fi: solar data, MUF and QRZ (test)
 Needs the radio joined to your Wi-Fi network and the file `IC-705/NET.TXT` on the card. Nothing is sent without that file.
 
-- **`RX` box**: dim while the squelch is closed.
-- **`SFI` and `K`** from [hamqsl.com](https://www.hamqsl.com/solar.html) (data by N0NBH), at the left and right end of the frequency ruler, in the size of its figures (Icom's leftmost figure makes room for `SFI`): the names white, the values green, but `SFI` below 70 and `K` above 3 in orange. Asked for 20 s after power on and then once an hour; after a failure again in 5 minutes. A failure before the first answer shows `SFI:E` and a number in orange.
+- **`SFI` and `K`** from [hamqsl.com](https://www.hamqsl.com/solar.html) (data by N0NBH), at the left and right end of the frequency ruler, in the size of its figures (Icom's leftmost figure makes room for `SFI`): the names white, the values green, but `SFI` below 70 and `K` above 3 in orange. Asked for 20 s after power on and then every 3 hours; after a failure again in 5 minutes. A failure before the first answer shows `SFI:E` and a number in orange.
+- **`M`** left of `K`: the MUF for 3000 km, in MHz, measured by the ionosonde in Pruhonice (Czech Republic), from [GIRO](https://giro.uml.edu/) (data of the ionosonde's operator, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): not for commercial use). Asked every 30 minutes for the values since an hour back, by the radio's clock, which must show UTC; after a failure again in 5 minutes. Without the `GIRO_` lines in `NET.TXT` nothing is asked or shown. Another station: its URSI code in `GIRO_PATH`. While these values are on the ruler, Icom's outermost figures are left out.
 - **The `QRZ` key** asks the [QRZ XML service](https://www.qrz.com/page/current_spec.html) about the call in the call field and puts first name and city into the fields, as if you had typed them. It needs `QRZ_USER` and `QRZ_PASS` in `NET.TXT`; most data needs a QRZ XML subscription. `...` while it asks, `E` and a number after a failure.
 - **Security.** With `QRZ_CA` empty the connection is encrypted but the server is not checked: somebody on the way could pose as QRZ and read your password. Use it only in a network you trust, with a password you use nowhere else.
 - `C` and a number (`C452`) is the Wi-Fi unit's own code, without its minus sign, for a connection that was not made.
@@ -364,22 +366,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.8t4.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.8t5.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.8t4.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card. For `SFI`, `K` and `QRZ` also `sdcard/IC-705/NET.TXT`, with your name and password filled in.
+2. Copy `705E140CWL6.8.8t5.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card. For `SFI`, `K` and `QRZ` also `sdcard/IC-705/NET.TXT`, with your name and password filled in.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8t4.dat`.
-5. The start screen shows `A CWL6.8.8t4` or `B CWL6.8.8t4`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8t5.dat`.
+5. The start screen shows `A CWL6.8.8t5` or `B CWL6.8.8t5`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.8t4.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.8t5.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

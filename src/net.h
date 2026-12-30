@@ -31,7 +31,9 @@ enum {
 typedef struct { char sfi[6], k[4]; } Solar;
 typedef struct { char name[13], qth[25], key[36]; } Station;          // key: the QRZ session, kept between calls
 
+char *net_number(char *to, unsigned v);                                       // under 10000
 int net_cfg(const NetPort *p, const char *key, char *to, unsigned most);      // 1: the line KEY=VALUE is there
 int net_ready(void);                                                          // radio.c
 int solar_fetch(const NetPort *p, Solar *out);
+int muf_fetch(const NetPort *p, const uint8_t *clock, char *out);      // out: 3 characters, the MHz
 int qrz_lookup(const NetPort *p, const char *call, Station *out);

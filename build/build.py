@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.8t4.patch.
+"""Compile src/ and write patch/cwl6.8.8t5.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -44,8 +44,9 @@ def image(stock):
             items.append((o,nm))
     # Icom's selector table is used from our longer copy: its old place holds the modules OLD.
     MAIN=('.text.sec_mix','.text.sec_feed','.text.sec_turn')     # no room for them in the old table
-    SPARE=('.text.cw_function_draw','.text.cw_key_function')     # from panel.c: there is room for them in it
-    area=lambda o,nm:'voice' if o in IN_VOICE or nm.startswith(('.text.netui_','.text.cw_ruler_text','.text.buttons_file')) else 'keyer' if o in IN_KEYER or nm.startswith(('.text.cw_ruler_hides')) else 'old' if nm in SPARE or o in OLD and nm not in MAIN else 'cw'
+    SPARE=('.text.cw_function_draw','.text.cw_key_function','.text.cw_net_key','.rodata.cw_net_key')     # from panel.c: there is room for them in it
+    FAR=('.text.muf_fetch','.rodata.muf_fetch','.rodata.span','.text.cw_ruler_text','.text.ruler_','.rodata.cw_ruler_text','.text.code_text')     # no room for them by VOICE
+    area=lambda o,nm:'cw' if nm.startswith(FAR) else 'old' if nm in SPARE else 'voice' if o in IN_VOICE or nm.startswith(('.text.netui_','.text.buttons_file')) else 'keyer' if o in IN_KEYER or nm.startswith(('.text.cw_ruler_hides')) else 'old' if nm in SPARE or o in OLD and nm not in MAIN else 'cw'
     place=lambda w:''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items if area(o,nm)==w)+' . = ALIGN(4); }\n'
     ld=f'SECTIONS {{ .old {TABLE:#x} : {{\n'+place('old')+f' .keyer {KEYER_AT:#x} : {{\n'+place('keyer')+f' .voice {VOICE_AT:#x} : {{\n'+place('voice')+f' .cw {LO:#x} : {{\n'+place('cw')+' /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
     ld=ld.replace('*(.fix.*) ','')
@@ -54,7 +55,7 @@ def image(stock):
     sym={l.split()[2]:int(l.split()[0],16) for l in subprocess.run(['arm-none-eabi-nm',O+'/p.elf'],capture_output=True,text=True).stdout.splitlines() if len(l.split())==3}
     code=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.cw');old=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.old');assert len(old)<=STRIDE*COUNT
     keyer=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.keyer');assert len(keyer)<=KEYER_SIZE
-    voice=next(s[4] for s in sections(O+"/p.elf") if s[0]==".voice");assert len(voice)<=VOICE_SIZE,len(voice)
+    voice=next(s[4] for s in sections(O+"/p.elf") if s[0]==".voice");assert len(voice)<=VOICE_SIZE,(len(voice),len(code),len(keyer),len(old))
     # Icom's selector table, unchanged, in a copy after our code: the original's place is ours.
     at=LO+len(code);t=TABLE-B;tab=bytearray(stock[t:t+STRIDE*COUNT]);data=b''
     m=bytearray(stock);assert B+len(m)<=LO
@@ -212,7 +213,7 @@ def patch(s,m,code,old,keyer,voice):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.8t4.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.8t5.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -227,4 +228,4 @@ if __name__=='__main__':
     m,code,old,keyer,voice=image(stock);info,blob=patch(stock,m,code,old,keyer,voice)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.8t4.patch');print('written: patch/cwl6.8.8t4.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.8t5.patch');print('written: patch/cwl6.8.8t5.patch')

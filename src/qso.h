@@ -471,10 +471,7 @@ static const char field_keys[] = "CALL\0NAME\0QTH\0";
 static const char *button_name(unsigned slot, char number[3]) {
     if (slot >= SLOT_CALL) return field_keys+5*(slot-SLOT_CALL);
     if (texts->button[slot].label[0]) return texts->button[slot].label;
-    unsigned n = slot+1;
-    char *p = number;
-    if (n >= 10) *p++ = '1', n -= 10;
-    *p++ = '0'+n; *p = 0;
+    *net_number(number, slot+1) = 0;
     return number;
 }
 

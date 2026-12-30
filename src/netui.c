@@ -8,14 +8,9 @@ extern const NetPort radio_port;
 
 // "E2": our number (net.h). "C452": the Wi-Fi unit refused the connection with its code -452.
 static void code_text(int rc, char *to) {
-    unsigned e = -rc, v = e >> 4, started = 0;
+    unsigned e = -rc, v = e >> 4;
     if (v) *to++ = 'C'; else *to++ = 'E', v = e;
-    for (unsigned step = 1000; step; step = step == 1000 ? 100 : step == 100 ? 10 : step == 10) {
-        unsigned d = 0;
-        while (v >= step) v -= step, ++d;
-        if (d || started || step == 1) *to++ = '0'+d, started = 1;
-    }
-    *to = 0;
+    *net_number(to, v) = 0;
 }
 
 // The thread. It ends when it returns.
@@ -29,7 +24,17 @@ void cw_net_thread(void) {
             for (unsigned i = 0; i < sizeof got; ++i) ((char *)&n->sun)[i] = ((const char *)&got)[i];
         n->sun_rc = rc;
         code_text(rc, n->sun_text);
-        n->next = U32(0x20381e08) + (rc ? NET_AGAIN : NET_HOUR);
+        n->next = U32(0x20381e08) + (rc ? NET_AGAIN : NET_SOLAR_EVERY);
+    } else if (job == NET_MUF) {
+        uint8_t clock[5];
+        for (unsigned i = 0; i < sizeof clock; ++i) clock[i] = *(volatile uint8_t *)(uintptr_t)(0x2038079a+i);
+        char got[3];
+        int rc = muf_fetch(&radio_port, clock, got);
+        if (!rc)
+            for (unsigned i = 0; i < sizeof got; ++i) n->muf[i] = got[i];
+        n->muf_rc = rc;
+        code_text(rc, n->muf_text);
+        n->muf_next = U32(0x20381e08) + (rc ? NET_AGAIN : NET_MUF_EVERY);
     } else
         n->qrz_rc = qrz_lookup(&radio_port, n->call, &n->station);
     n->done = job;

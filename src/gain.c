@@ -15,7 +15,7 @@ static unsigned percent(void) {
 
 #include "netui.h"
 extern const uintptr_t cw_state_anchor;
-enum { RULER_PLACE = 759, RULER_Y = 8, RULER_LEFT = 2, RULER_SFI = 22, RULER_RIGHT = 453, RULER_K = 14 };
+enum { RULER_PLACE = 759, RULER_Y = 8, RULER_LEFT = 2, RULER_SFI = 22, RULER_RIGHT = 453, RULER_K = 14, RULER_MUF = 418, RULER_M = 14 };
 
 // Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
 enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT, OUR_YELLOW, OUR_VIVID };   // grey: 68 % black; bright: Icom's 0x808080 and 35 %
@@ -48,23 +48,33 @@ static unsigned digits(const char **s) {
     while ((*s)[n] > ' ') ++n;
     return n;
 }
+// The name in light grey (it looks as thin as the ruler's figures), its value behind it.
+static void ruler_pair(unsigned layer, const char *name, unsigned x, unsigned gap, const char *value, unsigned n,
+                       unsigned colour) {
+    ruler_text(layer, name, name[1] == ':' ? 2 : 4, OUR_BRIGHT, x);
+    ruler_text(layer, value, n, colour, x+gap);
+}
 void cw_ruler_text(unsigned layer) {
     const NetState *s = (const NetState *)(cw_state_anchor+NET_AT);
     const char *sfi = s->sun.sfi, *k = s->sun.k;
     unsigned n = digits(&sfi), m = digits(&k);
+    const char *muf = s->muf, *no = s->muf_text;
+    unsigned mn = digits(&muf), ml = digits(&no);
+    if (mn || (s->muf_rc && s->muf_rc != NET_NO_CONFIG))        // without GIRO lines on the card: nothing
+        ruler_pair(layer, "M:", RULER_MUF, RULER_M, mn ? muf : no, mn ? mn : ml, mn ? OUR_GREEN : OUR_ORANGE);
     if (!n && !s->sun_rc) return;               // not asked yet
     const char *fail = s->sun_text;
     unsigned len = digits(&fail);
-    ruler_text(layer, "SFI:", 4, OUR_BRIGHT, RULER_LEFT);     // names in light grey: they look as thin as the figures
-    ruler_text(layer, n ? sfi : fail, n ? n : len, !n || n == 1 || (n == 2 && sfi[0] < '7') ? OUR_ORANGE : OUR_GREEN, RULER_LEFT+RULER_SFI);
-    if (!m) return;
-    ruler_text(layer, "K:", 2, OUR_BRIGHT, RULER_RIGHT);
-    ruler_text(layer, k, m, m == 1 && k[0] > '3' ? OUR_ORANGE : OUR_GREEN, RULER_RIGHT+RULER_K);
+    ruler_pair(layer, "SFI:", RULER_LEFT, RULER_SFI, n ? sfi : fail, n ? n : len,
+               !n || n == 1 || (n == 2 && sfi[0] < '7') ? OUR_ORANGE : OUR_GREEN);
+    if (m) ruler_pair(layer, "K:", RULER_RIGHT, RULER_K, k, m, m == 1 && k[0] > '3' ? OUR_ORANGE : OUR_GREEN);
 }
-// Icom's leftmost figure (-2.0) would lie under SFI: it is left out while SFI is shown.
+// Icom's outer figures (-2.0 and +2.0) would lie under ours: they are left out while ours are shown.
 unsigned cw_ruler_hides(const int16_t *at) {
     const NetState *s = (const NetState *)(cw_state_anchor+NET_AT);
-    return cw_state_anchor && at[0] < 60 && (s->sun.sfi[0] || s->sun_rc);
+    if (!cw_state_anchor) return 0;
+    return (at[0] < 60 && (s->sun.sfi[0] || s->sun_rc))          // and the rightmost ones under M and K
+        || (at[0] > 400 && (s->muf[0] || s->sun.sfi[0] || s->sun_rc));
 }
 // Where DV has EMR: SCAN while the radio scans. state: 0x80 and the half of the blinking.
 unsigned cw_scan_sign(uint32_t place, unsigned state) {
@@ -94,10 +104,9 @@ unsigned cw_gain_state(unsigned icom) {
 static void level_sign(uint32_t place, char name, unsigned p, unsigned colour, int down) {
     char text[7] = {name, 'F', ' '};
     // Two layouts of the large spectrum have another sign close by: no space there.
-    unsigned big = !U8(0x204bab61), n = big && U8(0x204bab80) ? 2 : 3, tens = 0;
-    if (p >= 100) p -= 100, text[n++] = '1', text[n++] = '0';
-    else { while (p >= 10) p -= 10, ++tens; if (tens) text[n++] = '0'+tens; }
-    text[n++] = '0'+p; text[n++] = '%';
+    unsigned big = !U8(0x204bab61), n = big && U8(0x204bab80) ? 2 : 3;
+    n = net_number(text+n, p)-text;
+    text[n++] = '%';
     label(place, text, n, 12, colour, 0, (big ? 11 : 9)+down);
 }
 void cw_gain_label(uint32_t place, unsigned state) { level_sign(place, 'R', state & 0x7f, OUR_VIVID, 0); }
@@ -204,25 +213,19 @@ static unsigned temp_degrees(void) {
 // Before it, after the TX/RX box: the square root of the light sensor's reading (PHOTOL, A/D channel 0, 0 to 1023).
 // Icom's own conversions cover the channel while receiving; the result is only read.
 static void light_label(unsigned place) {
-    unsigned v = *(volatile uint16_t *)0xe8005800 >> 6, r = 0, tens = 0, n = 0;
+    unsigned v = *(volatile uint16_t *)0xe8005800 >> 6, r = 0;
     while ((r+1)*(r+1) <= v) ++r;
     if (v-r*r > r) ++r;                                         // to the nearest: 0 to 32
     char text[2];
-    while (r >= 10) r -= 10, ++tens;
-    if (tens) text[n++] = '0'+tens;
-    text[n++] = '0'+r;
-    label(place, text, n, 12, OUR_VIVID, 3, 11);
+    label(place, text, net_number(text, r)-text, 12, OUR_VIVID, 3, 11);
 }
 void cw_temp_label(unsigned place, unsigned code) {
     light_label(place);
     code &= 0x7f;
     if (!code || code > 119) return;
-    unsigned t = code-1, v = t, tens = 0, len = 0;
     char text[6];
-    while (v >= 10) v -= 10, ++tens;
-    if (tens >= 10) text[len++] = '1', tens -= 10, text[len++] = '0'+tens;
-    else if (tens) text[len++] = '0'+tens;
-    text[len++] = '0'+v; text[len++] = '\x81'; text[len++] = '\x8b';
+    unsigned len = net_number(text, code-1)-text;
+    text[len++] = '\x81'; text[len++] = '\x8b';
     int x = len == 3 ? 40 : len == 4 ? 33 : 26;         // ends beside the battery, 1 to 3 digits
     unsigned r = ((unsigned (*)(void))0x200b4ce8)();
     label(place, text, len, 12, r >= 531 ? 9 : r >= 197 ? OUR_ORANGE : OUR_GREEN, x, 11);
@@ -248,11 +251,9 @@ unsigned cw_volt_state(unsigned usb, uint8_t *frame) {
     return 2+2*(t-50)+low;
 }
 void cw_volt_label(unsigned place, unsigned code) {
-    unsigned t = 50+((code-2) >> 1), n = 0, units = 0;
     char text[6];
-    if (t >= 100) text[n++] = '1', t -= 100;
-    while (t >= 10) t -= 10, ++units;
-    text[n++] = '0'+units; text[n++] = '.'; text[n++] = '0'+t; text[n++] = 'V';
+    unsigned n = net_number(text, 50+((code-2) >> 1))-text;    // tenths of a volt: at least two figures
+    text[n] = text[n-1]; text[n-1] = '.'; ++n; text[n++] = 'V';
     label(place, text, n, 12, code & 1 ? OUR_ORANGE : OUR_GREEN, 0, 11);
 }
 

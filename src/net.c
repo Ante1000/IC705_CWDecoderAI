@@ -13,6 +13,16 @@ enum {
 typedef struct { const char *tag; char *to; unsigned most, len, at; } Tag;       // at: how much of "<tag>" matched
 typedef struct { const NetPort *p; int fd; } Link;
 
+// The digits of v, under 10000: the firmware has no division. Returns the place after them.
+char *net_number(char *to, unsigned v) {
+    char *at = to;
+    for (unsigned step = 1000; step; step = step == 1000 ? 100 : step == 100 ? 10 : step == 10) {
+        unsigned digit = 0;
+        while (v >= step) v -= step, ++digit;
+        if (digit || at != to || step == 1) *at++ = '0'+digit;
+    }
+    return at;
+}
 static unsigned length(const char *s) { unsigned n = 0; while (s[n]) ++n; return n; }
 static int same(const char *a, const char *b) { while (*a && *a == *b) ++a, ++b; return *a == *b; }
 
@@ -53,6 +63,32 @@ static void scan(Tag *t, unsigned count, const char *data, unsigned n) {
             } else if (t->at == end) t->at = c == '>' ? end+1 : c == '<';
             else if (c == (t->at ? t->tag[t->at-1] : '<')) ++t->at;
             else t->at = c == '<';
+        }
+    }
+}
+
+// GIRO's table: in the data lines (they start with the year) the figure with a point that follows a space is the MUF;
+// the last one stays, rounded. "---" is no figure.
+typedef struct { char *to; uint8_t fresh, data, state, v; } Column;       // state: 1 the whole MHz, 2 the point passed
+static void column(Column *c, const char *data, unsigned n) {
+    for (unsigned i = 0; i < n; ++i) {
+        char ch = data[i];
+        unsigned d = ch-'0';
+        if (ch == '\n') { c->fresh = 1; c->state = 0; continue; }
+        if (c->fresh) c->fresh = 0, c->data = ch == '2';
+        if (ch == ' ') c->state = c->data, c->v = 0;
+        else if (d < 10 && c->state == 1 && c->v < 10) c->v = c->v*10+d;
+        else if (ch == '.' && c->state == 1) c->state = 2;
+        else {
+            if (d < 10 && c->state == 2 && c->v < 99) {
+                unsigned v = c->v+(d >= 5), tens = 0;
+                char *to = c->to;
+                while (v >= 10) v -= 10, ++tens;
+                if (tens) *to++ = '0'+tens;
+                *to++ = '0'+v;
+                *to = 0;
+            }
+            c->state = 0;
         }
     }
 }
@@ -113,7 +149,7 @@ static int form(Link *l, const char *s) {
     return NET_OK;
 }
 
-// HTTP/1.0: the server closes after the answer, and no chunked coding.
+// HTTP/1.0: the server closes after the answer, and no chunked coding. count 0: tags is a Column.
 static int answer(Link *l, Tag *tags, unsigned count) {
     char piece[PIECE], status[12];
     unsigned seen = 0;
@@ -122,7 +158,8 @@ static int answer(Link *l, Tag *tags, unsigned count) {
         if (got > 0 && got <= (int)sizeof piece) {
             for (int i = 0; i < got && seen < sizeof status; ++i) status[seen++] = piece[i];
             if (seen == sizeof status && (status[9] != '2' || status[10] != '0')) return NET_HTTP;
-            scan(tags, count, piece, got);
+            if (count) scan(tags, count, piece, got);
+            else column((Column *)tags, piece, got);
             since = l->p->now();
         } else if (got == 0) return seen == sizeof status ? NET_OK : NET_BROKEN;
         else if (!pending(got)) return NET_BROKEN;
@@ -148,14 +185,7 @@ static int ask(const NetPort *p, const char *host, const char *path, const char 
             n += length(body[i])+2;                  // '=' and '&'
             for (const char *s = body[i+1]; *s; ++s) n += (((uint8_t)*s|32)-'a' < 26u || *s-'0' < 10u) ? 1 : 3;
         }
-        char *end = number;                          // under 1000, and the firmware has no division
-        n = n ? n-1 : 0;
-        for (unsigned step = 100; step; step = step == 100 ? 10 : step == 10) {
-            unsigned digit = 0;
-            while (n >= step) n -= step, ++digit;
-            if (digit || end != number || step == 1) *end++ = '0'+digit;
-        }
-        *end = 0;
+        *net_number(number, n ? n-1 : 0) = 0;
         rc = text(&l, "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: ");
         if (!rc) rc = text(&l, number);
         if (!rc) rc = text(&l, "\r\n\r\n");
@@ -186,6 +216,30 @@ int solar_fetch(const NetPort *p, Solar *out) {
     tag(t+1, "kindex", out->k, sizeof out->k);
     int rc = ask(p, host, path, ca, 0, t, 2);
     return rc ? rc : out->sfi[0] || out->k[0] ? NET_OK : NET_NO_DATA;
+}
+
+// The table of the last hour or so: from one hour back to the end of the day. clock: the radio's, BCD, UTC.
+int muf_fetch(const NetPort *p, const uint8_t *clock, char *out) {
+    static const char span[] = "&fromDate=20yy/mm/dd%20hh:00:00&toDate=20yy/mm/dd%2023:59:59";
+    char host[40], path[64+sizeof span], ca[24];
+    if (!net_cfg(p, "GIRO_HOST", host, sizeof host) || !net_cfg(p, "GIRO_PATH", path, 64))
+        return NET_NO_CONFIG;
+    net_cfg(p, "GIRO_CA", ca, sizeof ca);
+    char *at = path+length(path);
+    for (unsigned i = 0; i < sizeof span; ++i) at[i] = span[i];
+    unsigned hour = clock[4] & 0x3f;
+    if (hour) hour -= hour & 15 ? 1 : 7;             // one less, in BCD
+    const unsigned part[] = {clock[0], clock[1] & 0x1f, clock[2] & 0x3f, hour};
+    for (unsigned i = 0; i < 4; ++i) {               // year, month, day, hour: every third place from 12, the hour at 23
+        char *to = at + (i < 3 ? 12+3*i : 23);
+        to[0] = '0'+(part[i] >> 4);
+        to[1] = '0'+(part[i] & 15);
+    }
+    for (unsigned i = 12; i < 20; ++i) at[i+29] = at[i];             // the same day as the end
+    Column c = {out, 1, 0, 0, 0};
+    out[0] = 0;
+    int rc = ask(p, host, path, ca, 0, (Tag *)&c, 0);
+    return rc ? rc : out[0] ? NET_OK : NET_NO_DATA;
 }
 
 // The session key is asked for when there is none, and once more when the server no longer takes it.
