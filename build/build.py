@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.8t3.patch.
+"""Compile src/ and write patch/cwl6.8.8t4.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -29,9 +29,12 @@ OLD=('cwlm','cwsecond','cwlists','keys')
 KEYER_AT,KEYER_SIZE,IN_KEYER=0x2017a980,3196,('rtccal','marks','tapdata')       # Icom's drawing code of the KEYER screen
 VOICE_AT,VOICE_SIZE,IN_VOICE=0x20172c00,4060,('net','radio','netui')       # and of the VOICE TX screen
 OB=('bridge','worker','label','marks','gain','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists','rtccal','tap','tapdata','net','radio','netui')
+# Code memory is nearly full. These change no behaviour, only how tightly loops and tables are compiled; not for the
+# files built for speed.
+SMALL='-fno-tree-ch -fno-move-loop-invariants -fno-schedule-insns2 -fno-tree-switch-conversion -fira-region=one -fno-jump-tables'.split()
 def bl(site,to): return struct.pack('<I',0xeb000000|((to-site-8)>>2)&0xffffff)
 def image(stock):
-    for f in('marks.c','gain.c','keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwsecond.c','cwlists.c','rtccal.c','tap.c','tapdata.c','net.c','radio.c','netui.c'): sh(*C,*(['-O2'] if f in('cwlm.c','cwsecond.c') else []),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
+    for f in('marks.c','gain.c','keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwsecond.c','cwlists.c','rtccal.c','tap.c','tapdata.c','net.c','radio.c','netui.c'): sh(*C,*(['-O2'] if f in('cwlm.c','cwsecond.c') else [] if f=='tap.c' else SMALL),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
     for f in('bridge','worker','label'): sh(*A,'-Wa,--defsym,LEAN=1',S+f'/{f}.s','-o',O+f'/{f}.o')
     items=[]
     for o in OB:
@@ -207,7 +210,7 @@ def patch(s,m,code,old,keyer,voice):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.8t3.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.8t4.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -222,4 +225,4 @@ if __name__=='__main__':
     m,code,old,keyer,voice=image(stock);info,blob=patch(stock,m,code,old,keyer,voice)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.8t3.patch');print('written: patch/cwl6.8.8t3.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.8t4.patch');print('written: patch/cwl6.8.8t4.patch')
