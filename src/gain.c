@@ -60,12 +60,11 @@ unsigned cw_gain_state(unsigned icom) {
 static void level_sign(uint32_t place, char name, unsigned p, unsigned colour, int down) {
     char text[7] = {name, 'F', ' '};
     // Two layouts of the large spectrum have another sign close by: no space there.
-    unsigned big = !U8(0x204bab61), n = big && U8(0x204bab80) ? 2 : 3, tens = 0, size = 12;
-    // "AF100%", smaller and without the space: that much fits the place that is cleared.
-    if (p >= 100) p -= 100, n = 2, text[n++] = '1', text[n++] = '0', size = 11;
+    unsigned big = !U8(0x204bab61), n = big && U8(0x204bab80) ? 2 : 3, tens = 0;
+    if (p >= 100) p -= 100, text[n++] = '1', text[n++] = '0';
     else { while (p >= 10) p -= 10, ++tens; if (tens) text[n++] = '0'+tens; }
     text[n++] = '0'+p; text[n++] = '%';
-    label(place, text, n, size, colour, 0, (big ? 11 : 9)+down);
+    label(place, text, n, 12, colour, 0, (big ? 11 : 9)+down);
 }
 void cw_gain_label(uint32_t place, unsigned state) { level_sign(place, 'R', state & 0x7f, OUR_VIVID, 0); }
 // Above RF: the AF gain where Icom has SPLIT or DUP, while neither is shown. The state of that sign carries it:
@@ -75,7 +74,7 @@ void cw_af_state(volatile uint8_t *state) {
     if (state[0x4e]) return;
     unsigned v = U8(((unsigned (*)(void))0x200b88bc)() == 31 ? 0x203eb119 : 0x203eb118)*100, p = 0;
     while (v >= 255) v -= 255, ++p;             // as Icom's pop-up counts it
-    state[0x4e] = 4+p;
+    state[0x4e] = 4+(p > 99 ? 99 : p);          // two figures: full is 99
 }
 void cw_af_label(uint32_t place, unsigned code) { level_sign(place, 'A', code-4, OUR_GREEN, 3); }
 // P.AMP, NB and NR while off, in their places (cleared by Icom, which draws nothing there), so that one sees where

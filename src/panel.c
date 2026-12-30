@@ -748,10 +748,52 @@ unsigned cw_ruler_due(void) {
 void cw_tapped(void) { if (ext->ready) leave_fix(session); }
 
 // Every main-loop pass, panel open or not.
+// TX on the FUNCTION screen, page 2, in the field after MAX TX PWR: the radio transmits with its present settings
+// until the field is touched again, at the latest for 10 minutes. The command is CI-V 1C 00.
+enum { FN_TX_MOST = 10*60*1000 };
+static int on_air(void) { return U8(0x203809a1) & 0x30; }
+static void ptt(unsigned on) {
+    uint8_t set[2] = {0, on};
+    cat(0x200224f0, set, 2);
+}
+unsigned cw_key_function(void) {          // Icom's key of a field of that screen
+    if (U8(0x203e8500) != 1 || U8(0x2038042c) != 3) return ((unsigned (*)(void))0x200883f8)();
+    Ext *e = ext;
+    unsigned on = !on_air();
+    e->fn_tx = on;
+    e->fn_tx_at = hold_now();
+    ptt(on);
+    // The radio leaves this screen when it goes on the air; off the air, Icom's back key does the same, so that the
+    // field's old texts do not stand there.
+    if (!on) ((unsigned (*)(void))0x20089d80)();
+    request_refresh();
+    return 1;
+}
+static void fn_tx_poll(uint32_t now) {
+    Ext *e = ext;
+    if (!e->fn_tx) return;
+    if (now-e->fn_tx_at >= FN_TX_MOST) ptt(0);
+    else if (now-e->fn_tx_at < 1000 || on_air()) return;  // Else: it has ended some other way.
+    e->fn_tx = 0;
+}
+// Called in place of Icom's picture of an empty field of page 2: draws it, then on the first of them its two texts.
+void cw_function_draw(unsigned screen, unsigned field, unsigned a, unsigned b, unsigned c) {
+    ((void (*)(unsigned, unsigned, unsigned, unsigned, unsigned))0x20144380)(screen, field, a, b, c);
+    if (field != 0x319) return;
+    void (*draw)(unsigned, unsigned, const char *, unsigned, unsigned, unsigned, unsigned, int16_t *, unsigned, unsigned) =
+        (void (*)(unsigned, unsigned, const char *, unsigned, unsigned, unsigned, unsigned, int16_t *, unsigned, unsigned))0x2014277c;
+    int16_t at[2] = {45, 33};
+    int on = on_air();
+    draw(screen, field, "TX", 2, 1, 17, on ? 9 : 15, at, 1, 0);
+    at[1] = 68;
+    draw(screen, field, on ? "ON" : "OFF", on ? 2 : 3, 1, 14, on ? 9 : 28, at, 1, 0);
+}
+
 static void qso_poll(Session *s) {
     Ext *e = ext;
     uint32_t now = hold_now();
     int cw = cw_mode();
+    fn_tx_poll(now);
     // Power on: cw_backlight_bridge in bridge.s holds the brightness down for 4 s. Then Icom is asked to send it again.
     if (now-4000 < 300) W8(0x203802d7) = 1;
     // The clock is UTC, set from GPS, from NTP or by hand: Icom's UTC Offset stays at 0:00.

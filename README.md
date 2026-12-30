@@ -69,7 +69,7 @@ The **first reading** listens through a window of 30 ms. For a weak signal of up
 - **Regular stations:** name and QTH from your own list on the card.
 
 ### Sending
-**Hold a button or a field for 0.3 s** to send its text once; touch again to stop. BK-IN decides, as usual, whether the radio transmits or only the sidetone is heard. A **short touch** opens the text in a small window with the keyboard under it, to change it on the radio.
+**Hold a button or a field for 0.4 s** to send its text once; touch again to stop. BK-IN decides, as usual, whether the radio transmits or only the sidetone is heard. A **short touch** opens the text in a small window with the keyboard under it, to change it on the radio.
 
 | Button | Sends, as in the sample file | In `BUTTONS.TXT` |
 |---|---|---|
@@ -134,7 +134,7 @@ In `Auto` the decoder looks for the tone of the station, then follows it in step
 The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ` and when the width is changed with `BW`. After a turn of the VFO it returns when the call has been read once more.
 
 - **Short:** `Auto` or a fixed narrow filter. The fixed filter **freezes the frequency that `Auto` is on** and shows it in Hz; if `Auto` has no tone yet, it uses your `CW PITCH`. After a turn of the VFO by more than 100 Hz, or a touch of the spectrum scope, it is `Auto` again.
-- **Held 0.5 s: `Narrow`:** the decoder's own filter, about 200 Hz wide, listens at `CW PITCH`, and the VFO is retuned so that the station sits exactly there. The radio's filter is not changed, so what you hear stays as wide as before. Touching `BW` or leaving the decoder returns to the previous width; touching the audio waterfall returns to `Auto`.
+- **Held 0.5 s: `Narrow`:** the decoder's own filter, about 200 Hz wide, listens at `CW PITCH`, and the VFO is retuned so that the station sits exactly there. The station is taken from under the cursor (within 50 Hz), so a stronger one 100 Hz beside it does not draw the filter to itself. The radio's filter is not changed, so what you hear stays as wide as before. Touching `BW` or leaving the decoder returns to the previous width; touching the audio waterfall returns to `Auto`.
 - **Held on (1.5 s), or held again while in `Narrow`: `Wide`,** with no filter in the decoder. When you keep holding from the start, the VFO goes back to where it was before `Narrow` retuned it. A short touch returns to `Auto`.
 
 ### Front keys
@@ -184,11 +184,14 @@ How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` tha
 - **Band stacking register:** a yellow `1`, `2` or `3` at the right edge of the mode box says which register of the band is in use. Not in memory mode.
 - **Modes of the registers**, on the amateur bands (1.8-50 MHz, 60 m, 144 and 430 MHz): register 1 holds `CW` or `CW-R`, register 3 `LSB` or `USB` without `DATA`, register 2 is free. Another mode, chosen by hand or by a computer, is put back. Holding `CALL/DR` or `DV` in register 3 goes to register 1 for CW. `GENE`, `AIR` and `WFM` are left alone.
 - **RF gain below 100 %** is shown in bright orange beside the S-meter in place of Icom's `RFG`, for example `RF 80%`. At 100 % the place is empty.
-- **AF gain** above it, in green, where Icom shows `SPLIT` or `DUP`, for example `AF 20%` (`AF100%` at full). While `SPLIT` or `DUP` is shown, theirs is the place. In the view with the large S-meter the place is higher up than the RF gain.
+- **AF gain** above it, in green, where Icom shows `SPLIT` or `DUP`, for example `AF 20%`, from 0 to 99 (full shows 99). While `SPLIT` or `DUP` is shown, theirs is the place. In the view with the large S-meter the place is higher up than the RF gain.
 - **The S-meter is corrected for the RF gain**, on the screen and in the report sent. It follows measurements on one radio: a signal of S9 at 100 % reads S1 at 50 %, one of S9+20 dB reads S1 at 30 %. That is about 1 dB for each percent. What falls below the reduced sensitivity stays S0. The squelch works as before.
 - **`HI SWR!`** in red while transmitting with an SWR of 4 or more, as Icom's own SWR meter measures it. With the small S-meter it stands right above the meter (in place of `COMP`), with the large one right behind the bar. It needs three readings in a row and goes out 1.5 s after the last one, so it does not flicker between the letters. On the call sign screens of D-STAR (`DR`) with the small S-meter there is no room for it.
 - **`ALC!`** in red while transmitting with an ALC above the ALC zone of Icom's own meter, by the same rules as `HI SWR!` and behind it. With both at once: `HI SWR! ALC!` with the large S-meter, `SWR ALC` with the small one. On 144 and 430 MHz the small S-meter's place is narrower, and the letters are smaller; beside `F-BKIN` there, both at once read `SWR A`. On the call sign screens of D-STAR (`DR`) there is room for one only: `HI SWR!`.
 - **A touch of the spectrum scope or its waterfall tunes there at once**, without Icom's magnifying window. The frequency is rounded to 10 Hz, 100 Hz from a span of ±50 kHz, 1 kHz from ±500 kHz. In the build this is `SCOPE_ZOOM` in [`src/gain.c`](src/gain.c).
+
+### TX key
+**`FUNCTION`, page 2, the field `TX`:** a touch puts the radio on the air with its present settings, as CI-V command `1C 00` does; the radio leaves the menu by itself. Open `FUNCTION` again (it opens on page 2), where the field reads `TX ON` in red, and touch it to go back to receive. **After 10 minutes it ends by itself.** In CW the radio is in transmit but sends a carrier only while keyed.
 
 ### Faster tuning
 `MENU > SET > Function > MAIN DIAL Auto TS` makes the step larger while the dial is turned fast, and has a fourth value, **`Highest`**. The speed is measured anew every 60 ms, so it reacts at once. Fast is from 100 dial steps a second, very fast from 220.

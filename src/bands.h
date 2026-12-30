@@ -31,11 +31,6 @@ static unsigned tone_now(const Session *s) {
     uint8_t top[CW_SPECTRUM_BINS];
     unsigned best = 0, sum = 0, from = 0, to = CW_SPECTRUM_BINS;
     if (s->filter_mode == FILTER_AUTO) return s->tracked_hz;
-    if (s->filter_mode == FILTER_FIX) {  // Only what is under the cursor.
-        unsigned at = pitch_bin(s->fix_hz);
-        from = at > 2 ? at-2 : 0;
-        if (at+3 < to) to = at+3;
-    }
     for (unsigned i = 0; i < CW_SPECTRUM_BINS; ++i) {
         top[i] = 0;
         for (unsigned k = 1; k <= 9 && k <= spectrum->count; ++k) {
@@ -43,6 +38,21 @@ static unsigned tone_now(const Session *s) {
             if (spectrum->row[at][i] > top[i]) top[i] = spectrum->row[at][i];
         }
         sum += top[i];
+    }
+    // A fixed width: the station under the cursor, a peak within 50 Hz of it. Only when none is there, the loudest
+    // tone up to 100 Hz beside it: so a stronger neighbour does not draw the filter to itself.
+    if (s->filter_mode == FILTER_FIX) {
+        unsigned at = pitch_bin(s->fix_hz), floor = sum/CW_SPECTRUM_BINS+30, found = 0;
+        if (floor < 78) floor = 78;
+        for (unsigned i = at ? at-1 : 0; i <= at+1 && i < CW_SPECTRUM_BINS; ++i) {
+            if (top[i] < floor || (i && top[i] < top[i-1]) || (i+1 < CW_SPECTRUM_BINS && top[i] < top[i+1])) continue;
+            if (!found || top[i] > top[best]) best = i, found = 1;
+        }
+        // The skirt of a stronger station two places off would pull the estimate towards it: then the place itself.
+        if (found) return (best >= 2 && top[best-2] > top[best]) || (best+2 < CW_SPECTRUM_BINS && top[best+2] > top[best])
+                          ? 300+50*best : peak_pitch(top, best);
+        from = at > 2 ? at-2 : 0;
+        if (at+3 < to) to = at+3;
     }
     for (unsigned i = best = from; i < to; ++i)
         if (top[i] > top[best]) best = i;

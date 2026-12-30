@@ -40,7 +40,8 @@ def image(stock):
             items.append((o,nm))
     # Icom's selector table is used from our longer copy: its old place holds the modules OLD.
     MAIN=('.text.sec_mix','.text.sec_feed','.text.sec_turn')     # no room for them in the old table
-    area=lambda o,nm:'keyer' if o in IN_KEYER else 'old' if o in OLD and nm not in MAIN else 'cw'
+    SPARE=('.text.cw_function_draw','.text.cw_key_function')     # from panel.c: there is room for them in it
+    area=lambda o,nm:'keyer' if o in IN_KEYER else 'old' if nm in SPARE or o in OLD and nm not in MAIN else 'cw'
     place=lambda w:''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items if area(o,nm)==w)+' . = ALIGN(4); }\n'
     ld=f'SECTIONS {{ .old {TABLE:#x} : {{\n'+place('old')+f' .keyer {KEYER_AT:#x} : {{\n'+place('keyer')+f' .cw {LO:#x} : {{\n'+place('cw')+' /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
     ld=ld.replace('*(.fix.*) ','')
@@ -81,6 +82,8 @@ def image(stock):
     # HI SWR!: the states of P.AMP and COMP carry it in bit 7; it is drawn with them.
     # AN like NB and NR: its own state for "off, to be had", the grey sign, and its touch on NB's key.
     put(0x20096048,bl(0x20096048,sym['cw_an_state_bridge']),h('5400c8e5'));put(0x2015d51c,bl(0x2015d51c,sym['cw_an_label_bridge']),h('5400d6e5'))
+    put(0x20138260,bl(0x20138260,sym['cw_function_draw_bridge']),bl(0x20138260,0x20144380))      # FUNCTION page 2: TX
+    put(0x202e2c04,struct.pack('<I',sym['cw_key_function']|1),struct.pack('<I',0x200883f8))
     put(0x202e2d04,struct.pack('<I',sym['cw_key_nb']|1),struct.pack('<I',0x2007faf0))
     # In a VFO no group and memory number at the top right; its painter also looks at VFO / MEMO, so that the number
     # comes back. VFO A and VFO B in green.

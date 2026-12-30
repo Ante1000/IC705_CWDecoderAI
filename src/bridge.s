@@ -369,6 +369,11 @@ cw_swr_state_bridge:
     cmp r9, #0
     bx lr
 .global cw_scan_label_bridge        // the state of the place of EMR, about to be drawn
+cw_function_draw_bridge:                // five arguments: passed on untouched
+    ldr ip, =cw_function_draw
+    bx ip
+    .pool
+    .global cw_function_draw_bridge
 cw_scan_label_bridge:
     push {r1, lr}
     ldr r0, [sp, #8+0x3c]
