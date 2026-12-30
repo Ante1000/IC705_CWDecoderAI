@@ -442,6 +442,29 @@ cw_volt_state_bridge:
     blx ip
     strb r0, [r4, #0x30]
     pop {r3, pc}
+.global cw_af_state_bridge          // state of SPLIT / DUP just decided: r4 the state
+cw_af_state_bridge:
+    push {r1, r2, r3, lr}
+    mov r0, r4
+    ldr ip, =cw_af_state
+    blx ip
+    pop {r1, r2, r3, lr}
+    ldr r0, =0x203809c7         @ the word of Icom's that stood here
+    bx lr
+.global cw_af_label_bridge          // painter of SPLIT / DUP, their places cleared: r5 the state, the widest at sp+0x1c
+cw_af_label_bridge:
+    ldrb r0, [r5, #0x4e]
+    cmp r0, #4
+    bxlo lr
+    ldr r1, [sp, #0x1c]
+    push {r4, lr}
+    mov r2, r0
+    mov r0, r1
+    mov r1, r2
+    ldr ip, =cw_af_label
+    blx ip
+    mov r0, #0                  @ nothing of Icom's to draw
+    pop {r4, pc}
 .global cw_temp_label_bridge        // painter of the signs left of the battery, cleared: r4 state, r6 first place
 cw_temp_label_bridge:
     push {r3, lr}

@@ -77,6 +77,7 @@ def image(stock):
     for a,name,was in((0x20145588,'cw_image_bridge',0x201454d4),(0x2015e440,'cw_rit_bridge',0x2014277c),(0x2015e538,'cw_rit_value_bridge',0x2014252c)): put(a,bl(a,sym[name]),bl(a,was))
     # RF gain in % at the place of RFG, and the S-meter corrected for it. TIME SET over the clock, after GPS has set it.
     put(0x20096054,bl(0x20096054,sym['cw_gain_state_bridge']),h('5200c8e5'));put(0x2015d778,bl(0x2015d778,sym['cw_gain_label_bridge']),h('5200d6e5'))
+    put(0x20095488,bl(0x20095488,sym['cw_af_state_bridge']),h('cc049fe5'));put(0x2015d098,bl(0x2015d098,sym['cw_af_label_bridge']),h('4e00d5e5'))   # AF where SPLIT is
     # HI SWR!: the states of P.AMP and COMP carry it in bit 7; it is drawn with them.
     # AN like NB and NR: its own state for "off, to be had", the grey sign, and its touch on NB's key.
     put(0x20096048,bl(0x20096048,sym['cw_an_state_bridge']),h('5400c8e5'));put(0x2015d51c,bl(0x2015d51c,sym['cw_an_label_bridge']),h('5400d6e5'))

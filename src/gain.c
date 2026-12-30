@@ -56,14 +56,28 @@ unsigned cw_gain_state(unsigned icom) {
     unsigned p = icom ? percent() : 100;
     return p < 100 ? 0x80 | p : 0;
 }
-void cw_gain_label(uint32_t place, unsigned state) {
-    char text[7] = "RF ";
+// "RF 80%" or "AF 20%": one above the other beside the S-meter.
+static void level_sign(uint32_t place, char name, unsigned p, unsigned colour, int down) {
+    char text[7] = {name, 'F', ' '};
     // Two layouts of the large spectrum have another sign close by: no space there.
-    unsigned big = !U8(0x204bab61), narrow = big && U8(0x204bab80), p = state & 0x7f, n = narrow ? 2 : 3;
-    if (p >= 10) { for (text[n] = '0'; p >= 10; p -= 10) ++text[n]; ++n; }
+    unsigned big = !U8(0x204bab61), n = big && U8(0x204bab80) ? 2 : 3, tens = 0, size = 12;
+    // "AF100%", smaller and without the space: that much fits the place that is cleared.
+    if (p >= 100) p -= 100, n = 2, text[n++] = '1', text[n++] = '0', size = 11;
+    else { while (p >= 10) p -= 10, ++tens; if (tens) text[n++] = '0'+tens; }
     text[n++] = '0'+p; text[n++] = '%';
-    label(place, text, n, 12, OUR_VIVID, 0, big ? 11 : 9);
+    label(place, text, n, size, colour, 0, (big ? 11 : 9)+down);
 }
+void cw_gain_label(uint32_t place, unsigned state) { level_sign(place, 'R', state & 0x7f, OUR_VIVID, 0); }
+// Above RF: the AF gain where Icom has SPLIT or DUP, while neither is shown. The state of that sign carries it:
+// 0 none, 1 SPLIT, 2 and 3 DUP, from 4 our text: the per cent + 4. The radio has a level for each of its two outputs
+// and names the one in use (30 or 31 of its controls).
+void cw_af_state(volatile uint8_t *state) {
+    if (state[0x4e]) return;
+    unsigned v = U8(((unsigned (*)(void))0x200b88bc)() == 31 ? 0x203eb119 : 0x203eb118)*100, p = 0;
+    while (v >= 255) v -= 255, ++p;             // as Icom's pop-up counts it
+    state[0x4e] = 4+p;
+}
+void cw_af_label(uint32_t place, unsigned code) { level_sign(place, 'A', code-4, OUR_GREEN, 3); }
 // P.AMP, NB and NR while off, in their places (cleared by Icom, which draws nothing there), so that one sees where
 // to touch. Not where the frequency stands there (the wide spectrum): then a touch does not reach them either.
 static void off_sign(uint32_t place, const char *text, unsigned n, int x) {
@@ -144,27 +158,25 @@ void cw_bolt_label(uint32_t place, unsigned theme) {
 }
 
 // The PA temperature: Icom's smoothed reading of its sensor, 0..1023, which Icom shows only as the TEMP bar. The sensor
-// is a thermistor (R961, NTC) in a divider. Two straight lines: x/4 + 5 as measured on the radio (15 degrees at 42,
-// 20 at 62, 24 to 27 at 82), and x/8 + 18 above 31 degrees (not measured; the slope of a 10 kohm / B 3435 thermistor
-// there, a single line would run far too high). Returns degrees+1 (at most 127), 0: nothing.
+// is a thermistor (R961, NTC) in a divider. One straight line as measured on the radio: x/4 + 5 (15 degrees at 42, 20
+// at 62, 24 to 27 at 82); far above the measured readings it runs high. Returns degrees+1, 0: nothing.
 static unsigned temp_degrees(void) {
     unsigned x = ((unsigned (*)(void))0x200b4ce8)();
     if (x < 7) return 0;                                        // as Icom: no sensor
-    if (x > 700) x = 700;                                       // 105 degrees
-    return (x < 104 ? (x+20) >> 2 : (x+144) >> 3) + 1;
+    if (x > 452) x = 452;                                       // 118 degrees, what the state byte holds
+    return ((x+20) >> 2) + 1;
 }
 // Left of the battery: "nn" and the degree sign, coloured as the TEMP bar is at this reading: green where the bar is
-// blue (to segment 11 of 35: under 44 degrees), red where it is underlined as hot (from segment 28: 83), orange between.
-// Before it, after the TX/RX box: the reading of the light sensor (PHOTOL, A/D channel 0) as it is, 0 to 999 (the
-// converter goes to 1023). Icom's own conversions cover the channel while receiving; the result is only read.
+// blue (to segment 11 of 35: a reading under 197), red where it is underlined as hot (from segment 28: 531), orange between.
+// Before it, after the TX/RX box: the square root of the light sensor's reading (PHOTOL, A/D channel 0, 0 to 1023).
+// Icom's own conversions cover the channel while receiving; the result is only read.
 static void light_label(unsigned place) {
-    unsigned r = *(volatile uint16_t *)0xe8005800 >> 6, hundreds = 0, tens = 0, n = 0;
-    char text[3];
-    if (r > 999) r = 999;
-    while (r >= 100) r -= 100, ++hundreds;
+    unsigned v = *(volatile uint16_t *)0xe8005800 >> 6, r = 0, tens = 0, n = 0;
+    while ((r+1)*(r+1) <= v) ++r;
+    if (v-r*r > r) ++r;                                         // to the nearest: 0 to 32
+    char text[2];
     while (r >= 10) r -= 10, ++tens;
-    if (hundreds) text[n++] = '0'+hundreds;
-    if (hundreds || tens) text[n++] = '0'+tens;
+    if (tens) text[n++] = '0'+tens;
     text[n++] = '0'+r;
     label(place, text, n, 12, OUR_VIVID, 3, 11);
 }
@@ -179,7 +191,8 @@ void cw_temp_label(unsigned place, unsigned code) {
     else if (tens) text[len++] = '0'+tens;
     text[len++] = '0'+v; text[len++] = '\x81'; text[len++] = '\x8b';
     int x = len == 3 ? 40 : len == 4 ? 33 : 26;         // ends beside the battery, 1 to 3 digits
-    label(place, text, len, 12, t >= 83 ? 9 : t >= 44 ? OUR_ORANGE : OUR_GREEN, x, 11);
+    unsigned r = ((unsigned (*)(void))0x200b4ce8)();
+    label(place, text, len, 12, r >= 531 ? 9 : r >= 197 ? OUR_ORANGE : OUR_GREEN, x, 11);
 }
 // The supply voltage behind the battery, where Icom writes "USB COM", and only while that sign (or T1 / M1 beside it) is
 // not shown. The flag of the sign carries it: 0 nothing, 1 USB COM, from 2 our text: 2*(tenths-50) + 1 if low.
