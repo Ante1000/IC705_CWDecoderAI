@@ -93,9 +93,9 @@ void cw_swr_small(uint32_t place) {
     unsigned full = U8(0x204babab) == 3, tight = wide && full;          // F-BKIN; with early digits: least room
     int x = tight ? 7 : wide ? 0 : 10;                                  // clear of F-BKIN
     unsigned high = U8(0x204babac) & 0xc0;
-    // Both at once: shorter words, and smaller where the digits of 144 and 430 MHz begin early.
-    if (high == 0xc0) label(place, "SWR ALC", 7, tight ? 10 : wide ? 11 : 13, 9, x, 10);
-    else if (high) warning(place, high, tight ? 11 : 13, x, 10);
+    // Both at once: shorter words, smaller where the digits of 144 and 430 MHz begin early; beside F-BKIN there, "SWR A".
+    if (high == 0xc0) label(place, "SWR ALC", tight ? 5 : 7, wide && !tight ? 11 : 13, 9, x, 10);
+    else if (high) warning(place, high, tight && high == 0x80 ? 11 : 13, x, 10);
 }
 // Over the clock and the function indicator beside it.
 void cw_clock_label(void) {
