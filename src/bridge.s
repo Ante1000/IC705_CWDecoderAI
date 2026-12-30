@@ -397,9 +397,6 @@ cw_rx_index:
     ldrb r4, [r7, #0x28]
     and r4, r4, #0x7f
     bx lr
-.global cw_rx_box_bridge
-cw_rx_box_bridge:
-    ldr pc, =cw_rx_box
 .global cw_squelch_bridge           // r4: the squelch of receiver r5 as just decided, r8: where it stands
 cw_squelch_bridge:
     push {r3, lr}

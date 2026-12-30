@@ -1671,7 +1671,10 @@ static unsigned receive_advance(unsigned char ch) {
 }
 
 // One field of the title strip, shrunk until it fits.
+enum { CENTRED = 0x8000 };                 // with the width: the text stands in its middle
 static void draw_fit(const char *text, unsigned x, unsigned y, unsigned width, unsigned size, unsigned rgb) {
+    const unsigned centred = width & CENTRED;
+    width &= ~CENTRED;
     unsigned n = size_of(text), sum = 0;
     if (!n) {
         draw_line_color("-", 1, x, y, size, 6);
@@ -1681,6 +1684,8 @@ static void draw_fit(const char *text, unsigned x, unsigned y, unsigned width, u
         sum += receive_advance(text[i]);
     while (size > 7 && sum*size > width*64*15)
         --size;
+    if (centred)
+        x += (width - ((sum*size*1093) >> 20)) >> 1;    // sum*size/(64*15), without a division
     draw_rgb_line(text, n, x, y, size, rgb);
 }
 
@@ -1716,7 +1721,7 @@ static void draw_strip(const Session *s) {
     unsigned no_name = !field[1][0];
     if (no_name) put(field[1], "OM");
     for (unsigned i = 0; i < 5; ++i)
-        draw_fit(field[i], field_x[i]+4, TITLE_TOP+BAR_TEXT+1, field_x[i+1]-field_x[i]-8, i == 2 ? 11 : 14,     // QTH: always as small as eleven letters need
+        draw_fit(field[i], field_x[i]+4, TITLE_TOP+BAR_TEXT+1, (field_x[i+1]-field_x[i]-8) | (i == 1 || i == 2 ? CENTRED : 0), i == 2 ? 11 : 14,     // QTH: always as small as eleven letters need
                    (i == 2 && land) || (i == 1 && no_name) ? 0x909090ff : i < 3 ? WHITE : i == 3 ? RGB_RX : RGB_TX);  // grey: the country, or no name yet
     // Switched off: an orange H at the end of the country field during HOLD (the frame below shows it instead).
     // if (s->held) draw_fit("H", field_x[3]-13, TITLE_TOP+BAR_TEXT, 11, 14, RGB_TX);
@@ -1947,7 +1952,7 @@ static uint16_t rgb565(unsigned rgba) {
     return ((rgba >> 16) & 0xf800) | ((rgba >> 13) & 0x7e0) | ((rgba >> 11) & 0x1f);
 }
 
-enum { WATERFALL_FLOOR = 26 };          // about 6 dB (four steps a dB): so much of the noise stays black
+enum { WATERFALL_FLOOR = 34 };          // about 8 dB (four steps a dB): so much of the noise stays black
 // Spectrum line and waterfall, on the original redraw thread.
 static void fall_draw(void) {
     uint8_t rows[HISTORY][CW_SPECTRUM_BINS];

@@ -29,6 +29,8 @@ void cw_image(unsigned image, const uint8_t **pixels, uint32_t *rows, uint32_t *
     uint8_t *to = (uint8_t *)((cw_state_anchor+MARK_AT+31) & ~(uintptr_t)31);
     if (*stride**rows != TX_BYTES && *stride**columns != TX_BYTES) return;
     const uint8_t *from = *pixels;
+    // While receiving with the squelch closed (bit 7 of the box's state): the same picture, the green at 40 %.
+    const unsigned dim = *(volatile uint8_t *)0x204bab84 & 0x80;
     for (unsigned y = 0; y < TX_H; ++y)
         for (unsigned x = 0; x < TX_W; ++x) {
             uint8_t *p = to+(y*TX_W+x)*4;
@@ -37,7 +39,7 @@ void cw_image(unsigned image, const uint8_t **pixels, uint32_t *rows, uint32_t *
                 pair = letter_r[y-3][(x-4)>>1];
                 a = (x & 1 ? pair & 15 : pair >> 4)*17;
             } else if (x == 3 && y-3 < 13) a = 0;       // the T began here
-            p[0] = 0x30; p[1] = 0xdc; p[2] = 0x10; p[3] = a;    // blue, green, red, opacity
+            p[0] = dim ? 0x13 : 0x30; p[1] = dim ? 0x58 : 0xdc; p[2] = dim ? 0x06 : 0x10; p[3] = a;    // blue, green, red, opacity
         }
     for (uintptr_t line = (uintptr_t)to; line < (uintptr_t)to+TX_BYTES; line += 32)
         __asm__ volatile ("mcr p15, 0, %0, c7, c10, 1" :: "r"(line) : "memory");
