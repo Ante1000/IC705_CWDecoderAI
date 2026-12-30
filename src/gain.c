@@ -15,7 +15,7 @@ static unsigned percent(void) {
 
 #include "netui.h"
 extern const uintptr_t cw_state_anchor;
-enum { RULER_PLACE = 759, RULER_Y = 8, RULER_LEFT = 1, RULER_SFI = 17, RULER_RIGHT = 459, RULER_K = 10 };
+enum { RULER_PLACE = 759, RULER_Y = 8, RULER_LEFT = 0, RULER_SFI = 19, RULER_RIGHT = 457, RULER_K = 12 };
 
 // Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
 enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT, OUR_YELLOW, OUR_VIVID };   // grey: 72 % black; bright: Icom's 0x808080 and 35 %
