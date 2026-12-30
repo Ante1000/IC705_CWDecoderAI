@@ -15,7 +15,7 @@ static unsigned percent(void) {
 
 #include "netui.h"
 extern const uintptr_t cw_state_anchor;
-enum { RULER_PLACE = 759, RULER_Y = 8, RULER_LEFT = 0, RULER_SFI = 19, RULER_RIGHT = 457, RULER_K = 12 };
+enum { RULER_PLACE = 759, RULER_Y = 8, RULER_LEFT = 0, RULER_SFI = 17, RULER_RIGHT = 455, RULER_K = 14 };
 
 // Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
 enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT, OUR_YELLOW, OUR_VIVID };   // grey: 72 % black; bright: Icom's 0x808080 and 35 %
@@ -38,9 +38,9 @@ static void label(unsigned place, const char *text, unsigned n, unsigned size, u
 }
 // The frequency ruler: SFI at its left end, K at its right, or why there is none yet (net.h).
 static void ruler_text(unsigned layer, const char *text, unsigned n, unsigned colour, int x) {
-    int16_t at[2] = {x, RULER_Y};
+    int16_t at[2] = {x, U8(0x203e84c9) == 9 ? 11 : RULER_Y};   // the full spectrum's figures sit lower
     ((void (*)(unsigned, uint32_t, const char *, unsigned, unsigned, unsigned, unsigned, const int16_t *, unsigned, unsigned))0x2014277c)
-        (layer, RULER_PLACE, text, n, 1, 9, colour, at, 0, 0);
+        (layer, RULER_PLACE, text, n, 1, 10, colour, at, 0, 0);    // the size of the ruler's figures
 }
 static unsigned digits(const char **s) {
     while (**s == ' ') ++*s;
@@ -55,11 +55,11 @@ void cw_ruler_text(unsigned layer) {
     if (!n && !s->sun_rc) return;               // not asked yet
     const char *fail = s->sun_text;
     unsigned len = digits(&fail);
-    ruler_text(layer, "SFI:", 4, 15, RULER_LEFT);
-    ruler_text(layer, n ? sfi : fail, n ? n : len, n ? OUR_GREEN : OUR_ORANGE, RULER_LEFT+RULER_SFI);
+    ruler_text(layer, "SFI", 3, 15, RULER_LEFT);
+    ruler_text(layer, n ? sfi : fail, n ? n : len, !n || n == 1 || (n == 2 && sfi[0] < '7') ? OUR_ORANGE : OUR_GREEN, RULER_LEFT+RULER_SFI);
     if (!m) return;
     ruler_text(layer, "K:", 2, 15, RULER_RIGHT);
-    ruler_text(layer, k, m, OUR_GREEN, RULER_RIGHT+RULER_K);
+    ruler_text(layer, k, m, m == 1 && k[0] < '3' ? OUR_ORANGE : OUR_GREEN, RULER_RIGHT+RULER_K);
 }
 // Where DV has EMR: SCAN while the radio scans. state: 0x80 and the half of the blinking.
 unsigned cw_scan_sign(uint32_t place, unsigned state) {

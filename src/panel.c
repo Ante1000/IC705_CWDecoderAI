@@ -802,6 +802,8 @@ static __attribute__((noinline)) void netui_poll(uint32_t now) {
             put(e->picked, e->call);
             put(e->picked_name, netui_plain(n->station.name));
             put(e->picked_qth, netui_plain(n->station.qth));
+            if (n->station.name[0]) put(e->name, n->station.name);      // shown at once, not only through the worker
+            if (n->station.qth[0]) put(e->qth, n->station.qth);
             e->pick |= 1 | (n->station.name[0] ? 2 : 0) | (n->station.qth[0] ? 4 : 0);
             unlock(status);
             wake_worker();
@@ -1945,6 +1947,7 @@ static uint16_t rgb565(unsigned rgba) {
     return ((rgba >> 16) & 0xf800) | ((rgba >> 13) & 0x7e0) | ((rgba >> 11) & 0x1f);
 }
 
+enum { WATERFALL_FLOOR = 18 };          // about 4 dB: so much of the noise stays black
 // Spectrum line and waterfall, on the original redraw thread.
 static void fall_draw(void) {
     uint8_t rows[HISTORY][CW_SPECTRUM_BINS];
@@ -1990,7 +1993,10 @@ static void fall_draw(void) {
             canvas[y][x] = fft_color;
         fft_previous = fft_next;
         for (unsigned y = 0; y < history; ++y)
-            canvas[FFT_H+y][x] = waterfall_palette[power_at(rows[y], position)];
+            {
+            unsigned v = power_at(rows[y], position);
+            canvas[FFT_H+y][x] = waterfall_palette[v > WATERFALL_FLOOR ? v-WATERFALL_FLOOR : 0];
+        }
     }
     if (hz) {
         unsigned marker = ((hz-300)*(FFT_W-1)+475)/950;
