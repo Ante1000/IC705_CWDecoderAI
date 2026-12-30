@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.8t2.patch.
+"""Compile src/ and write patch/cwl6.8.8t3.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -42,7 +42,7 @@ def image(stock):
     # Icom's selector table is used from our longer copy: its old place holds the modules OLD.
     MAIN=('.text.sec_mix','.text.sec_feed','.text.sec_turn')     # no room for them in the old table
     SPARE=('.text.cw_function_draw','.text.cw_key_function')     # from panel.c: there is room for them in it
-    area=lambda o,nm:'voice' if o in IN_VOICE or nm.startswith(('.text.netui_','.text.cw_ruler_text','.text.buttons_file')) else 'keyer' if o in IN_KEYER else 'old' if nm in SPARE or o in OLD and nm not in MAIN else 'cw'
+    area=lambda o,nm:'voice' if o in IN_VOICE or nm.startswith(('.text.netui_','.text.cw_ruler_text','.text.buttons_file')) else 'keyer' if o in IN_KEYER or nm.startswith(('.text.cw_ruler_hides','.text.cw_scan_sign')) else 'old' if nm in SPARE or o in OLD and nm not in MAIN else 'cw'
     place=lambda w:''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items if area(o,nm)==w)+' . = ALIGN(4); }\n'
     ld=f'SECTIONS {{ .old {TABLE:#x} : {{\n'+place('old')+f' .keyer {KEYER_AT:#x} : {{\n'+place('keyer')+f' .voice {VOICE_AT:#x} : {{\n'+place('voice')+f' .cw {LO:#x} : {{\n'+place('cw')+' /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
     ld=ld.replace('*(.fix.*) ','')
@@ -68,6 +68,7 @@ def image(stock):
     hook(0x2007f074,'cw_touch_bridge',bl(0x2007f074,0x201086e0));hook(0x2007f10c,'cw_input_bridge',bl(0x2007f10c,0x2007d45c))
     hook(0x2010ff90,'cw_pcm_bridge',h('0040a0e3'));hook(0x20100190,'cw_wl_bridge',h('0000a0e3'));hook(0x2013d58c,'cw_rtx_draw_bridge',stock[0x2013d58c-B:0x2013d590-B])
     w,=struct.unpack('<I',stock[0x2013d58c-B:0x2013d590-B]);assert w&0xfffff000==0xe59f0000 and stock[0x2013d594+(w&0xfff)-B:][:4]==struct.pack('<I',0x20380c98)
+    put(0x2014a394,bl(0x2014a394,sym['cw_ruler_label']),bl(0x2014a394,0x2014277c))       # -2.0 makes room for SFI
     hook(0x200d4fd4,'cw_sim_boot',bl(0x200d4fd4,0x2011e024));hook(0x200878f8,'cw_open_entry',h('0d00a0e3'))
     put(0x2013a7e0,h('1eff2fe1'),struct.pack('<I',0xea000000|((KEYER_AT-0x2013a7e0-8)>>2)&0xffffff))       # no KEYER screen
     put(0x2013a7e4,h('1eff2fe1'),struct.pack('<I',0xea000000|((VOICE_AT-0x2013a7e4-8)>>2)&0xffffff))       # no VOICE TX screen
@@ -206,7 +207,7 @@ def patch(s,m,code,old,keyer,voice):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.8t2.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.8t3.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -221,4 +222,4 @@ if __name__=='__main__':
     m,code,old,keyer,voice=image(stock);info,blob=patch(stock,m,code,old,keyer,voice)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.8t2.patch');print('written: patch/cwl6.8.8t2.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.8t3.patch');print('written: patch/cwl6.8.8t3.patch')

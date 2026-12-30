@@ -511,6 +511,15 @@ cw_ruler_bridge:
 .global cw_net_entry                // the network thread starts here, in ARM state, and returns to RTX
 cw_net_entry:
     ldr pc, =cw_net_thread
+.global cw_ruler_label            @ in place of the call that draws a figure of the ruler
+cw_ruler_label:
+    push {r0-r3, ip, lr}
+    ldr r0, [sp, #36]             @ the fourth word of the caller's stack: where
+    bl cw_ruler_hides
+    cmp r0, #0
+    pop {r0-r3, ip, lr}
+    bxne lr
+    ldr pc, =0x2014277c
 .global cw_ruler_text_bridge        // at the end of the painter of the frequency ruler: its layer at sp+0x68
 cw_ruler_text_bridge:
     ldr r0, [sp, #0x68]
