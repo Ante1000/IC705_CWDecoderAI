@@ -5,7 +5,7 @@ enum { SWR_AT = 0x2dd80, SWR_HIGH = 10800,      // its value at 4 (at 3: 8191, a
        SWR_SURE = 3, SWR_EACH = 20, SWR_HOLD = 1500 };     // readings, 20 ms apart; ms: between dots and words there is no power to measure
 typedef struct { uint32_t at; uint8_t high, shown; } Swr;
 #define swr ((Swr *)(STATE_BASE+SWR_AT))        // two of them: SWR, then ALC
-_Static_assert(GPS_AT+sizeof(GpsTime) <= SWR_AT && SWR_AT+2*sizeof(Swr) <= PAIR_AT, "places in the state");
+_Static_assert(GPS_AT+sizeof(GpsTime) <= SWR_AT && SWR_AT+2*sizeof(Swr) <= SCAN_AT, "places in the state");
 static void warn_poll(Swr *w, unsigned (*meter)(void), unsigned limit, uint32_t now) {
     unsigned level = U8(0x203809a1) & 0x30 ? meter() : 0, shown;          // 0 also without power
     if (level >= limit) {

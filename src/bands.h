@@ -25,10 +25,6 @@ static void set_hz(uint32_t hz) {
     cat(0x2001d71c, bcd, 5);
 }
 
-static void set_filter(unsigned fil) {
-    const uint8_t mode[2] = {U8(0x203e2128) >> 4 == 2 ? 3 : 7, fil};
-    cat(0x2001dbd0, mode, 2);
-}
 
 // The tone being received: what AUTO follows, else the strongest one of the last two seconds.
 static unsigned tone_now(const Session *s) {
@@ -350,14 +346,19 @@ unsigned cw_an_toggle(void) {
     return 1;
 }
 
-// CALL held: CW with FIL1, small spectrum between edges 1, width Auto; NR stays as it is. The decoder then opens as after any change to CW, also if EXIT had closed it.
+// CALL held: the decoder on and off. On: CW with FIL1, small spectrum between edges 1, width Auto; NR stays as it is.
+// It opens also with AUTO DECODER off and after EXIT.
 unsigned cw_call_held(void) {
     static const uint8_t cw[2] = {3, 1};
+    if (cw_state_anchor && session->active) {
+        ext->want_open = 4;
+        return 4;
+    }
     if (lock_band() && register_now() == 3) cw_band_register();     // register 3 is for SSB: CW goes to register 1
     if (U8(VFO_HZ+4) != 0x20) cat(0x2001dbd0, cw, 2);
     small_scope();
     scope_edge();
     if (cw_state_anchor) width_auto(session);
-    if (cw_state_anchor && !session->active) ext->want_open = 2;
+    if (cw_state_anchor) ext->want_open = 3;
     return 4;
 }

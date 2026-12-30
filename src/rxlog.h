@@ -33,7 +33,7 @@ static void log_put(const char *s, unsigned n) {
 // From the decoder.
 static void log_raw(char c, uint32_t at) {
     Pair *p = rxpair;
-    if (!CW_RXLOG || night->logged == SCAN_LOOK) return;      // the noise between stations is not written
+    if (!CW_RXLOG) return;
     if (p->n < RAW) { p->at[p->n] = at; p->raw[p->n++] = c; }
 }
 static void pair_char(char *line, uint16_t *n, unsigned size, char c) {
@@ -44,7 +44,7 @@ static void pair_char(char *line, uint16_t *n, unsigned size, char c) {
     }
     if (*n < size && (c != ' ' || (*n && line[*n-1] != ' '))) line[(*n)++] = c;
 }
-static void log_char(char c) { if (night->logged != SCAN_LOOK) pair_char(rxpair->line_b, &rxpair->b, PAIR_B, c); }
+static void log_char(char c) { pair_char(rxpair->line_b, &rxpair->b, PAIR_B, c); }
 static void log_text(const char *s) { while (*s) log_char(*s++); }
 static void log_line(void) {
     Pair *p = rxpair;
@@ -120,7 +120,7 @@ static void log_store(void) {
     uint32_t now = U32(0x20381e08);
     unsigned got = 0;
     int fd, ok;
-    if (!CW_RXLOG || night->logged == SCAN_CHECK) return;     // off, or not yet known whether this is a station
+    if (!CW_RXLOG) return;
     if (!g->n || U8(0x20380172)-3u >= 2 || (g->failed && now-g->retry_at < 5000)) return;
     if (!g->path[0]) {                      // The radio's clock, in BCD.
         char *p = put(g->path, "C:\\IC-705\\RX_");
@@ -139,46 +139,6 @@ static void log_store(void) {
     if (ok) g->n = g->failed = 0;
 }
 
-// SCAN 80m: what is tried is kept only if it turns out to be a station, under a line with time and frequency.
-static void scan_log(void) {
-    Scan *c = night;
-    Log *g = rxlog;
-    Pair *p = rxpair;
-    unsigned now = c->state;
-    if (now == c->logged) return;
-    if (now == SCAN_CHECK) {
-        const Line *l = window;
-        unsigned words = 0;
-        for (unsigned i = 0; i < l->shown_n; ++i) words += l->shown[i] != ' ' && (!i || l->shown[i-1] == ' ');
-        p->a = p->b = p->n = p->fixed = 0;
-        g->done = words;                            // what the window still shows was heard elsewhere
-        c->mark = g->n;
-        char line[40], *to = put(line, "--- ");
-        for (unsigned i = 4; i < 7; ++i) {          // the radio's clock, UTC, in BCD
-            unsigned b = U8(0x2038079a+i);
-            *to++ = '0'+(b>>4 & 15); *to++ = '0'+(b & 15);
-            *to++ = i < 6 ? ':' : ' ';
-        }
-        static const uint32_t tens[] = {1000000, 100000, 10000, 1000, 100, 10};
-        uint32_t hz = c->found;
-        for (unsigned i = 0; i < 6; ++i) {
-            char d = '0';
-            while (hz >= tens[i]) { hz -= tens[i]; ++d; }
-            if (i == 4) *to++ = '.';
-            *to++ = d;
-        }
-        to = put(to, " kHz ---\r\n");
-        log_put(line, to-line);
-    } else if (c->logged == SCAN_CHECK && now == SCAN_LOOK) {
-        p->a = p->b = p->n = p->fixed = 0;
-        g->n = c->mark;
-    } else if (c->logged == SCAN_STAY) {
-        log_all(window->shown_n);
-        log_put("--- end ---\r\n", 13);
-    } else if (c->logged == SCAN_OFF) log_all(window->shown_n);
-    c->logged = now;
-}
-
 // Worker. closing: the panel has been left.
 static void log_poll(void) {
     Ext *e = ext;
@@ -187,7 +147,6 @@ static void log_poll(void) {
     int closing = e->log_close;
     e->log_close = 0;       // once for each time the panel is left
     if (!CW_RXLOG) { e->tx_log = 0; return; }
-    scan_log();
     // The letters after the read words are those of the first reading: they may still change.
     unsigned read = l->pair && !closing ? l->shown_n > l->tail ? l->shown_n-l->tail : 0 : l->shown_n, words = 0;
     uint32_t sum = 0;

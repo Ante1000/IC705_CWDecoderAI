@@ -8,8 +8,8 @@ enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a7
        GRID_X = 6, GRID_Y = 150, GRID_W = 36, GRID_H = 22, GRID_N = 13, GRID_ROWS = 4,
        SLOTS = 4, SLOT_MS = 500, METER_MOST = 32, IDLE_MS = 1500, OVER_MS = 2200 };
 #include "scan.h"
-// Ext is full: NIGHT SCAN has its own place, after Swr and before PAIR_AT of rxlog.h.
-enum { SCAN_AT = 0x2dd88 };
+// Ext is full: the judgement of SCAN has its own place, after Swr and before PAIR_AT of rxlog.h.
+enum { SCAN_AT = 0x2dd90 };
 _Static_assert(SCAN_AT+sizeof(Scan) <= 0x2de00, "places in the state");
 #define night ((Scan *)(STATE_BASE+SCAN_AT))
 typedef struct {

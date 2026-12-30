@@ -32,6 +32,12 @@ static void label(unsigned place, const char *text, unsigned n, unsigned size, u
     ((void (*)(unsigned, uint32_t, const char *, unsigned, unsigned, unsigned, unsigned, const int16_t *, unsigned, unsigned))0x2014277c)
         (theme == 2 ? 15 : theme == 1 ? 13 : 11, place, text, n, 1, size, colour, at, 0, 0);
 }
+// Where DV has EMR: SCAN while the radio scans. state: 0x80 and the half of the blinking.
+unsigned cw_scan_sign(uint32_t place, unsigned state) {
+    if (!(state & 0x80)) return state;
+    if (!(state & 1)) label(place, "SCAN", 4, 11, OUR_VIVID, -2, U8(0x204bab61) ? 9 : 11);
+    return 0;
+}
 // HI SWR! (bit 7), ALC! (bit 6) or both as one text: a second one would cut off the end of the first.
 static void warning(unsigned place, unsigned high, unsigned size, int x, int y) {
     if (high == 0x80) label(place, "HI SWR!", 7, size, 9, x, y);

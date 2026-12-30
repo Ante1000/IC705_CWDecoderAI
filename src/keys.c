@@ -6,7 +6,8 @@ typedef unsigned (*Action)(void);
 static unsigned key(unsigned original, unsigned pressed, unsigned held) {
     unsigned vfo = U8(0x203e84c0)>>3 & 1;
     if (((unsigned (*)(unsigned))0x20207e10)(vfo) != 2     // not a VFO: memory or call channel
-        || ((unsigned (*)(unsigned))0x2020e308)(vfo)       // scanning: the key stops it
+        || U8(0x203e8546+2*vfo) & 1                         // scanning (programmed scan and others): the key stops it
+        || ((unsigned (*)(unsigned))0x2020e308)(vfo)
         || U8(0x203ebc2b+vfo)                              // DR
         || (U8(0x203809a1) & 0x30))                        // transmitting
         return ((Action)(uintptr_t)original)();

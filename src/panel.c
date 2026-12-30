@@ -19,7 +19,7 @@ enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP
        AF_RIGHT = 118, AF_TOP = 157,
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
        FALL_INTERVAL_MS = 240, FALL_SPECTRA = 6 };
-enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD, TOUCH_WIDE, TOUCH_SCAN };
+enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD, TOUCH_WIDE };
 enum { MIN_LEVEL = 350 };
 enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
 enum { RGB_FFT = 0x5ae7ffff, RGB_TX = (int)0xffaa28ff, RGB_RX = 0x00dc00ff, RGB_SIGN = (int)0xffff00ff };
@@ -459,10 +459,24 @@ static void word_take(void) {
     wake_worker();
 }
 
+// A window or menu of Icom lies on top. Its hit test (0x20108494) asks the same in turn and looks for a field of the
+// main screen only when all say no. The small boxes at the sides are not here: see stock_touch below.
+static int icom_window(void) {
+    static const uint32_t ask[] = {0x200d5f24, 0x200f10e0, 0x200b711c, 0x200ccfe0, 0x200f10c0};
+    for (unsigned i = 0; i < sizeof ask/4; ++i)
+        if (((int (*)(void))ask[i])()) return 1;
+    return ((int (*)(int))0x200478a8)(0) || ((int (*)(int))0x200478a8)(1) || ((int (*)(void))0x200966a0)() == 15 ||
+           U8(0x204021a4) || stock_popup() || U8(0x203807dd);
+}
+
 unsigned cw_lab_touch(void) {
     Session *s = session;
-    if (live_popup() || U8(0x203807dd) != 0)
+    if (icom_window()) {                // the decoder takes no touch; what is down stays Icom's until released
+        s->touch = TOUCH_STOCK;
+        s->blank_touch_polls = 0;
+        ext->press = 0;
         return 0;
+    }
     if (!s->active) {
         s->touch = TOUCH_IDLE;
         s->blank_touch_polls = 0;
@@ -544,14 +558,6 @@ unsigned cw_lab_touch(void) {
             ext->touched[0] = 0;                        // once; the touch goes on towards CLR
             touch_done();
         }
-    } else if (s->touch == TOUCH_SCAN) {
-        if (x < 2+KEY_STEP || x >= 2+KEY_STEP+KEY_W || y < SET_Y || y >= SET_Y+KEY_H) {
-            s->touch = TOUCH_OTHER;
-        } else if (hold_now()-s->hold_started >= NARROW_MS) {   // the key '-' held: the scan on or off
-            s->touch = TOUCH_OTHER;
-            scan_toggle(s);
-            touch_done();
-        }
     } else if (s->touch == TOUCH_BW || s->touch == TOUCH_WIDE) {
         if (x < 2+4*KEY_STEP || y < SET_Y || y >= SET_Y+KEY_H) {
             s->touch = TOUCH_OTHER;
@@ -598,10 +604,6 @@ unsigned cw_lab_touch(void) {
         } else if (x >= SAVE_X-3 && x < SAVE_X+SAVE_W+6 && y >= TITLE_TOP && y < TITLE_TOP+22) {
             accepted = ext->call[0] != 0;
             contact_ask();
-        } else if (!s->own_page && col == 1) {
-            s->touch = TOUCH_SCAN;
-            s->hold_started = hold_now();
-            accepted = 0;
         } else if (s->own_page == PAGE_LOG && browse->view == V_LIST && x >= FALL_X-2 && y >= BTN_Y-1 && y < BTN_Y+22) {
             accepted = browse_touch(6, 0, x);
         } else if (s->own_page == PAGE_LOG && (col < 5 ? col || browse->view : (x < 287 || browse_wide()) && y >= BODY_TOP && y < BODY_BOTTOM-1)) {
@@ -803,10 +805,6 @@ static void qso_poll(Session *s) {
     if (e->io || e->log_close)
         wake_worker();
     scan_poll(s, now);
-    if (night->state && scanset->blink != (now >> 10 & 1)) {        // SCAN blinks: about a second on, a second off
-        scanset->blink = now >> 10 & 1;
-        request_refresh();
-    }
     if (s->active) {
         tx_poll(s);
         uint32_t hz = U32(0x20380714);
@@ -855,7 +853,7 @@ void cw_lab_input(void) {
         int leave = exit || (page != 0 && page != 5) || submenu || !cw_mode();
         // Use the stock live query that feeds the compositor. Its previous frame
         // can still show KEYER/DECODE after the selection callback has closed it.
-        leave |= key == 5 || key == 6 || key == 8 || live_popup();
+        leave |= key == 5 || key == 6 || key == 8 || live_popup() || ext->want_open == 4;     // 4: CALL held again
         if (!leave && !page) {
             int diag_refresh = 0;
             uint32_t now = hold_now();
@@ -873,7 +871,7 @@ void cw_lab_input(void) {
             narrow_off(session);
             ext->editing = ext->press = 0;
             // Back from Icom's CW-KEY SET, opened from the Settings, the decoder returns even with AUTO DECODER off.
-            ext->want_open = U8(0x203e84c9) == CW_KEY_SET ? 3 : !exit;
+            ext->want_open = ext->want_open == 4 ? 0 : U8(0x203e84c9) == CW_KEY_SET ? 3 : !exit;
             ext->log_close = 1;
             ext->cw_hz = U32(0x20380714);
             uint32_t status = lock();
@@ -1427,15 +1425,12 @@ unsigned cw_lab_work(unsigned budget) {
                 int new_row = cw_spectrum_feed(&spectrum->work, s->pcm, levels);
                 unsigned n;
                 int changed_station = 0;
+                if (new_row && night->state) scan_row(night, levels);
                 if (filter_mode == FILTER_AUTO) {
                     unsigned previous = spectrum->pitch;
-                    if (new_row) {
-                        if (night->state) scan_row(night, levels);
-                        track_pitch(spectrum, levels);
-                    }
+                    if (new_row) track_pitch(spectrum, levels);
                     pitch = spectrum->pitch;
                     changed_station = previous && distance(pitch_bin(pitch), pitch_bin(previous)) > 1;
-                    if (night->fresh) { night->fresh = 0; changed_station = 1; }
                     if (changed_station) {
                         clear(&s->decoder, sizeof s->decoder);
                         line_unfinished(window);
@@ -1789,7 +1784,6 @@ void cw_lab_draw(void) {
         const char *text = browse->ask == B_FIND ? "..." : finder->want[0] ? finder->want : "FIND";
         draw_center(text, size_of(text), FALL_X+FFT_W/2, BTN_Y+14, 13, 15);
     } else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 181, 12);
-    if (!wide && night->state && !scanset->blink) draw_line_color("SCAN", 4, FALL_X+FFT_W-27, 181, 10, 0x65);       // a vivid orange of its own
     draw_strip(s);
     if (own) {
         if (own == PAGE_LOG) draw_log(); else draw_my_page();

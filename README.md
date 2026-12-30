@@ -24,7 +24,8 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 - **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
 - Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
-- The bottom row: `< 1 >` (next page), `-` (**held: scan**, see [below](#scan)), the correction level, `MEM1` and `BW`.
+- The bottom row: `< 1 >` (next page), `-` (empty), the correction level, `MEM1` and `BW`.
+- While a menu or window of the radio is open over the decoder, the decoder takes no touch. Beside the small boxes at the sides (`RF GAIN`/`SQL`, `MULTI`) it keeps working.
 
 ### RX window
 | Touch | What it does |
@@ -143,7 +144,7 @@ The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ
 | `MPAD` | band up, 1.8-50 MHz | writes to the memo pad (as before) |
 | `SCAN` | band down, 1.8-50 MHz | scan menu (as before) |
 | `SPEECH/LOCK` | tuning step (the `▼` of the kHz digits) on or off | dial lock (as before) |
-| `CALL/DR` | next of the three band stacking registers | CW mode with `FIL1` and the decoder, small spectrum scope above it in `FIX` mode with `EDGE 1` (`EDGE 4` on 60 m), `Auto` width |
+| `CALL/DR` | next of the three band stacking registers | the decoder on or off. On: CW mode with `FIL1`, small spectrum scope above it in `FIX` mode with `EDGE 1` (`EDGE 4` on 60 m), `Auto` width |
 
 Holding `CALL/DR` replaces a full-screen scope by the small one and switches the small one on if there was none.
 
@@ -173,6 +174,7 @@ How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` tha
 - `VFO A` / `VFO B` are green. In memory mode a touch of this place does nothing; holding it opens the menu. No memory group and number are shown in VFO mode.
 - **Light sensor** right of the `TX`/`RX` sign, in bright orange: the reading of the light sensor on the display board as it is, 0 (dark) to 999. Refreshed every second or so while receiving. The brightness of the screen is not changed by it.
 - **The colon of the clock blinks**, about a second on and a second off, in step with `SCAN`.
+- **The squelch closes only after 1000 ms without a signal**, in every mode, so that it does not click with the keying. A turned dial ends that at once.
 - **Temperature of the power amplifier** left of the battery symbol, for example `29°`, coloured as Icom's `TEMP` bar. The degrees are a straight line fitted to measurements on the radio from 15° to about 25° (±2°). Above 31° a second, flatter line follows the shape of a typical thermistor: that part is not measured, take it as a guide. Green below 44°, orange from 44°, red from 83°, where Icom's `TEMP` bar is blue, plain and underlined. Not shown while Icom's own signs stand in this place.
 - **RF gain is remembered for each amateur band** (160 m to 70 cm) and comes back when you change to that band. It is kept on the SD card; without a card until power-off.
 - **`MULTI` held** goes round: `kHz` → `NR LEV` → `NB LEV` → `FIL` → `kHz`. The signs at the top right are grey. With `NR LEV` or `NB LEV` the knob changes that level (`NB` 0 to 100), and while it turns, an orange sign shows the value alone. Icom's manual notch cannot be on the knob: its place is `FIL`. What the knob turns is kept on the SD card and is there again after power-off. **A turn switches `NR` or `NB` on; turned down to 0 it is switched off.** With `FIL` it goes through `FIL1`, `FIL2`, `FIL3`. While `RIT` or `∆TX` is on, holding clears the offset, as before.
@@ -253,14 +255,12 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 **The clock runs in UTC**, on the screen as well as in the log: `UTC Offset` is always kept at 0:00. When you set the clock by hand, enter UTC.
 
 ### Scan
-**Hold the key `-`** and the radio looks for CW stations by itself, on the band you are on, between the two frequencies of the **scope's `Fixed` `EDGE`** selected for that range. Set them in the scope settings (`M.SCOPE`: `EDGE`). It never transmits.
+The scan is the radio's own: **hold `SCAN`** and pick a programmed scan. Store your CW ranges once in the scan edges `P00`-`P24`. The firmware adds:
 
-- It steps up by 0.8 kHz and starts again at the lower edge. Where it finds a keyed tone, it tunes to it and listens for up to 15 s. It stays only if letters come out: a carrier, static or noise does not keep it.
-- An orange `SCAN` blinks (a second on, a second off) at the right of the small audio waterfall as long as the scan runs; `Auto`, `Lock` or the filter width stay beside it.
-- **`SCAN WAIT`** on page `< 3 >` is how long a station may be silent before it goes on. `EDIT` goes through 1, 2, 3, 5, 10, 15, 30, 60 and 90 s; 30 s as delivered, kept on the SD card.
-- A signal that keeps reading as junk (RTTY, for example) is left after 30 s and passed by for 10 minutes.
-- Turning the VFO, another mode, the `BW` key, transmitting, `EXIT` or holding `-` once more end the scan. An opened menu only holds it up. It is off after power-on.
-- It switches to the wide filter `FIL1` and `BW` `Auto`.
+- **An orange `SCAN` blinks** (a second on, a second off) between `NR` and `AGC` on the status line as long as a scan runs, in every mode. D-STAR uses that place for `EMR` and `BK`.
+- **Only a CW station keeps the scan, while the decoder is open in CW.** When the squelch opens, the decoder listens. If letters come out, it stays. Where nothing is keyed (noise, a carrier), the scan goes on after 3 s; where it is keyed but unreadable or junk (RTTY), after 15 s: the squelch is closed, so that the radio resumes. Nothing is put on the radio's Temporary Skip list.
+- **`SCAN WAIT`** on page `< 3 >` is how long a station that was kept may be silent before the scan goes on; the squelch stays open that long. `EDIT` goes through 1, 2, 3, 5, 10, 15, 30, 60 and 90 s; 30 s as delivered, kept on the SD card.
+- In `SCAN SET` of the radio: `SCAN Resume` `ON`, `Pause Timer` `HOLD` (with a time the radio leaves a station when the time is up), `Resume Timer` 1 s or what you like. Set `SQL` so that the noise does not open it. The `Fine` programmed scan only slows down at a signal.
 
 ### Word lists on the SD card
 Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in Polish, no accented letters):

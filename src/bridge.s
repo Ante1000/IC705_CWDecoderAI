@@ -361,9 +361,32 @@ cw_swr_state_bridge:
     ldr ip, =cw_swr_state
     blx ip
     strb r0, [r8, #0x50]
+    ldrb r0, [r8, #0x58]            @ EMR: SCAN while the radio scans
+    ldr ip, =cw_scan_state
+    blx ip
+    strb r0, [r8, #0x58]
     pop {r4, lr}
     cmp r9, #0
     bx lr
+.global cw_scan_label_bridge        // the state of the place of EMR, about to be drawn
+cw_scan_label_bridge:
+    push {r1, lr}
+    ldr r0, [sp, #8+0x3c]
+    ldrb r1, [sl, #0x58]
+    ldr ip, =cw_scan_sign
+    blx ip
+    pop {r1, pc}
+.global cw_squelch_bridge           // r4: the squelch of receiver r5 as just decided, r8: where it stands
+cw_squelch_bridge:
+    push {r3, lr}
+    mov r0, r4
+    mov r1, r5
+    ldrb r2, [r8, r5]
+    ldr ip, =cw_squelch
+    blx ip
+    mov r4, r0
+    ldrb r0, [r8, r5]
+    pop {r3, pc}
 .global cw_swr_label_bridge         // r4: the place of P.AMP, already cleared
 cw_swr_label_bridge:
     push {r3, lr}

@@ -95,6 +95,8 @@ def image(stock):
     put(0x20163910,bl(0x20163910,sym['cw_register_force_bridge']),bl(0x20163910,0x2015ca64));put(0x2015cbc0,bl(0x2015cbc0,sym['cw_register_bridge']),h('3b01d4e5'))
     put(0x2015daa8,bl(0x2015daa8,sym['cw_nb_bridge']),h('5500dae5'));put(0x2015dd8c,bl(0x2015dd8c,sym['cw_nr_bridge']),h('5900dae5'))
     put(0x200960f8,bl(0x200960f8,sym['cw_swr_state_bridge']),h('000059e3'));put(0x2015d890,bl(0x2015d890,sym['cw_swr_label_bridge']),h('5300d6e5'))
+    # SCAN where DV has EMR, and Icom's squelch: at the end of its routine it may still be held open or be closed.
+    put(0x2015de1c,bl(0x2015de1c,sym['cw_scan_label_bridge']),h('5800dae5'));put(0x200b4884,bl(0x200b4884,sym['cw_squelch_bridge']),h('0500d8e7'))
     put(0x2015d494,struct.pack('<I',0xea000000|((sym['cw_swr_small_bridge']-0x2015d494-8)>>2&0xffffff)),h('a3ffffea'))
     # The place of RFG is wider in every layout, so that the whole of "RF 80%" is cleared. (site of the width, new, Icom's)
     for a,w,was in((0x2031c3da,49,30),(0x2031cb58,43,30),(0x2031cf10,43,30),(0x2031ded0,49,26),(0x2031e64e,49,27),(0x2031ea06,49,27)):
