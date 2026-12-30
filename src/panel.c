@@ -617,6 +617,8 @@ unsigned cw_lab_touch(void) {
                 s->touch = TOUCH_BW;
                 accepted = 0;
             }
+        } else if (!s->own_page && col == 1) {  // QRZ
+            accepted = netui_ask();
         } else if (!s->own_page && col == 2) {  // NO AI > AIF > AIF+AC
             ext->ai = ext->ai > 1 ? 0 : ext->ai+1;
             ext->unsaved = 1;
@@ -789,11 +791,59 @@ void cw_function_draw(unsigned screen, unsigned field, unsigned a, unsigned b, u
     draw(screen, field, on ? "ON" : "OFF", on ? 2 : 3, 1, 14, on ? 9 : 28, at, 1, 0);
 }
 
+// Wi-Fi: start a job when one is due, take the result of the last one.
+static __attribute__((noinline)) void netui_poll(uint32_t now) {
+    NetState *n = netstate;
+    Ext *e = ext;
+    if (n->done) {
+        if (n->done == NET_QRZ && !n->qrz_rc && !differs(e->call, n->call)) {
+            // As a call touched in the text and a name and QTH typed by hand: the worker takes all three.
+            uint32_t status = lock();
+            put(e->picked, e->call);
+            put(e->picked_name, netui_plain(n->station.name));
+            put(e->picked_qth, netui_plain(n->station.qth));
+            e->pick |= 1 | (n->station.name[0] ? 2 : 0) | (n->station.qth[0] ? 4 : 0);
+            unlock(status);
+            wake_worker();
+        }
+        n->done = 0;
+        e->covered = 3;                         // the ruler anew: see cw_ruler_due
+        request_refresh();
+    }
+    if (n->running || U8(0x20380172)-3u >= 2) return;
+    unsigned job = n->wanted ? NET_QRZ : now > NET_FIRST && (int32_t)(now-n->next) >= 0 ? NET_SUN : 0;
+    if (!job) return;
+    if (!net_ready()) {
+        if (job == NET_QRZ) { n->qrz_rc = NET_NO_WIFI; n->wanted = 0; request_refresh(); }
+        return;
+    }
+    n->thread[0] = (uint32_t)(uintptr_t)cw_net_entry;
+    n->thread[1] = 0xe8;                        // as the decoder's own thread
+    n->thread[2] = 1;
+    n->thread[3] = 4096;
+    n->running = job;
+    if (((unsigned (*)(const uint32_t *, void *))0x202d49a1)(n->thread, 0))
+        { if (job == NET_QRZ) n->wanted = 0; }
+    else
+        n->running = 0;                         // the last thread has not quite ended: next time
+}
+
+// The "-" key: ask QRZ about the call in its field.
+static __attribute__((noinline)) unsigned netui_ask(void) {
+    NetState *n = netstate;
+    if (!ext->call[0] || n->wanted || n->running == NET_QRZ) return 0;
+    put(n->call, ext->call);
+    n->qrz_rc = 0;
+    n->wanted = 1;
+    return 1;
+}
+
 static void qso_poll(Session *s) {
     Ext *e = ext;
     uint32_t now = hold_now();
     int cw = cw_mode();
     fn_tx_poll(now);
+    netui_poll(now);
     // Power on: cw_backlight_bridge in bridge.s holds the brightness down for 4 s. Then Icom is asked to send it again.
     if (now-4000 < 300) W8(0x203802d7) = 1;
     // The clock is UTC, set from GPS, from NTP or by hand: Icom's UTC Offset stays at 0:00.
@@ -946,6 +996,16 @@ static void cw_open_panel(void) {
 int cw_menu_decode(void) {
     if (cw_mode() && STATE_BASE)
         cw_open_panel();
+    return 1;
+}
+
+// MENU, the tile in the place of Icom's VOICE (other modes than CW): switch to CW and open the decoder, as CALL held does.
+int cw_menu_voice(void) {
+    if (STATE_BASE) {
+        if (!session->active)
+            cw_call_held();
+        cw_open_panel();
+    }
     return 1;
 }
 
@@ -1856,7 +1916,8 @@ void cw_lab_draw(void) {
         draw_key("DOWN", 4, 3, 15);
     } else {
         draw_key("< 1 >", 5, 0, 15);
-        draw_key("-", 1, 1, 15);
+        const char *qrz = cw_net_key();
+        draw_key(qrz, size_of(qrz), 1, ext->call[0] ? 15 : 6);
         draw_center(ext->more == 2 ? "MEM3" : ext->more ? "MEM2" : "MEM1", 4, 48+3*KEY_STEP, SET_Y+19, 15, 15);
         static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;

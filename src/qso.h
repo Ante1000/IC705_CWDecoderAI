@@ -2,7 +2,7 @@
 #define LINE_LOG
 #include "line.h"
 #include "cwlists.h"
-enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, FILTER_AT = 0x2e800, TEXTS_AT = 0x2eb00, STATE_SIZE = 0x2f000, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, K_FNAME = 10, K_FQTH, K_MEM3, SEND_MS = 400, SLOT_CALL = 12, BUTTONS = 15, TEXT_MOST = 57, EDIT_TOP = 112, PICK_MS = 300, RFG_BANDS = 13, TX_MARK = 0x80,
+enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, FILTER_AT = 0x2e800, TEXTS_AT = 0x2eb00, STATE_SIZE = 0x2f400, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, K_FNAME = 10, K_FQTH, K_MEM3, SEND_MS = 400, SLOT_CALL = 12, BUTTONS = 15, TEXT_MOST = 57, EDIT_TOP = 112, PICK_MS = 300, RFG_BANDS = 13, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 170, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
        IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, IO_RTC = 9, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, SET_ROWS = 4, SET_ROW_H = 14, SET_PAD = 7, MY_LINES = 9, CW_KEY_SET = 156,
        GRID_X = 6, GRID_Y = 150, GRID_W = 36, GRID_H = 22, GRID_N = 13, GRID_ROWS = 4,
@@ -202,6 +202,19 @@ static void fields_of(const Cwq *q, const char **name, const char **qth) {
     }
 }
 
+#include "netui.h"
+#define netstate ((NetState *)(STATE_BASE+NET_AT))
+extern void cw_net_entry(void);
+static unsigned netui_ask(void);
+const char *cw_net_key(void);
+// The radio's font and fields: capitals and ASCII only.
+static const char *netui_plain(char *s) {
+    char *to = s;
+    for (const char *from = s; *from; ++from)
+        if ((uint8_t)*from < 127) *to++ = *from >= 'a' && *from <= 'z' ? *from-32 : *from;
+    *to = 0;
+    return s;
+}
 #include "rxlog.h"
 #include "qsolog.h"
 #include "browse.h"

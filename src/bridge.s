@@ -151,14 +151,14 @@ cw_sim_boot:
     cmp r0, #0xee
     bne 2f
 
-    ldr r0, =0x2f000            @ panel state 6400, then Line (dictionary, text window) and the audio queue
+    ldr r0, =0x2f400            @ panel state 6400, then Line (dictionary, text window) and the audio queue
     ldr ip, =0x20127b0c
     blx ip
     cmp r0, #0
     beq 2f
     mov r5, r0
     mov r1, #0
-    ldr r2, =0x2f000
+    ldr r2, =0x2f400
 3:
     subs r2, r2, #4
     str r1, [r5, r2]
@@ -197,6 +197,9 @@ cw_sim_boot:
 .global cw_open_entry
 cw_open_entry:
     ldr pc, =cw_menu_decode
+.global cw_voice_entry
+cw_voice_entry:
+    ldr pc, =cw_menu_voice
 .global cw_work_entry
 cw_work_entry:
     ldr pc, =cw_lab_work
@@ -505,6 +508,17 @@ cw_ruler_bridge:
     pop {r0-r4, r12, lr}
     ldreq pc, =0x2014b178           @ on to Icom's own comparison
     ldr pc, =0x2014b1ec             @ draw the ruler
+.global cw_net_entry                // the network thread starts here, in ARM state, and returns to RTX
+cw_net_entry:
+    ldr pc, =cw_net_thread
+.global cw_ruler_text_bridge        // at the end of the painter of the frequency ruler: its layer at sp+0x68
+cw_ruler_text_bridge:
+    ldr r0, [sp, #0x68]
+    skip_before_cw_init 1f
+    ldr ip, =cw_ruler_text
+    blx ip                          @ the stack is eight-aligned here
+1:  add sp, sp, #0x6c
+    pop {r4, r5, r6, r7, r8, r9, r10, r11, pc}
 .global cw_usb_place_bridge         // in the same painter: where "USB COM" goes in its widened place
 cw_usb_place_bridge:
     adr r3, 1f

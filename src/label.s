@@ -44,8 +44,8 @@ label:
     mov r0, #0x12
     mov r3, #10
     bx ip
-1:  .ascii "A CWL6.8.8f     "
+1:  .ascii "A CWL6.8.8t1    "
     .byte 0
-2:  .ascii "B CWL6.8.8f     "
+2:  .ascii "B CWL6.8.8t1    "
     .byte 0
 .ltorg

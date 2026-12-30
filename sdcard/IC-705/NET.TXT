@@ -1,0 +1,12 @@
+# Network settings of the radio. KEY=VALUE, one per line, no spaces around =.
+# The password stands here in plain text: do not share this file.
+SOLAR_HOST=www.hamqsl.com
+SOLAR_PATH=/solarxml.php
+# Root certificate in the Wi-Fi unit; empty: the server is not checked.
+SOLAR_CA=
+QRZ_HOST=xmldata.qrz.com
+QRZ_PATH=/xml/current/
+QRZ_USER=
+QRZ_PASS=
+# Empty: the server is not checked - use only in a network you trust, with a password used nowhere else.
+QRZ_CA=

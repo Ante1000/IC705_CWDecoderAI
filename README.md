@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8f** for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t1** (a test version: its Wi-Fi part has not yet run on a radio) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -16,6 +16,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 
 ### Decoder screen
 - For the first 4 s after power on the backlight is at 25 % at most; then your brightness setting applies.
+- In the other modes `MENU` has a tile with the picture of Icom's `DECODE` in the place of `VOICE`: it switches to `CW` and opens this screen.
 - `MENU > KEYER` opens this screen: it takes the place of Icom's `KEYER` screen. Icom's keyer settings (`CW-KEY SET`: paddle, key type, side tone ...) are the last line of page `< 3 >`.
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
 - **The decoder listens to the receiver's intermediate frequency** (12 kHz), with its own band of 250 to 1250 Hz. The radio's filters (`FIL1`-`FIL3`, passband tuning), `NR`, `NB` and the notch do not change what it reads; `RF GAIN`, `P.AMP` and `ATT` do. What you hear is not affected.
@@ -24,7 +25,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 - **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
 - Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
-- The bottom row: `< 1 >` (next page), `-` (empty), the correction level, `MEM1` and `BW`.
+- The bottom row: `< 1 >` (next page), `QRZ`, the correction level, `MEM1` and `BW`.
 - While a menu or window of the radio is open over the decoder, the decoder takes no touch. Beside the small boxes at the sides (`RF GAIN`/`SQL`, `MULTI`) it keeps working.
 
 ### RX window
@@ -258,6 +259,14 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 
 **The clock runs in UTC**, on the screen as well as in the log: `UTC Offset` is always kept at 0:00. When you set the clock by hand, enter UTC.
 
+### Wi-Fi: solar data and QRZ (test)
+Needs the radio joined to your Wi-Fi network and the file `IC-705/NET.TXT` on the card. Nothing is sent without that file.
+
+- **`SFI` and `K`** from [hamqsl.com](https://www.hamqsl.com/solar.html) (data by N0NBH), at the left and right end of the frequency ruler: the names white, the values green. Asked for 20 s after power on and then once an hour; after a failure again in 5 minutes. A failure before the first answer shows `SFI:E` and a number in orange.
+- **The `QRZ` key** asks the [QRZ XML service](https://www.qrz.com/page/current_spec.html) about the call in the call field and puts first name and city into the fields, as if you had typed them. It needs `QRZ_USER` and `QRZ_PASS` in `NET.TXT`; most data needs a QRZ XML subscription. `...` while it asks, `E` and a number after a failure.
+- **Security.** With `QRZ_CA` empty the connection is encrypted but the server is not checked: somebody on the way could pose as QRZ and read your password. Use it only in a network you trust, with a password you use nowhere else.
+- Error numbers: 1 `NET.TXT` or a line of it is missing, 2 server name not found, 3 no socket, 4 no connection, 5 certificate, 6 no answer in time, 7 connection broken, 8 the server refused, 9 nothing found in the answer (also a wrong password or an unknown call), 11 no Wi-Fi.
+
 ### Scan
 The scan is the radio's own: **hold `SCAN`** and pick a programmed scan. The firmware adds:
 
@@ -282,6 +291,8 @@ Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in
 Without a card the decoder and a basic correction still work.
 
 ### Not included
+**Removed from Icom's firmware** to make room: the `KEYER` screen (`M1`-`M8`), and the `VOICE` tile of `MENU` with its screen (`T1`-`T8`, voice recording for transmission and its `TX LEVEL`).
+
 This firmware is Icom's 1.40 plus the functions above. FT8, APRS, SSTV, ACARS and the other additions of BI1BIF's firmware are not in it. You can keep that firmware in the other slot.
 
 ## Rules that protect text already read
@@ -351,22 +362,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.8f.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.8t1.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.8f.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card.
+2. Copy `705E140CWL6.8.8t1.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card. For `SFI`, `K` and `QRZ` also `sdcard/IC-705/NET.TXT`, with your name and password filled in.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8f.dat`.
-5. The start screen shows `A CWL6.8.8f` or `B CWL6.8.8f`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8t1.dat`.
+5. The start screen shows `A CWL6.8.8t1` or `B CWL6.8.8t1`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.8f.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.8t1.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS

@@ -1,0 +1,16 @@
+// Wi-Fi in the radio: SFI and K on the frequency ruler, QRZ under the "-" key. A thread of its own asks, one
+// job at a time; the main loop starts it and takes what it brought. All of it in the panel's memory.
+#include "net.h"
+
+enum { NET_AT = 0x2f000, NET_SUN = 1, NET_QRZ = 2, NET_FIRST = 20000, NET_HOUR = 3600000, NET_AGAIN = 300000 };
+
+typedef struct {
+    uint32_t thread[4];                 // RTX: function, priority, instances, stack
+    volatile uint8_t running, done;     // the job in the thread; the job just finished
+    uint8_t wanted;                     // QRZ asked for by the key
+    int8_t sun_rc, qrz_rc;
+    uint32_t next;                      // when SFI and K are due
+    Solar sun;                          // empty until the first good answer
+    Station station;                    // the last answer, and the QRZ session
+    char call[13];                      // asked about
+} NetState;
