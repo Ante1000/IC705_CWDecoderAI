@@ -483,8 +483,8 @@ static int second_fix(Line *l, int all) {
     }
     for (k = 0; k < lm->outs; ++k) line_put(l, lm->out[k]);
     line_quiet(l);
-    line_keep(l);
     line_over(l);
+    line_keep(l);
     line_rules(l);
     l->view = l->base;
     line_feed(&l->view, l->next, l->next_n);
@@ -558,8 +558,8 @@ static void line_fix(Line *l, int all) {
         l->next_n = lm_read(m, l->blind ? 2 : l->level == FIX_SPACES, all);
         for (k = 0; k < l->next_n; ++k) l->next[k] = m->out[k];
         line_quiet(l);
-        line_keep(l);
         line_over(l);
+        line_keep(l);
         line_rules(l);
         l->view = l->base;
         line_feed(&l->view, l->next, l->next_n);
@@ -589,6 +589,8 @@ static unsigned line_final(const Line *l) {
     while (t && (words < LINE_BACK || letters < LINE_BACK_LETTERS)) letters += m->token[--t].len, ++words;
     // ME A ... : text, or the beginning of noise? What comes next will tell.
     while (t && line_noise(l, m->out+m->token[t-1].at, m->token[t-1].len, 1)) --t;
+    // A call sent as SV9/ LZ3FN or LZ3FN /P is shown as one word: the two parts become final together.
+    while (t && (m->out[m->token[t-1].at+m->token[t-1].len-1] == '/' || (t < m->tokens && m->out[m->token[t].at] == '/'))) --t;
     return t;
 }
 // Forget the final words; their fields stay in base. shown[] is up to date.
@@ -612,8 +614,8 @@ static void line_trim(Line *l) {
     for (k = l->next_n = 0; k < l->lm.outs; ++k) line_put(l, l->lm.out[k]);
     l->cut = cut;
     line_quiet(l);
-    line_keep(l);
     line_over(l);
+    line_keep(l);
     line_rules(l);
     for (k = l->cut; k < l->next_n; ++k) if (l->next[k] != ' ' && (k == l->cut || l->next[k-1] == ' ')) ++words;
     skip = l->shown_n > l->tail ? l->shown_n-l->tail : 0;

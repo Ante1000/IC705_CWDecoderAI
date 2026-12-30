@@ -8,7 +8,7 @@ typedef struct {
     uint32_t thread[4];                 // RTX: function, priority, instances, stack
     volatile uint8_t running, done;     // the job in the thread; the job just finished
     uint8_t wanted;                     // QRZ asked for by the key
-    int8_t sun_rc, qrz_rc;
+    int16_t sun_rc, qrz_rc; char sun_text[6], qrz_text[6];
     uint32_t next;                      // when SFI and K are due
     Solar sun;                          // empty until the first good answer
     Station station;                    // the last answer, and the QRZ session

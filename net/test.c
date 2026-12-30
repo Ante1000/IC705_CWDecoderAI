@@ -78,7 +78,7 @@ int main(void) {
     reset(); replies[0] = "HTTP/1.1 404 No\r\n\r\n"; assert(solar_fetch(&port, &sun) == NET_HTTP);
     reset(); replies[0] = "HTTP/1.1 200 OK\r\n\r\nnothing"; assert(solar_fetch(&port, &sun) == NET_NO_DATA);
     reset(); replies[0] = ""; assert(solar_fetch(&port, &sun) == NET_BROKEN);
-    reset(); conn_rc = -453; assert(qrz_lookup(&port, "SP9SOY", &st) == NET_CERT && !sent[0][0]);      // a certificate is set and does not fit
+    reset(); conn_rc = -453; assert(qrz_lookup(&port, "SP9SOY", &st) == NET_CERT - 16*453 && !sent[0][0]);      // a certificate is set and does not fit
     reset(); card = "QRZ_HOST=a\r\nQRZ_PATH=/\r\n"; memset(&st, 0, sizeof st); assert(qrz_lookup(&port, "X", &st) == NET_NO_CONFIG && !opened);
     reset(); card = "QRZ_HOST=a\r\nQRZ_PATH=/\r\nQRZ_USER=u\r\nQRZ_PASS=p\r\n"; conn_rc = -453; replies[0] = KEY; replies[1] = CALL;
     assert(qrz_lookup(&port, "X", &st) == NET_OK);       // no certificate: the server is not checked

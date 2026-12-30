@@ -53,9 +53,10 @@ void cw_ruler_text(unsigned layer) {
     const char *sfi = s->sun.sfi, *k = s->sun.k;
     unsigned n = digits(&sfi), m = digits(&k);
     if (!n && !s->sun_rc) return;               // not asked yet
-    char fail[3] = {'E', '0'-s->sun_rc, 0};       // -1 to -9
+    const char *fail = s->sun_text;
+    unsigned len = digits(&fail);
     ruler_text(layer, "SFI:", 4, 15, RULER_LEFT);
-    ruler_text(layer, n ? sfi : fail, n ? n : 2, n ? OUR_GREEN : OUR_ORANGE, RULER_LEFT+RULER_SFI);
+    ruler_text(layer, n ? sfi : fail, n ? n : len, n ? OUR_GREEN : OUR_ORANGE, RULER_LEFT+RULER_SFI);
     if (!m) return;
     ruler_text(layer, "K:", 2, 15, RULER_RIGHT);
     ruler_text(layer, k, m, OUR_GREEN, RULER_RIGHT+RULER_K);

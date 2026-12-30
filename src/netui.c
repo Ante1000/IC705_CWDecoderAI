@@ -6,6 +6,18 @@ extern const uintptr_t cw_state_anchor;
 #define netstate ((NetState *)(cw_state_anchor+NET_AT))
 extern const NetPort radio_port;
 
+// "E2": our number (net.h). "C452": the Wi-Fi unit refused the connection with its code -452.
+static void code_text(int rc, char *to) {
+    unsigned e = -rc, v = e >> 4, started = 0;
+    if (v) *to++ = 'C'; else *to++ = 'E', v = e;
+    for (unsigned step = 1000; step; step = step == 1000 ? 100 : step == 100 ? 10 : step == 10) {
+        unsigned d = 0;
+        while (v >= step) v -= step, ++d;
+        if (d || started || step == 1) *to++ = '0'+d, started = 1;
+    }
+    *to = 0;
+}
+
 // The thread. It ends when it returns.
 void cw_net_thread(void) {
     NetState *n = netstate;
@@ -16,6 +28,7 @@ void cw_net_thread(void) {
         if (!rc)
             for (unsigned i = 0; i < sizeof got; ++i) ((char *)&n->sun)[i] = ((const char *)&got)[i];
         n->sun_rc = rc;
+        code_text(rc, n->sun_text);
         n->next = U32(0x20381e08) + (rc ? NET_AGAIN : NET_HOUR);
     } else
         n->qrz_rc = qrz_lookup(&radio_port, n->call, &n->station);
@@ -23,11 +36,11 @@ void cw_net_thread(void) {
     n->running = 0;
 }
 
-// What the "-" key says: QRZ, waiting, or why it failed (the numbers are in net.h).
+// What the "-" key says: QRZ, waiting, or why it failed.
 const char *cw_net_key(void) {
-    static const char names[] = "QRZ\0...\0E1\0 E2\0 E3\0 E4\0 E5\0 E6\0 E7\0 E8\0 E9\0 E?\0 E11";
-    const NetState *n = netstate;
-    if (n->wanted || n->running == NET_QRZ) return names+4;
-    unsigned e = -n->qrz_rc;
-    return !e ? names : names+4+4*(e < 12 ? e : 10);
+    NetState *n = netstate;
+    if (n->wanted || n->running == NET_QRZ) return "...";
+    if (!n->qrz_rc) return "QRZ";
+    code_text(n->qrz_rc, n->qrz_text);
+    return n->qrz_text;
 }

@@ -73,15 +73,18 @@ static int dial(Link *l, const char *host, const char *ca) {
     NetAddr to = {FAMILY, 0xbb01 /* 443 */, ip >> 24 | (ip >> 8 & 0xff00) | (ip << 8 & 0xff0000) | ip << 24};
     if (p->setopt(l->fd, SOCKET_LEVEL, NONBLOCKING, &yes, sizeof yes) ||
         p->setopt(l->fd, SOCKET_LEVEL, SECMETHOD, &method, sizeof method) ||
-        (ca[0] && (p->setopt(l->fd, SOCKET_LEVEL, CA_FILE, ca, length(ca)) ||
-                   p->setopt(l->fd, SOCKET_LEVEL, DOMAIN, host, length(host)))))
+        (ca[0] && p->setopt(l->fd, SOCKET_LEVEL, CA_FILE, ca, length(ca))))
+        return NET_NO_SOCKET;
+    // The server's name goes with the handshake (SNI) also without a certificate: many servers hang up without it.
+    if (p->setopt(l->fd, SOCKET_LEVEL, DOMAIN, host, length(host)) && ca[0])
         return NET_NO_SOCKET;
     for (since = p->now(); pending(rc = p->connect(l->fd, &to, sizeof to));) {
         if (late(p, since)) return NET_TIMEOUT;
         p->sleep(POLL);
     }
     if (rc == UNVERIFIED && !ca[0]) return NET_OK;
-    if (rc < 0) return ca[0] ? NET_CERT : NET_NO_CONNECT;
+    // The unit's own code goes along, times 16: netui.c shows it.
+    if (rc < 0) return (ca[0] ? NET_CERT : NET_NO_CONNECT) + 16*(rc > -2000 ? rc : -2000);
     return NET_OK;
 }
 
