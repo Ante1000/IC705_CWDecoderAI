@@ -262,6 +262,7 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 ### Wi-Fi: solar data and QRZ (test)
 Needs the radio joined to your Wi-Fi network and the file `IC-705/NET.TXT` on the card. Nothing is sent without that file.
 
+- **`RX` box**: dim while the squelch is closed.
 - **`SFI` and `K`** from [hamqsl.com](https://www.hamqsl.com/solar.html) (data by N0NBH), at the left and right end of the frequency ruler, in the size of its figures (Icom's leftmost figure makes room for `SFI`): the names white, the values green, but `SFI` below 70 and `K` above 3 in orange. Asked for 20 s after power on and then once an hour; after a failure again in 5 minutes. A failure before the first answer shows `SFI:E` and a number in orange.
 - **The `QRZ` key** asks the [QRZ XML service](https://www.qrz.com/page/current_spec.html) about the call in the call field and puts first name and city into the fields, as if you had typed them. It needs `QRZ_USER` and `QRZ_PASS` in `NET.TXT`; most data needs a QRZ XML subscription. `...` while it asks, `E` and a number after a failure.
 - **Security.** With `QRZ_CA` empty the connection is encrypted but the server is not checked: somebody on the way could pose as QRZ and read your password. Use it only in a network you trust, with a password you use nowhere else.

@@ -18,15 +18,16 @@ extern const uintptr_t cw_state_anchor;
 enum { RULER_PLACE = 759, RULER_Y = 8, RULER_LEFT = 2, RULER_SFI = 22, RULER_RIGHT = 453, RULER_K = 14 };
 
 // Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
-enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT, OUR_YELLOW, OUR_VIVID };   // grey: 72 % black; bright: Icom's 0x808080 and 35 %
+enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT, OUR_YELLOW, OUR_VIVID, OUR_DIM_GREEN };   // grey: 68 % black; bright: Icom's 0x808080 and 35 %
 _Static_assert(OUR_BRIGHT == 0x63, "cw_bright_bridge");
 unsigned cw_colour(unsigned mode, unsigned colour, uint32_t *rgb) {
     if (colour == OUR_ORANGE) { *rgb = 0xff7d2dff; return 0; }
     if (colour == OUR_GREEN) { *rgb = 0x00dc00ff; return 0; }
-    if (colour == OUR_GREY) { *rgb = 0x474747ff; return 0; }
+    if (colour == OUR_GREY) { *rgb = 0x525252ff; return 0; }
     if (colour == OUR_BRIGHT) { *rgb = 0xacacacff; return 0; }
     if (colour == OUR_YELLOW) { *rgb = 0xffdd00ff; return 0; }
     if (colour == OUR_VIVID) { *rgb = 0xff9a00ff; return 0; }     // SCAN
+    if (colour == OUR_DIM_GREEN) { *rgb = 0x065813ff; return 0; }     // RX, squelch closed: 40 %
     return ((unsigned (*)(unsigned, unsigned, uint32_t *))0x20141c10)(mode, colour, rgb);
 }
 // Text on Icom's main screen, from the left of one of its places.
@@ -84,6 +85,19 @@ static void blank(unsigned layer, int x, int y, int width, int height) {
     uint32_t black;
     ((int (*)(unsigned, unsigned, uint32_t *))0x20141c10)(U8(0x20380cdc), 0, &black);
     ((void (*)(unsigned, const int16_t *, uint32_t))0x2014775c)(layer, rect, black);
+}
+static void fill(unsigned layer, int x, int y, int width, int height, uint32_t rgba) {
+    int16_t rect[4] = {x, y, width, height};
+    ((void (*)(unsigned, const int16_t *, uint32_t))0x2014775c)(layer, rect, rgba);
+}
+// Icom's RX/TX box. With the squelch closed, its picture of RX is drawn over by a dim one of our own.
+void cw_rx_box(unsigned layer, unsigned place, unsigned picture, const int16_t *at) {
+    ((void (*)(unsigned, unsigned, unsigned, const int16_t *))0x201421e8)(layer, place, picture, at);
+    if (!(U8(0x204bab84) & 0x80)) return;
+    fill(layer, 2, 1, 42, 19, 0x000000ff);
+    for (int y = 1; y <= 19; y += 18) fill(layer, 4, y, 38, 1, 0x065813ff);
+    for (int x = 3; x <= 42; x += 39) fill(layer, x, 2, 1, 17, 0x065813ff);
+    label(place, "RX", 2, 18, OUR_DIM_GREEN, 9, 15);
 }
 // Beside the S-meter: "RF 80%" where Icom writes RFG, only while the gain is below 100 %.
 unsigned cw_gain_state(unsigned icom) {

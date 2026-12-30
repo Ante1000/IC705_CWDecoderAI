@@ -384,6 +384,22 @@ cw_scan_label_bridge:
     ldr ip, =cw_scan_sign
     blx ip
     pop {r1, pc}
+.global cw_rx_state_bridge          // r0: the RX/TX state about to be stored at r5
+cw_rx_state_bridge:
+    push {r1-r3, lr}
+    skip_before_cw_init 1f
+    ldr ip, =cw_rx_state
+    blx ip
+1:  strb r0, [r5]
+    pop {r1-r3, pc}
+.global cw_rx_index                  // the painter's picture number: without bit 7
+cw_rx_index:
+    ldrb r4, [r7, #0x28]
+    and r4, r4, #0x7f
+    bx lr
+.global cw_rx_box_bridge
+cw_rx_box_bridge:
+    ldr pc, =cw_rx_box
 .global cw_squelch_bridge           // r4: the squelch of receiver r5 as just decided, r8: where it stands
 cw_squelch_bridge:
     push {r3, lr}

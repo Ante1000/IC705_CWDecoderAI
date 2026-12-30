@@ -17,7 +17,13 @@ static void scan_poll(Session *s, uint32_t now) {
 // Icom's squelch routine, at its end. r: the receiver; 0 is the one heard.
 unsigned cw_squelch(unsigned open, unsigned r, unsigned was) {
     if (!cw_state_anchor || r || U8(0x203809a1) & 0x30) return open;
-    return scan_squelch(night, open, was, U32(0x20380714), U32(0x20381e08));
+    unsigned v = scan_squelch(night, open, was, U32(0x20380714), U32(0x20381e08));
+    night->shut = !v;
+    return v;
+}
+// The state of the RX/TX box as Icom stores it for the painter: bit 7 while receiving with the squelch closed.
+unsigned cw_rx_state(unsigned state) {
+    return cw_state_anchor && night->shut && (state == 1 || state == 4) ? state | 0x80 : state;
 }
 // The state of the place of EMR, which only DV uses: SCAN there while the radio scans.
 unsigned cw_scan_state(unsigned icom) { return cw_state_anchor && night->shown ? night->shown : icom; }

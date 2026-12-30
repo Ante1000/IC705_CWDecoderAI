@@ -18,6 +18,7 @@ typedef struct {
     uint32_t was;                           // tones heard in the last row
     uint32_t dial, since, heard;            // the dial judged; when the state (or its slice) began; last keyed tone
     uint32_t open_at, open_hz;              // the squelch of Icom was last open then and there
+    uint8_t shut;                           // and is closed now: RX is drawn dim
 } Scan;
 // One row of the audio spectrum, 40 ms. Runs on the worker.
 static void scan_row(Scan *c, const uint8_t *levels) {
