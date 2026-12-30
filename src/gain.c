@@ -36,8 +36,7 @@ static void label(unsigned place, const char *text, unsigned n, unsigned size, u
 static void warning(unsigned place, unsigned high, unsigned size, int x, int y) {
     if (high == 0x80) label(place, "HI SWR!", 7, size, 9, x, y);
     else if (high == 0x40) label(place, "ALC!", 4, size, 9, x, y);
-    else if (size == 14) label(place, "HI SWR! ALC!", 12, 14, 9, x, y);
-    else label(place, "SWR!ALC!", 8, 11, 9, x, y);                  // smaller and shorter: the frequency is close
+    else label(place, "HI SWR! ALC!", 12, size, 9, x, y);
 }
 // Black over what is left of a longer text, beyond the place it was written from. rect: x, y, width, height.
 static void blank(unsigned layer, int x, int y, int width, int height) {
@@ -91,10 +90,12 @@ void cw_swr_small(uint32_t place) {
     if (!theme || U8(0x204bab80)) return;
     // Icom has cleared the place of COMP, up to 146.
     blank(theme == 2 ? 15 : 13, 146, 46, wide ? 11 : 34, 13);
-    int x = wide && U8(0x204babab) != 3 ? 0 : 10;                       // clear of F-BKIN
+    unsigned full = U8(0x204babab) == 3, tight = wide && full;          // F-BKIN; with early digits: least room
+    int x = tight ? 7 : wide ? 0 : 10;                                  // clear of F-BKIN
     unsigned high = U8(0x204babac) & 0xc0;
-    if (wide && high == 0xc0) high = 0x80;          // on 144 and 430 MHz there is room for one only
-    if (high) warning(place, high, 13, x, 10);
+    // Both at once: shorter words, and smaller where the digits of 144 and 430 MHz begin early.
+    if (high == 0xc0) label(place, "SWR ALC", 7, tight ? 10 : wide ? 11 : 13, 9, x, 10);
+    else if (high) warning(place, high, tight ? 11 : 13, x, 10);
 }
 // Over the clock and the function indicator beside it.
 void cw_clock_label(void) {
