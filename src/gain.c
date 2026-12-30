@@ -55,10 +55,10 @@ void cw_ruler_text(unsigned layer) {
     if (!n && !s->sun_rc) return;               // not asked yet
     const char *fail = s->sun_text;
     unsigned len = digits(&fail);
-    ruler_text(layer, "SFI:", 4, 15, RULER_LEFT);
+    ruler_text(layer, "SFI:", 4, OUR_BRIGHT, RULER_LEFT);     // names in light grey: they look as thin as the figures
     ruler_text(layer, n ? sfi : fail, n ? n : len, !n || n == 1 || (n == 2 && sfi[0] < '7') ? OUR_ORANGE : OUR_GREEN, RULER_LEFT+RULER_SFI);
     if (!m) return;
-    ruler_text(layer, "K:", 2, 15, RULER_RIGHT);
+    ruler_text(layer, "K:", 2, OUR_BRIGHT, RULER_RIGHT);
     ruler_text(layer, k, m, m == 1 && k[0] > '3' ? OUR_ORANGE : OUR_GREEN, RULER_RIGHT+RULER_K);
 }
 // Icom's leftmost figure (-2.0) would lie under SFI: it is left out while SFI is shown.
