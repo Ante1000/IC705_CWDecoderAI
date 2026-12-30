@@ -236,8 +236,10 @@ static void scope_edge(void) {
 }
 
 // Icom's numbers of the knob's functions; the sign at the top right has the number plus 5. Our FIL borrows Icom's
-// manual notch number and takes sign 21, an empty record that no function of this radio uses.
-enum { KNOB_NB = 6, KNOB_NR = 9, KNOB_NOTCH = 10, SIGN_FIL = 21 };
+// manual notch number and takes sign 21, an empty record that no function of this radio uses. Our SQL takes number
+// 16, which Icom has no function for, and the look of sign 12 (NB DEPTH's).
+enum { KNOB_NB = 6, KNOB_NR = 9, KNOB_NOTCH = 10, KNOB_SQL = 16, SIGN_SQL = 12, SIGN_FIL = 21 };
+enum { SQL_LEVEL = 0x203eb11b };            // Icom's squelch level, 0 to 255
 
 // Which notches Icom has in this mode: 1 automatic (not where a steady tone is the signal, as in CW), 2 manual.
 static unsigned notch_kinds(void) {
@@ -249,9 +251,25 @@ static int filter_fits(void) {
     unsigned mode = U8(VFO_HZ+4) >> 4;
     return mode != 8 && mode != 10;
 }
-static unsigned knob_own(void) { return U8(0x203e8503) && U8(0x203e8504) == KNOB_NOTCH; }
+static unsigned knob_own(void) {            // FIL or SQL: what Icom itself must not turn
+    return U8(0x203e8503) && (U8(0x203e8504) == KNOB_NOTCH || U8(0x203e8504) == KNOB_SQL);
+}
+static unsigned byte_percent(unsigned n) { return (n*100 + 1 + (n*100 >> 8)) >> 8; }   // n*100/255, no division
+static unsigned offset_on(unsigned side) {  // RIT or dTX
+    return ((unsigned (*)(unsigned))0x2002ee0c)(side) || ((unsigned (*)(unsigned))0x2002e8e0)(side);
+}
+static void knob_set(unsigned to) {
+    *(volatile uint8_t *)0x203e8504 = to;
+    *(volatile uint8_t *)0x203e8503 = 1;
+    *(volatile uint8_t *)0x2038071f = 0;                // no value shown from before
+    *(volatile uint8_t *)0x203806f7 |= 0x40;            // the screen is to be updated
+}
+// The scan starts: the knob takes the squelch and keeps it. With RIT or dTX on and nothing assigned it stays theirs.
+static void knob_to_sql(void) {
+    if (U8(0x203e8503) || !offset_on(U8(0x203e84c0)>>3 & 1)) knob_set(KNOB_SQL);
+}
 
-// MULTI held goes round: kHz, NR level, NB level, FIL. With RIT or dTX Icom's own stays: the offset is cleared.
+// MULTI held goes round: kHz, NR level, NB level, FIL, SQL. With RIT or dTX Icom's own stays: the offset is cleared.
 // Any other function assigned to the knob is taken back, as Icom does.
 unsigned cw_knob_held(void) {
     unsigned side = U8(0x203e84c0)>>3 & 1, to = 0;
@@ -259,44 +277,57 @@ unsigned cw_knob_held(void) {
         unsigned now = U8(0x203e8504);
         if (now == KNOB_NR) to = KNOB_NB;
         else if (now == KNOB_NB && cw_state_anchor && filter_fits()) to = KNOB_NOTCH;
-    } else if (!((unsigned (*)(unsigned))0x2002ee0c)(side) && !((unsigned (*)(unsigned))0x2002e8e0)(side))
+        else if (now == KNOB_NB || now == KNOB_NOTCH) to = KNOB_SQL;
+    } else if (!offset_on(side))
         to = KNOB_NR;
     if (!to) return ((unsigned (*)(void))0x2008313c)();
-    *(volatile uint8_t *)0x203e8504 = to;
-    *(volatile uint8_t *)0x203e8503 = 1;
-    *(volatile uint8_t *)0x2038071f = 0;                // no value shown from before
-    *(volatile uint8_t *)0x203806f7 |= 0x40;            // the screen is to be updated
+    knob_set(to);
     return 1;
 }
 
-// A value is shown (or not) on the screen: for FIL it also says which, so that a change is drawn.
+// A value is shown (or not) on the screen: for FIL and SQL it also says which, so that a change is drawn.
 unsigned cw_knob_popup(unsigned visible) {
     if (!knob_own()) return visible;
-    *(volatile uint8_t *)0x204bab9c = SIGN_FIL;                         // the sign's number in the screen's state
-    return visible ? 2 + (U8(VFO_HZ+4) & 15) : 0;
+    unsigned sql = U8(0x203e8504) == KNOB_SQL;
+    *(volatile uint8_t *)0x204bab9c = sql ? SIGN_SQL : SIGN_FIL;        // the sign's number in the screen's state
+    return visible ? 2 + (sql ? byte_percent(U8(SQL_LEVEL)) : U8(VFO_HZ+4) & 15) : 0;
 }
 
-// What stands on the sign: its name FIL, or while a value is shown the value alone. NB is 0..100 as Icom counts it.
-unsigned cw_knob_value(const uint8_t *screen, char *out) {
-    if (screen[0x40] == SIGN_FIL) {
-        unsigned shown = screen[0x42];
+// What stands on the sign: its name FIL or SQL, or while a value is shown the value alone. NB is 0..100 as Icom
+// counts it. Returned: the text in the low half, its length in the high one.
+#define SIGN_TEXT(p, n) ((uint64_t)(n) << 32 | (uint32_t)(uintptr_t)(p))
+uint64_t cw_knob_value(const uint8_t *screen, char *out, const char *text, unsigned length) {
+    unsigned sign = screen[0x40], shown = screen[0x42], n = screen[0x44];
+    if (sign == SIGN_FIL) {
         out[0] = 'F'; out[1] = 'I'; out[2] = 'L';
         out[3] = shown ? '1' + shown - 2 : 0;
-        out[4] = 0;
-        return shown ? 4 : 3;
+        if (shown) return SIGN_TEXT(out, 4);
+        return SIGN_TEXT("FIL", 3);
     }
-    unsigned n = screen[0x44];
-    if (screen[0x40] == KNOB_NB+5) n = (n*100 + 1 + (n*100 >> 8)) >> 8;    // n*100/255, without a division routine
-    unsigned length = n > 99 ? 3 : n > 9 ? 2 : 1;
-    out[length] = 0;
+    if (sign == SIGN_SQL) {
+        if (U8(0x203e8504) != KNOB_SQL) return SIGN_TEXT(text, length);     // NB DEPTH, on Icom's own knob
+        if (!shown) return SIGN_TEXT("SQL", 3);
+        n = shown - 2;
+    } else if (sign == KNOB_NB+5) n = byte_percent(n);
+    length = n > 99 ? 3 : n > 9 ? 2 : 1;
     for (unsigned i = length; i--; n = n*205 >> 11)                        // n/10
         out[i] = '0' + n - 10*(n*205 >> 11);
-    return length;
+    return SIGN_TEXT(out, length);
 }
 
 // The knob turned its assigned function: NR and NB come on with it and go off at 0; FIL goes one filter a step
-// and stops at FIL1 and FIL3.
+// and stops at FIL1 and FIL3; SQL moves by one per cent a step.
 unsigned cw_knob_turn(unsigned direction, unsigned steps) {
+    if (knob_own() && U8(0x203e8504) == KNOB_SQL) {
+        unsigned was = byte_percent(U8(SQL_LEVEL));
+        unsigned to = direction ? was + steps : was > steps ? was - steps : 0;
+        if (to > 100) to = 100;
+        unsigned n = (to*653 + 255) >> 8;                                   // to*255/100, rounded up
+        *(volatile uint8_t *)SQL_LEVEL = n > 255 ? 255 : n;
+        ((void (*)(void))0x200b48f0)();                                     // Icom's squelch thresholds
+        ((void (*)(void))0x200b6c24)();                                     // as after its own change of a level
+        return 1;
+    }
     if (knob_own()) {
         unsigned to = (U8(VFO_HZ+4) & 15) + (direction ? 1 : -1);
         if (!filter_fits() || to > 2) return 0;

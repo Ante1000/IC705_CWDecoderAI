@@ -1,12 +1,12 @@
 // SCAN: the radio's own scan (SCAN, held) stops where the squelch opens, on anything. While it runs and the decoder
-// reads, it is told apart here whether that is a CW station. CHECK: letters have to come out of it. KEEP: the squelch
-// stays open until no keyed tone has been heard for SCAN WAIT. DROP: the squelch is closed, so that the scan goes on.
+// reads, it is told apart here whether that is a CW station. CHECK: letters have to come out of it. KEEP: the radio's
+// own timers (SCAN SET) decide when the scan goes on. DROP: the squelch is closed, so that the scan goes on.
 #ifndef SCAN_H
 #define SCAN_H
 #include <stdint.h>
 
 enum { SCAN_IDLE, SCAN_CHECK, SCAN_KEEP, SCAN_DROP };
-enum { SCAN_VERIFY = 15000, SCAN_EARLY = 3000, SCAN_SLICE = 3000, SCAN_PASS = 8000, SCAN_WAIT = 30,   // ms; s
+enum { SCAN_VERIFY = 15000, SCAN_EARLY = 3000, SCAN_SLICE = 3000, SCAN_PASS = 8000, SCAN_SILENT = 15000,   // ms
        SCAN_ABOVE = 40, SCAN_MIN = 60,      // levels, 12 to a doubling of power: a tone stands 10 dB above the others
        SCAN_EDGES = 3, SCAN_LETTERS = 6, SCAN_BINS = 20,
        SCAN_WIDE = 7,           // more tones than this at once: a crash of static, not a station
@@ -19,16 +19,6 @@ typedef struct {
     uint32_t dial, since, heard;            // the dial judged; when the state (or its slice) began; last keyed tone
     uint32_t open_at, open_hz;              // the squelch of Icom was last open then and there
 } Scan;
-// Apart from Scan: SCAN WAIT in seconds (0: SCAN_WAIT), kept with the settings.
-typedef struct { uint8_t wait; } ScanSet;
-#ifdef __arm__
-extern const uintptr_t cw_state_anchor;
-#define scanset ((ScanSet *)(cw_state_anchor+0x2dd20))
-#else
-static ScanSet scanset_sim;
-#define scanset (&scanset_sim)
-#endif
-
 // One row of the audio spectrum, 40 ms. Runs on the worker.
 static void scan_row(Scan *c, const uint8_t *levels) {
     uint8_t order[SCAN_BINS];
@@ -83,7 +73,7 @@ static void scan_to(Scan *c, unsigned state, uint32_t now) {
 }
 
 // From the main task, often. running: the radio scans and the decoder reads. open: the squelch.
-static void scan_judge(Scan *c, int running, int open, uint32_t dial, uint32_t now, unsigned wait) {
+static void scan_judge(Scan *c, int running, int open, uint32_t dial, uint32_t now) {
     if (!running || dial != c->dial) {
         c->dial = dial;
         scan_to(c, SCAN_IDLE, now);
@@ -98,6 +88,8 @@ static void scan_judge(Scan *c, int running, int open, uint32_t dial, uint32_t n
         else if (in > SCAN_VERIFY || (in > SCAN_EARLY && !c->good && !scan_keyed(c, SCAN_EDGES))) scan_to(c, SCAN_DROP, now);
     } else if (c->state == SCAN_DROP) {
         if (in > SCAN_PASS) scan_to(c, SCAN_IDLE, now);         // the scan did not leave (its timer HOLD): look again
+    } else if (!open) {
+        scan_to(c, SCAN_IDLE, now);
     } else {
         if (in >= SCAN_SLICE) {
             if (scan_keyed(c, 2)) c->heard = now;
@@ -108,7 +100,7 @@ static void scan_judge(Scan *c, int running, int open, uint32_t dial, uint32_t n
                 else c->slices = c->good = c->bad = 0;
             }
         }
-        if (now-c->heard > 1000u*wait) scan_to(c, SCAN_DROP, now);
+        if (now-c->heard > SCAN_SILENT) scan_to(c, SCAN_DROP, now);    // open, but nothing is keyed any more
     }
 }
 
@@ -116,7 +108,6 @@ static void scan_judge(Scan *c, int running, int open, uint32_t dial, uint32_t n
 // 1000 ms without a signal, so that it does not click; a turned dial ends that at once. While transmitting: Icom's.
 static unsigned scan_squelch(Scan *c, unsigned open, unsigned was, uint32_t dial, uint32_t now) {
     if (c->state == SCAN_DROP) return 0;
-    if (c->state == SCAN_KEEP) return 1;
     if (open) {
         c->open_at = now;
         c->open_hz = dial;

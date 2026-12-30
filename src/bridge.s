@@ -521,9 +521,10 @@ cw_clock_dot_bridge:
     ldrb r3, [r4, #0x42]
     cmp r3, #0
     beq 1f
-    cmp r0, #11                 @ a value of NB, NR or FIL: the orange picture of RF PWR carries it
+    cmp r0, #11                 @ a value of NB, NR, FIL or SQL: the orange picture of RF PWR carries it
     cmpne r0, #14
     cmpne r0, #21
+    cmpne r0, #12
     beq 2f
     b 1f
 2:  mov r0, #5
@@ -532,7 +533,14 @@ cw_clock_dot_bridge:
 cw_popup_bridge:
     ldrb r0, [r4, #0x42]
     ldrb ip, [r4, #0x40]
-    cmp ip, #11
+    cmp ip, #12                 @ SQL, unless it is NB DEPTH itself
+    bne 1f
+    ldr ip, =0x203e8504
+    ldrb ip, [ip]
+    cmp ip, #16
+    moveq r0, #0
+    bx lr
+1:  cmp ip, #11
     cmpne ip, #14
     cmpne ip, #21
     moveq r0, #0                @ not for NB, NR and FIL
@@ -541,7 +549,8 @@ cw_popup_bridge:
 cw_badge_text_bridge:
     ldr r2, [sp, #0x20]
     ldrb ip, [r5, #0x40]
-    cmp ip, #21                 @ FIL: its name too is ours
+    cmp ip, #21                 @ FIL and SQL: their names too are ours
+    cmpne ip, #12
     beq 1f
     ldrb ip, [r5, #0x42]
     cmp ip, #0
@@ -553,10 +562,10 @@ cw_badge_text_bridge:
 1:  push {r0, r1, r4, lr}
     mov r0, r5
     add r1, sp, #16+0x1c        @ a word of the painter's frame that is no longer read
-    ldr ip, =cw_knob_value
+    ldr ip, =cw_knob_value      @ r2 and r3 as they stand are its third and fourth argument
     blx ip
-    mov r3, r0
-    add r2, sp, #16+0x1c
+    mov r2, r0
+    mov r3, r1
     pop {r0, r1, r4, pc}
 .global cw_knob_state_bridge        // r0: a value is shown, r1: the screen's state
 cw_knob_state_bridge:

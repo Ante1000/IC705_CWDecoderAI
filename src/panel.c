@@ -291,13 +291,7 @@ static int my_touch(unsigned col, unsigned y) {
         else if (e->row == 4) e->auto_on ^= 1;
         else if (e->row == 5) e->follow ^= 1;
         else if (e->row == 6) do e->rx_min = e->rx_min == sizeof rx_mins-1 ? 0 : e->rx_min+1; while (!rx_limits_fit());
-        else if (e->row == 8) {       // SCAN WAIT: the next of the list
-            static const uint8_t waits[] = {1, 2, 3, 5, 10, 15, 30, 60, 90};
-            unsigned now = scanset->wait ? scanset->wait : SCAN_WAIT, i = 0;
-            while (i < sizeof waits && waits[i] <= now) ++i;
-            scanset->wait = waits[i == sizeof waits ? 0 : i];
-        }
-        else if (e->row == 9) {
+        else if (e->row == 8) {
             ((void (*)(unsigned))0x2008014c)(CW_KEY_SET);       // Icom's own list: key type, paddle, side tone ...
             return 1;
         }
@@ -1289,13 +1283,7 @@ static void settings_file(void) {
             *p++ = v ? "0123456789ABCDEF"[(v-1) >> 4] : '-';
             *p++ = v ? "0123456789ABCDEF"[(v-1) & 15] : '-';
         }
-        p = put(p, "\r\nWAIT=");
-        {
-            unsigned v = scanset->wait ? scanset->wait : SCAN_WAIT;
-            unsigned tens = v*205 >> 11;            // v/10, for v below 100
-            *p++ = '0'+tens;
-            *p++ = '0'+v-10*tens;
-        }
+        p = put(p, "\r\nWAIT=0");         // no longer a setting
         p = put(p, "\r\nKNOB=");
         {
             unsigned tens = e->knob*205 >> 11;
@@ -1327,11 +1315,7 @@ static void settings_file(void) {
     for (unsigned i = 0; i < 14; ++i) {
         while (*p && *p != '=') ++p;
         if (!*p++) break;
-        if (i == 12) {              // WAIT: two digits
-            unsigned v = (p[0]-'0')*10u + (p[1]-'0');
-            if (p[0]-'0' < 10u && p[1]-'0' < 10u && v) scanset->wait = v;
-            continue;
-        }
+        if (i == 12) continue;
         if (i == 13) {              // KNOB: two digits
             unsigned v = (p[0]-'0')*10u + (p[1]-'0');
             if (p[0]-'0' < 10u && p[1]-'0' < 10u) {
@@ -1651,19 +1635,18 @@ static void draw_buttons(void) {
 }
 
 static void draw_my_page(void) {
-    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0SCAN WAIT\0   CW-KEY SET";
+    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0CW-KEY SET";
     const Ext *e = ext;
-    char mine[12], wait[] = "   s", low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
+    char mine[12], low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
     meter[12] = '0'+s_unit(e->calm/16, 1);
     digits(meter+18, e->calm/16);
-    digits(wait+2, scanset->wait ? scanset->wait : SCAN_WAIT);
     digits(low+2, rx_mins[e->rx_min]);
     digits(high+2, rx_maxs[e->rx_max]);
     const char *const values[] = {my_call(mine) ? mine : "- (SET > My Station)", e->my_name, e->my_qth,
                                   e->rst_fixed ? "599" : meter, e->auto_on ? "ON (CW)" : "OFF",
                                   e->follow ? "AS RECEIVED" : "KEY SPEED",
                                   e->rx_min ? low : "Auto", e->rx_max ? high : "Auto",
-                                  wait, "OPEN"};
+                                  "OPEN"};
     for (unsigned i = 0, first = e->top; i < SET_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
         draw_line(label, size_of(label), 9, BODY_TOP+SET_PAD+11+SET_ROW_H*i, 12);
@@ -1735,7 +1718,7 @@ static void draw_log_keys(void) {
 
 static void draw_edit(void) {
     const Ext *e = ext;
-    static const char btn_names[] = "MY NAME\0   MY QTH\0    ?\0         FIND CALL\0 CALL\0      NAME\0      QTH\0       ?\0         ?\0         WAIT 1-99 s";
+    static const char btn_names[] = "MY NAME\0   MY QTH\0    ?\0         FIND CALL\0 CALL\0      NAME\0      QTH\0       ?\0         ?";
     char number[3];
     const char *title = e->editing == EDIT_LOG ? field_name[browse->field] : e->editing == EDIT_BTN ?
         button_name(e->edit_slot, number) : btn_names+11*(e->editing-1);

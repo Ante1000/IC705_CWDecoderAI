@@ -26,7 +26,27 @@ unsigned cw_an_held(void);
 static int notch_fits(void) { return cw_an_state(0) != 0; }
 #define FN(f) (unsigned)(uintptr_t)(f)
 unsigned cw_key_mpad(void) { return key(0x20084a00, FN(cw_band_up), 0x2008485c); }
-unsigned cw_key_scan(void) { return key(0x200e8114, FN(cw_band_down), 0x200e7cf0); }
+// SCAN held: the Fixed edges of the spectrum in use for the dial go into the program scan edge P00, named EDGE 1, 2 ...
+// (what was in P00 is replaced); then Icom's scan menu opens. CI-V 27 1E: for each of 17 frequency ranges four
+// pairs of Hz, and in 203e8507+range the number of the Edge in use.
+static unsigned cw_scan_held(void) {
+    static const uint16_t from[17] = {0, 16, 20, 60, 80, 110, 150, 200, 220, 260, 300, 450, 600, 748, 1080, 1370, 4000};
+    uint32_t dial = *(volatile uint32_t *)0x20380714, edge[2] = {0, 0};
+    unsigned r = 16;
+    while (r && dial < from[r]*100000u) --r;
+    unsigned used = U8(0x203e8507+r) & 3;                   // the number of the Edge, from 0
+    const volatile uint8_t *p = (const volatile uint8_t *)(0x203eaec3u + r*32 + used*8);
+    uint8_t record[27] __attribute__((aligned(4)));         // low, high, three bytes, the name
+    for (unsigned i = 0; i < 8; ++i) edge[i >> 2] |= (uint32_t)(record[i] = p[i]) << 8*(i & 3);
+    for (unsigned i = 11; i < sizeof record; ++i) record[i] = i < 16 ? "EDGE "[i-11] : ' ';
+    record[16] = '1' + used;
+    record[8] = record[10] = 0xff;
+    record[9] = 0;
+    if (edge[0] >= 30000 && edge[0] < edge[1] && edge[1] <= 470000000)
+        ((void (*)(unsigned, const void *))0x200e9b70)(0, record);      // Icom's own store of a scan edge
+    return ((Action)(uintptr_t)0x200e7cf0)();
+}
+unsigned cw_key_scan(void) { return key(0x200e8114, FN(cw_band_down), FN(cw_scan_held)); }
 unsigned cw_key_call(void) { return key(0x20083f14, FN(cw_band_register), FN(cw_call_held)); }
 
 // MAIN DIAL Auto TS. Icom's own measurement calls the dial fast only from 585 steps a second, kept up for a second: no hand

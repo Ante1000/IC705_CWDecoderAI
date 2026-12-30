@@ -124,7 +124,7 @@ def image(stock):
     put(0x202e2e44,struct.pack('<I',sym['cw_key_vfo']|1),struct.pack('<I',0x200838f8))
     put(0x202e2dd4,struct.pack('<I',sym['cw_key_clock']|1),struct.pack('<I',0x20088bac))
     put(0x2008417c,struct.pack('<I',sym['cw_knob_held']|1),struct.pack('<I',0x2008313c))
-    for a in(0x203198a4,0x203198c8,0x2031991c): put(a,struct.pack('<I',1),struct.pack('<I',2))
+    for a in(0x203198a4,0x203198b0,0x203198c8,0x2031991c): put(a,struct.pack('<I',1),struct.pack('<I',2))
     put(0x20047448,bl(0x20047448,sym['cw_knob_turn_bridge']),bl(0x20047448,0x200b7c70))
     put(0x200951d0,bl(0x200951d0,sym['cw_knob_state_bridge']),h('4200c1e5'))
     put(0x2015c7d4,bl(0x2015c7d4,sym['cw_popup_bridge']),h('4200d4e5'));put(0x2015c0e0,bl(0x2015c0e0,sym['cw_badge_text_bridge']),h('20209de5'))
