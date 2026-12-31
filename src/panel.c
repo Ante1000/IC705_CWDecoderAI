@@ -19,7 +19,8 @@ enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP
        AF_RIGHT = 118, AF_TOP = 157,
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
        FALL_INTERVAL_MS = 240, FALL_SPECTRA = 6 };
-enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD, TOUCH_WIDE };
+enum { WLAN_ON = 0x203eb18e };                   // Icom's setting byte
+enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD, TOUCH_WIDE, TOUCH_QRZ };
 enum { MIN_LEVEL = 350 };
 enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
 enum { RGB_FFT = 0x5ae7ffff, RGB_TX = (int)0xffaa28ff, RGB_RX = 0x00dc00ff, RGB_SIGN = (int)0xffff00ff };
@@ -493,6 +494,10 @@ unsigned cw_lab_touch(void) {
             end_hold_touch(s, 0);           // a short touch of the received text: HOLD on or off
             ((void (*)(unsigned))0x2007d3e0)(1);
         }
+        if (s->touch == TOUCH_QRZ && netui_ask()) {         // released before 1 s: ask
+            ((void (*)(unsigned))0x2007d3e0)(1);
+            request_refresh();
+        }
         if (s->touch == TOUCH_BW) {
             if (!ext->narrow) next_width(s);
             else {
@@ -551,6 +556,15 @@ unsigned cw_lab_touch(void) {
         } else if (ext->touched[0] && hold_now()-ext->press_at >= PICK_MS) {
             word_take();
             ext->touched[0] = 0;                        // once; the touch goes on towards CLR
+            touch_done();
+        }
+    } else if (s->touch == TOUCH_QRZ) {
+        if (x < 2+KEY_STEP || x >= 2+2*KEY_STEP || y < SET_Y || y >= SET_Y+KEY_H) {
+            s->touch = TOUCH_OTHER;
+        } else if (hold_elapsed(s->hold_started)) {             // held for 1 s: Wi-Fi on or off
+            s->touch = TOUCH_OTHER;
+            *(volatile uint8_t *)WLAN_ON ^= 1;                  // as SET > WLAN Set > WLAN does it
+            ((void (*)(void))0x200fdf74)();
             touch_done();
         }
     } else if (s->touch == TOUCH_BW || s->touch == TOUCH_WIDE) {
@@ -618,8 +632,10 @@ unsigned cw_lab_touch(void) {
                 s->touch = TOUCH_BW;
                 accepted = 0;
             }
-        } else if (!s->own_page && col == 1) {  // QRZ
-            accepted = netui_ask();
+        } else if (!s->own_page && col == 1) {  // QRZ: short = ask, 1 s = Wi-Fi on or off
+            s->hold_started = hold_now();
+            s->touch = TOUCH_QRZ;
+            accepted = 0;
         } else if (!s->own_page && col == 2) {  // NO AI > AIF > AIF+AC
             ext->ai = ext->ai > 1 ? 0 : ext->ai+1;
             ext->unsaved = 1;
@@ -1876,7 +1892,14 @@ void cw_lab_draw(void) {
     if (find_shown()) {
         const char *text = browse->ask == B_FIND ? "..." : finder->want[0] ? finder->want : "FIND";
         draw_center(text, size_of(text), FALL_X+FFT_W/2, BTN_Y+14, 13, 15);
-    } else if (!wide) draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 181, 12);
+    } else if (!wide) {
+        draw_line(ext->narrow ? "Narrow" : filter_mode == FILTER_FIX ? width : filter_mode == FILTER_AUTO ? finder->locked ? "Lock" : "Auto" : "Wide", ext->narrow ? 6 : 4, 387, 181, 12);
+        if (!ext->narrow && filter_mode == FILTER_FIX) {        // "700 Hz", half a space between
+            unsigned end = 387*64;
+            for (unsigned i = 0; i < 4; ++i) end += receive_advance(width[i])*12/15u;
+            draw_line("Hz", 2, (end >> 6)+3, 181, 12);
+        }
+    }
     draw_strip(s);
     if (own) {
         if (own == PAGE_LOG) draw_log(); else draw_my_page();
@@ -1925,7 +1948,7 @@ void cw_lab_draw(void) {
     } else {
         draw_key("< 1 >", 5, 0, 15);
         const char *qrz = cw_net_key();
-        draw_key(qrz, size_of(qrz), 1, ext->call[0] ? 15 : 6);
+        draw_center(qrz, size_of(qrz), 48+KEY_STEP, SET_Y+19, 15, U8(WLAN_ON) ? 15 : 6);     // grey: Wi-Fi off
         draw_center(ext->more == 2 ? "MEM3" : ext->more ? "MEM2" : "MEM1", 4, 48+3*KEY_STEP, SET_Y+19, 15, 15);
         static const char levels[] = "NO AI\0        AIF\0          AIF+AC";
         const char *name = levels+14*ext->ai;
