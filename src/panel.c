@@ -19,7 +19,7 @@ enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP
        AF_RIGHT = 118, AF_TOP = 157,
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
        FALL_INTERVAL_MS = 240, FALL_SPECTRA = 6 };
-enum { WLAN_ON = 0x203eb18e };                   // Icom's setting byte
+enum { WLAN_ON = 0x203eaae2 };                   // Icom's setting WLAN ON/OFF (0x203eb18e is Connection Type)
 enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD, TOUCH_WIDE, TOUCH_QRZ };
 enum { MIN_LEVEL = 350 };
 enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
@@ -98,6 +98,15 @@ static inline void unlock(uint32_t status) {
 
 static int cw_mode(void) {
     return U8(0x203e2128) >> 5 == 1;  // mode nibble 2 or 3 (CW, CW-R on VFO A)
+}
+
+static void wifi_toggle(void) {                  // as SET > WLAN Set > WLAN: Icom's network task follows the byte
+    *(volatile uint8_t *)WLAN_ON ^= 1;
+    *(volatile uint16_t *)0x2040208c = 0;       // the time without traffic, for Icom's own switching off
+}
+
+static int message_up(void) {                    // a message window of Icom ("Please set Password." and the like)
+    return ((int (*)(int))0x200478a8)(0) || ((int (*)(int))0x200478a8)(1);
 }
 
 static int stock_popup(void) {
@@ -461,7 +470,7 @@ static int icom_window(void) {
     static const uint32_t ask[] = {0x200d5f24, 0x200f10e0, 0x200b711c, 0x200ccfe0, 0x200f10c0};
     for (unsigned i = 0; i < sizeof ask/4; ++i)
         if (((int (*)(void))ask[i])()) return 1;
-    return ((int (*)(int))0x200478a8)(0) || ((int (*)(int))0x200478a8)(1) || ((int (*)(void))0x200966a0)() == 15 ||
+    return message_up() || ((int (*)(void))0x200966a0)() == 15 ||
            U8(0x204021a4) || stock_popup() || U8(0x203807dd);
 }
 
@@ -563,8 +572,7 @@ unsigned cw_lab_touch(void) {
             s->touch = TOUCH_OTHER;
         } else if (hold_elapsed(s->hold_started)) {             // held for 1 s: Wi-Fi on or off
             s->touch = TOUCH_OTHER;
-            *(volatile uint8_t *)WLAN_ON ^= 1;                  // as SET > WLAN Set > WLAN does it
-            ((void (*)(void))0x200fdf74)();
+            wifi_toggle();
             touch_done();
         }
     } else if (s->touch == TOUCH_BW || s->touch == TOUCH_WIDE) {
@@ -775,8 +783,16 @@ static void ptt(unsigned on) {
     uint8_t set[2] = {0, on};
     cat(0x200224f0, set, 2);
 }
+// Page 2 of FUNCTION: the fourth field is TX, the fifth Wi-Fi.
 unsigned cw_key_function(void) {          // Icom's key of a field of that screen
-    if (U8(0x203e8500) != 1 || U8(0x2038042c) != 3) return ((unsigned (*)(void))0x200883f8)();
+    unsigned field = U8(0x2038042c);
+    if (U8(0x203e8500) != 1 || field-3 > 1) return ((unsigned (*)(void))0x200883f8)();
+    if (field == 4) {                           // the screen closes: Icom would not draw our ON / OFF anew
+        wifi_toggle();
+        ((void (*)(void))0x20089d80)();         // Icom's back key
+        request_refresh();
+        return 1;
+    }
     Ext *e = ext;
     unsigned on = !on_air();
     e->fn_tx = on;
@@ -798,14 +814,14 @@ static void fn_tx_poll(uint32_t now) {
 // Called in place of Icom's picture of an empty field of page 2: draws it, then on the first of them its two texts.
 void cw_function_draw(unsigned screen, unsigned field, unsigned a, unsigned b, unsigned c) {
     ((void (*)(unsigned, unsigned, unsigned, unsigned, unsigned))0x20144380)(screen, field, a, b, c);
-    if (field != 0x319) return;
+    if (field-0x319 > 1) return;
     void (*draw)(unsigned, unsigned, const char *, unsigned, unsigned, unsigned, unsigned, int16_t *, unsigned, unsigned) =
         (void (*)(unsigned, unsigned, const char *, unsigned, unsigned, unsigned, unsigned, int16_t *, unsigned, unsigned))0x2014277c;
     int16_t at[2] = {45, 33};
-    int on = on_air();
-    draw(screen, field, "TX", 2, 1, 17, on ? 9 : 15, at, 1, 0);
+    unsigned wifi = field != 0x319, on = wifi ? U8(WLAN_ON) != 0 : on_air() != 0, red = on && !wifi;
+    draw(screen, field, wifi ? "Wi-Fi" : "TX", wifi ? 5 : 2, 1, 17, red ? 9 : 15, at, 1, 0);
     at[1] = 68;
-    draw(screen, field, on ? "ON" : "OFF", on ? 2 : 3, 1, 14, on ? 9 : 28, at, 1, 0);
+    draw(screen, field, on ? "ON" : "OFF", on ? 2 : 3, 1, 14, red ? 9 : on ? 15 : 28, at, 1, 0);
 }
 
 // Wi-Fi: start a job when one is due, take the result of the last one.
@@ -829,11 +845,14 @@ static __attribute__((noinline)) void netui_poll(uint32_t now) {
         e->covered = 3;                         // the ruler anew: see cw_ruler_due
         request_refresh();
     }
+    unsigned up = net_ready();
+    if (up && !n->up) n->next = n->muf_next = now+2000;         // just connected: SFI, K and LUF - MUF at once
+    n->up = up;
     if (n->running || U8(0x20380172)-3u >= 2) return;
     unsigned job = n->wanted ? NET_QRZ : now <= NET_FIRST ? 0 : (int32_t)(now-n->next) >= 0 ? NET_SUN
         : (int32_t)(now-n->muf_next) >= 0 ? NET_MUF : 0;
     if (!job) return;
-    if (!net_ready()) {
+    if (!up) {
         if (job == NET_QRZ) { n->qrz_rc = NET_NO_WIFI; n->wanted = 0; request_refresh(); }
         return;
     }
@@ -2076,7 +2095,7 @@ void cw_rtx_draw(void) {
     }
 
     // A stock screen can take over before the next input poll closes CW.
-    if (U8(0x204bab5d) != 1 || stock_popup())
+    if (U8(0x204bab5d) != 1 || stock_popup() || message_up())   // a message has its button under the decoder
         return;
 
     if (!*fall) {

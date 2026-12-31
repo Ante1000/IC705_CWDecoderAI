@@ -16,6 +16,7 @@ typedef struct {
     char call[13];                      // asked about
     uint32_t muf_next;                  // when the MUF is due
     int16_t muf_rc; char muf_text[6], muf[4], luf[6];
+    uint8_t up;                         // the network was there at the last look
 
 } NetState;
 void cw_cd_log(void);                   // one line in CD_TRAP.TXT, on the thread for files

@@ -48,9 +48,9 @@ def image(stock):
             items.append((o,nm))
     # Icom's selector table is used from our longer copy: its old place holds the modules OLD.
     MAIN=('.text.sec_mix','.text.sec_feed','.text.sec_turn')     # no room for them in the old table
-    SPARE=('.text.cw_function_draw','.text.cw_key_function','.text.cw_net_key','.rodata.cw_net_key')     # from panel.c: there is room for them in it
+    SPARE=('.text.cw_net_key','.rodata.cw_net_key')     # from panel.c: there is room for them in it
     FAR=('.text.muf_fetch','.rodata.muf_fetch','.rodata.span','.text.table','.rodata.table','.rodata.names','.text.net_hundredths',
-         '.text.cw_ruler_text','.text.ruler_','.text.cw_ruler_hides','.rodata.cw_ruler_text','.text.code_text','.text.value','.text.cw_cd_log','.rodata.cw_cd_log','.text.cw_net_thread')
+         '.text.cw_ruler_text','.text.ruler_','.text.cw_ruler_hides','.rodata.cw_ruler_text','.text.code_text','.text.value','.text.cw_function_draw','.text.cw_key_function','.text.cw_cd_log','.rodata.cw_cd_log','.text.cw_net_thread')
     area=lambda o,nm:'cd' if o=='luf' or nm.startswith(FAR) else 'old' if nm in SPARE else 'voice' if o in IN_VOICE or nm.startswith(('.text.netui_','.text.buttons_file')) else 'keyer' if o in IN_KEYER else 'old' if o in OLD and nm not in MAIN else 'cw'
     place=lambda w:''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items if area(o,nm)==w)+' . = ALIGN(4); }\n'
     ld=f'SECTIONS {{ .old {TABLE:#x} : {{\n'+place('old')+f' .keyer {KEYER_AT:#x} : {{\n'+place('keyer')+f' .voice {VOICE_AT:#x} : {{\n'+place('voice')+f' .cd {CD_AT:#x} : {{\n'+place('cd')+f' .cw {LO:#x} : {{\n'+place('cw')+' /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
