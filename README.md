@@ -21,7 +21,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
 - **The decoder listens to the receiver's intermediate frequency** (12 kHz), with its own band of 250 to 1250 Hz. The radio's filters (`FIL1`-`FIL3`, passband tuning), `NR`, `NB` and the notch do not change what it reads; `RF GAIN`, `P.AMP` and `ATT` do. What you hear is not affected.
 - One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 wpm`. Speed and threshold always adjust themselves.
-- Text appears at once and is corrected backwards in the line, but only the last three words (as many as make nine letters, if they are short). Older words are final and stay on the screen as they are. Call signs are orange, your own transmission has its own colour and line.
+- Text appears at once and is corrected backwards in the line, but only in the newest word. Older words are final and stay on the screen as they are. Call signs are orange, your own transmission has its own colour and line.
 - **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
 - Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
@@ -270,7 +270,7 @@ Needs the radio joined to your Wi-Fi network and the file `IC-705/NET.TXT` on th
   - **LUF with foE** (daytime): (0.92 + season 0.05 to 0.15 + 0.11 ln(SFI/80)) x foE, and not below the measured `fmin`.
   - **`*` before the LUF:** there was no foE (at night): the value is taken from the night table in `IC-705/LUF.TXT` (natural radio noise by season and hour UT, ITU-R P.372), plus 0.25 for each `K` above 2 and 0.15 above SFI 120. The table is for your place, not for the ionosonde: Krakow is active, Nice is in the file as comments. Without the file, `--`.
   - The LUF is never above the MUF (without one, 2.8 x foF2). It is a guide, not a measurement; the method is that of [SpaceClock](https://github.com/Ante1000/SpaceClock), without its daytime model for a missing foE.
-- **The `QRZ` key** asks the [QRZ XML service](https://www.qrz.com/page/current_spec.html) about the call in the call field and puts first name and city into the fields, as if you had typed them. It needs `QRZ_USER` and `QRZ_PASS` in `NET.TXT`; most data needs a QRZ XML subscription. `...` while it asks, `E` and a number after a failure.
+- **The `QRZ` key** asks the [QRZ XML service](https://www.qrz.com/page/current_spec.html) about the call in the call field and puts first name and city into the fields, as if you had typed them. It needs `QRZ_USER` and `QRZ_PASS` in `NET.TXT`; most data needs a QRZ XML subscription. `...` while it asks, `E` and a number after a failure (`H404` and the like: the server's own answer). **Held for 1 s it switches Wi-Fi on or off**, as `SET > WLAN Set > WLAN` does; the key is grey while Wi-Fi is off.
 - **Security.** With `QRZ_CA` empty the connection is encrypted but the server is not checked: somebody on the way could pose as QRZ and read your password. Use it only in a network you trust, with a password you use nowhere else.
 - `C` and a number (`C452`) is the Wi-Fi unit's own code, without its minus sign, for a connection that was not made.
 - Error numbers: 1 `NET.TXT` or a line of it is missing, 2 server name not found, 3 no socket, 4 no connection, 5 certificate, 6 no answer in time, 7 connection broken, 8 the server refused, 9 nothing found in the answer (also a wrong password or an unknown call), 11 no Wi-Fi.
@@ -342,15 +342,19 @@ protect(shown, new):
             if damaged_copy(W, C) and W not in shown:  replace W by C;  lost -= 1
 ```
 
-**Only the last three words are open.** Everything before them is taken out of the window and never read again. If these three have fewer than nine letters together, more words stay open until they do, so that noise (`E T`) does not count as text. Pieces made only of `E T I A N M S` right before them wait as well: `ME A` may be text or the beginning of `ME A EE TE T M`, and only what follows tells. Compared on the same 320 simulated transmissions (8956 words):
+**Only the newest word is open.** Everything before it is taken out of the window and never read again. Pieces made only of `E T I A N M S` right before it wait as well: `ME A` may be text or the beginning of `ME A EE TE T M`, and only what follows tells. The newest final word is remembered, so that noise after `PSE K` is still cut off. A report glued to the first letters of a call (`GD58N`) is not taken as a call sign.
 
-| Words that may still change | 1 | 2 | **3** | 4 | 5 | 8 |
-|---|---|---|---|---|---|---|
-| Right words, `AIF+AC` | 91.4 % | 92.3 % | **92.5 %** | 92.7 % | 92.6 % | 92.7 % |
-| Right words, `AIF` | 79.2 % | 79.7 % | **79.8 %** | 80.0 % | 80.0 % | 80.5 % |
-| Words changed with three newer ones behind them | 0 | 50 | **159** | 249 | 335 | 542 |
+**`AI CORR`** on page `< 3 >` says how far `AIF+AC` may go with the letters:
 
-**Rules that were tried and left out**, because they made more errors than they repaired: joining pieces to a word shown before (`TO MATOES` is repaired, but `HERE IS` becomes `HEREIS`), keeping the older of two words that differ in one letter (the later reading is right more often), and a shorter window of text.
+| `AI CORR` | The word lists may change letters | Right words, steady / fading | Words changed behind the newest, steady / fading |
+|---|---|---|---|
+| `HIGH` (as delivered) | everywhere | 94.3 % / 85.3 % | 274 / 252 |
+| `MID` | only into a word of the lists, the rest stays as heard | 94.0 % / 85.6 % | 238 / 228 |
+| `LOW` | never, they only part words | 90.2 % / 81.5 % | 182 / 154 |
+
+Measured on 324 simulated transmissions for each of steady and fading signals. With three words open, as before this version, `HIGH` gave 93.2 % / 84.3 % and changed 508 / 603 words.
+
+**Rules that were tried and left out**, because they made more errors than they repaired: joining pieces to a word shown before (`TO MATOES` is repaired, but `HERE IS` becomes `HEREIS`), keeping the older of two words that differ in one letter (the later reading is right more often).
 
 **Measured** in simulated signals, before and after (another 192 transmissions with the rules: 1 of 177):
 
