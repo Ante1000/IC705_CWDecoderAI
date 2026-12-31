@@ -32,13 +32,13 @@ VOICE_AT,VOICE_SIZE,IN_VOICE=0x20172c00,4060,('net','radio','netui')       # and
 # Ours sits in the second piece and ends before 0x20185140, the screen's one entry, so that stays a trap.
 CD=((0x20182eb0,2980),(0x20183dc4,6384));CD_AT,CD_SIZE=0x20183dc4,0x20185140-0x20183dc4
 OB=('bridge','worker','label','marks','gain','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists','rtccal','tap','tapdata','net','radio','netui','luf')
-# Code memory is nearly full. These change no behaviour, only how tightly loops and tables are compiled; not for the
-# files built for speed.
+# Code memory is limited. These change no behaviour, only how tightly loops and tables are compiled. cwlm.c and
+# cwsecond.c, the second reading, are built with -Os: some 4.8 kB less than -O2 for about a third more instructions.
 SMALL='-fno-tree-ch -fno-move-loop-invariants -fno-schedule-insns2 -fno-tree-switch-conversion -fira-region=one -fno-jump-tables'.split()
 def in_cd(a): return any(lo<=a<lo+n for lo,n in CD)
 def bl(site,to): return struct.pack('<I',0xeb000000|((to-site-8)>>2)&0xffffff)
 def image(stock):
-    for f in('marks.c','gain.c','keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwsecond.c','cwlists.c','rtccal.c','tap.c','tapdata.c','net.c','radio.c','netui.c','luf.c'): sh(*C,*(['-O2'] if f in('cwlm.c','cwsecond.c') else [] if f=='tap.c' else SMALL),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
+    for f in('marks.c','gain.c','keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwsecond.c','cwlists.c','rtccal.c','tap.c','tapdata.c','net.c','radio.c','netui.c','luf.c'): sh(*C,*(['-Os'] if f in('cwlm.c','cwsecond.c') else [] if f=='tap.c' else SMALL),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
     for f in('bridge','worker','label'): sh(*A,'-Wa,--defsym,LEAN=1',S+f'/{f}.s','-o',O+f'/{f}.o')
     items=[]
     for o in OB:
@@ -48,7 +48,7 @@ def image(stock):
             items.append((o,nm))
     # Icom's selector table is used from our longer copy: its old place holds the modules OLD.
     MAIN=('.text.sec_mix','.text.sec_feed','.text.sec_turn')     # no room for them in the old table
-    SPARE=('.text.cw_net_key','.rodata.cw_net_key')     # from panel.c: there is room for them in it
+    SPARE=('.text.cw_net_key','.rodata.cw_net_key','.text.cw_lab_draw','.text.cw_lab_work')     # from panel.c: room there
     FAR=('.text.muf_fetch','.rodata.muf_fetch','.rodata.span','.text.table','.rodata.table','.rodata.names','.text.net_hundredths',
          '.text.cw_ruler_text','.text.ruler_','.text.cw_ruler_hides','.rodata.cw_ruler_text','.text.code_text','.text.value','.text.cw_function_draw','.text.cw_key_function','.text.cw_cd_log','.rodata.cw_cd_log','.text.cw_net_thread')
     area=lambda o,nm:'cd' if o=='luf' or nm.startswith(FAR) else 'old' if nm in SPARE else 'voice' if o in IN_VOICE or nm.startswith(('.text.netui_','.text.buttons_file')) else 'keyer' if o in IN_KEYER else 'old' if o in OLD and nm not in MAIN else 'cw'

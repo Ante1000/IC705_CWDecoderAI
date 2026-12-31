@@ -153,13 +153,14 @@ static void contact_poll(void) {
 }
 // The station has said goodbye: 73 or SK among its last five words, as in "73 TU E E".
 static int contact_over(const Line *l) {
-    unsigned n = l->shown_n;
+    unsigned n;
+    const char *s = line_end(l, &n);
     for (unsigned words = 0; n && words < 5; ++words) {
-        while (n && (l->shown[n-1] == ' ' || l->shown[n-1] == '=')) --n;
+        while (n && (s[n-1] == ' ' || s[n-1] == '=')) --n;
         unsigned end = n;
-        while (n && l->shown[n-1] != ' ') --n;
-        if (n < end && l->shown[end-1] == '>') return 1;     // the prosign SK
-        if (end-n == 2 && ((l->shown[n] == '7' && l->shown[n+1] == '3') || (l->shown[n] == 'S' && l->shown[n+1] == 'K'))) return 1;
+        while (n && s[n-1] != ' ') --n;
+        if (n < end && s[end-1] == '>') return 1;            // the prosign SK
+        if (end-n == 2 && ((s[n] == '7' && s[n+1] == '3') || (s[n] == 'S' && s[n+1] == 'K'))) return 1;
     }
     return 0;
 }

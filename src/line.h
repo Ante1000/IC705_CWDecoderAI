@@ -10,7 +10,10 @@
 #define SEC_HOLD 600
 #define SEC_AWAY 500
 #endif
-enum { SEC_DONE = 60, SEC_AFTER = 400, SEC_SEEN = 200, SEC_IDLE = 300, SEC_OVER = 440, SEC_EVERY = 200, SEC_DOUBT = 800,   // 5 ms
+enum { SEC_DONE = 60, SEC_AFTER = 40, SEC_SEEN = 20, SEC_IDLE = 300, SEC_OVER = 440, SEC_DOUBT = 800,   // 5 ms
+       SEC_EVERY = 300, SEC_EVERY_LOW = 600,   // from one second reading to the next; AI CORR LOW: half as often while letters arrive
+       SEC_WAIT = 200,                         // the longest the second reading waits for the first
+       SEC_BACK = 400,                         // sound from before another transmission that may belong to it
        LINE_OUT = 420, LINE_FULL = 150, LINE_GLUED = 12 };
 typedef struct { uint8_t n; Beat b[LM_MARKS]; uint32_t at[LM_MARKS]; } Marks;     // at: start, 5 ms steps of sec.now
 typedef struct { uint32_t checked, junk, all; uint8_t up, n; char w[10]; } Auto;  // up: steps above NORMAL
@@ -474,6 +477,12 @@ static void line_rules(Line *l) {
 
 static void line_put(Line *l, char c) { if (l->next_n < LINE_OUT) l->next[l->next_n++] = c; }
 
+// Where the letters that the first reading has given end: before the letter it is on, or behind its last mark.
+static uint32_t line_given(const Line *l, uint32_t none) {
+    const Marks *o = &l->one;
+    return l->first < o->n ? o->at[l->first] : o->n ? o->at[o->n-1]+2*o->b[o->n-1].mark : none;
+}
+
 // The marks of the second reading into next[], then what only the first has.
 static int second_fix(Line *l, int all) {
     Marks *m = &l->two;
@@ -499,6 +508,14 @@ static int second_fix(Line *l, int all) {
     l->partial = !all;
     if (all) end = whole = m->n;
     else if (letters >= LINE_GLUED || whole >= LINE_FULL) end = whole;
+    if (!all) {
+        // A word is taken only when the first reading has given its letters: it would add them a second time.
+        uint32_t till = line_given(l, l->settled);
+        if (before(till, l->sec.now-SEC_WAIT)) till = l->sec.now-SEC_WAIT;
+        while (end && !before(m->at[end-1], till))
+            do --end; while (end && m->b[end-1].gap < 5*m->b[end-1].dot);      // back to the end of a word
+        while (whole > end && !before(m->at[whole-1], till)) --whole;
+    }
     for (k = 0; k < end; ++k) {
         hash = (hash^(m->b[k].mark | m->b[k].gap << 8 | m->b[k].dot << 16))*16777619u;
         if (k+1 == end) hash |= 1;
@@ -522,7 +539,8 @@ static int second_fix(Line *l, int all) {
     // The unfinished word: letters of the second reading as far as it goes. No Morse there: the first may still be right.
     from = whole < m->n ? m->at[whole]-6 : m->n ? l->end : l->settled;
     if (!l->good) { from = l->sec.now-SEC_DOUBT; if (before(from, l->end) && m->n) from = l->end; }
-    for (k = end; k < whole; ++k) if (m->b[k].ch) line_put(l, m->b[k].ch);
+    uint32_t till = line_given(l, l->sec.now);             // none that the first has still to give
+    for (k = end; k < whole; ++k) if (m->b[k].ch && before(m->at[k]+8, till)) line_put(l, m->b[k].ch);
     for (k = 0; k < l->first; ++k) if (l->one.b[k].ch && !before(l->one.at[k], from)) line_put(l, l->one.b[k].ch);
     l->tail = l->next_n-l->tail;
     return end;
@@ -605,18 +623,15 @@ static void line_fix(Line *l, int all) {
     line_bye(l);
 }
 
-#ifndef LINE_BACK
-#define LINE_BACK 1
-#define LINE_BACK_LETTERS 1
-#endif
-// The words that are final: all but the last LINE_BACK. Noise and pieces (E, 5, NN) are not much of a word, so those left
-// have LINE_BACK_LETTERS letters at least. Text once read must not change, nor vanish, long after it was received.
+// The words that are final: all that have been read. Text once read is not read again, so it cannot change or vanish
+// long after it was received.
 static unsigned line_final(const Line *l) {
     const Lm *m = &l->lm;
-    unsigned t = m->tokens, words = 0, letters = 0;
-    while (t && (words < LINE_BACK || letters < LINE_BACK_LETTERS)) letters += m->token[--t].len, ++words;
+    unsigned t = m->tokens;
     // ME A ... : text, or the beginning of noise? What comes next will tell.
     while (t && line_noise(l, m->out+m->token[t-1].at, m->token[t-1].len, 1)) --t;
+    // Of several words lm_trim keeps the last, to be read once more with the next: that is where a stroke is looked for.
+    if (m->tokens > 1 && t >= m->tokens) t = m->tokens-1;
     // A call sent as SV9/ LZ3FN or LZ3FN /P is shown as one word: the two parts become final together.
     while (t && (m->out[m->token[t-1].at+m->token[t-1].len-1] == '/' || (t < m->tokens && m->out[m->token[t].at] == '/'))) --t;
     return t;
@@ -685,7 +700,7 @@ static void line_restart(Line *l, unsigned count) {
     uint32_t from;
     for (unsigned i = at; i < l->first; ++i) n += m->b[i].ch != 0;
     lm_keep(&l->lm, l->lm.tokens);
-    from = at < m->n ? m->at[at]-10 : before(l->sec.now-SEC_EVERY*2, l->broke) ? l->broke : l->sec.now;
+    from = at < m->n ? m->at[at]-10 : before(l->sec.now-SEC_BACK, l->broke) ? l->broke : l->sec.now;
     first_drop(l, at);
     l->two.n = l->sure = 0;
     l->hash = 0;
@@ -731,15 +746,23 @@ static void line_level(Line *l, unsigned level, int tone) {
     l->pair = pair;
     l->level = level;
 }
+// The end of what this line shows: the window, or, when every word there has been read and has left it, the last one.
+static const char *line_end(const Line *l, unsigned *n) {
+    const char *s = l->shown;
+    if (!(*n = l->shown_n)) for (s = l->last; s[*n]; ++*n) {}
+    return s;
+}
 // The text ends with a closing: SK, 73, EE.
 static int line_closed(const Line *l) {
-    unsigned n = l->shown_n, b;
-    while (n && (l->shown[n-1] == ' ' || l->shown[n-1] == '=' || (prosign(l->shown[n-1]) && l->shown[n-1] != '>'))) --n;
-    if (n && l->shown[n-1] == '>') return 1;
-    for (b = n; b && l->shown[b-1] != ' '; --b) {}
-    return n-b == 2 && ((l->shown[b] == 'S' && l->shown[b+1] == 'K') || (l->shown[b] == '7' && l->shown[b+1] == '3') ||
-                        (l->shown[b] == 'E' && l->shown[b+1] == 'E'));
+    unsigned n, b;
+    const char *s = line_end(l, &n);
+    while (n && (s[n-1] == ' ' || s[n-1] == '=' || (prosign(s[n-1]) && s[n-1] != '>'))) --n;
+    if (n && s[n-1] == '>') return 1;
+    for (b = n; b && s[b-1] != ' '; --b) {}
+    return n-b == 2 && ((s[b] == 'S' && s[b+1] == 'K') || (s[b] == '7' && s[b+1] == '3') || (s[b] == 'E' && s[b+1] == 'E'));
 }
+
+static uint32_t line_every(const Line *l) { return l->corr == 2 ? SEC_EVERY_LOW : SEC_EVERY; }
 
 // Characters that have just been shown; 1: time to correct
 // The noise step: how much of what the first reading hears is junk (E TT I ME ~), over some 20 s; every 5 s the
@@ -775,10 +798,10 @@ static int line_add(Line *l, const char *s, unsigned n) {
         if (l->shown_n < LINE_OUT) l->shown[l->shown_n++] = *s;
         l->partial = 1;
     }
-    return l->fresh && (!l->pair || l->sec.now-l->ran >= SEC_EVERY/2);
+    return l->fresh && (!l->pair || l->sec.now-l->ran >= line_every(l)/2);
 }
 // Time for the second reading, also if the first finds nothing.
 static int line_due(const Line *l) {
-    uint32_t since = l->sec.now-l->ran;
-    return l->pair && since >= SEC_EVERY && (l->fresh || since >= SEC_EVERY*3/2);
+    uint32_t since = l->sec.now-l->ran, every = line_every(l);
+    return l->pair && since >= (l->fresh ? every : SEC_EVERY*3/2);   // in silence LOW too: SK and 73 begin a new line
 }

@@ -21,7 +21,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
 - **The decoder listens to the receiver's intermediate frequency** (12 kHz), with its own band of 250 to 1250 Hz. The radio's filters (`FIL1`-`FIL3`, passband tuning), `NR`, `NB` and the notch do not change what it reads; `RF GAIN`, `P.AMP` and `ATT` do. What you hear is not affected.
 - One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 wpm`. Speed and threshold always adjust themselves.
-- Text appears at once and is corrected backwards in the line, but only in the newest word. Older words are final and stay on the screen as they are. Call signs are orange, your own transmission has its own colour and line.
+- Text appears at once. A word is then read once more and stays as it is. Call signs are orange, your own transmission has its own colour and line.
 - **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
 - Small audio waterfall (four pictures a second, which leaves the processor time to the text); touch it to set the filter there (in `Narrow` the touch ends `Narrow`).
 - Tuning more than ±100 Hz clears the fields and starts a new line. So does a pause after `SK` or `73`, for the line only.
@@ -52,7 +52,7 @@ In simulated difficult signals (weak, fading, uneven keying, interference) the s
 
 The **first reading** listens through a window of 30 ms. For a weak signal of up to about 26 WPM the window is 50 ms long, which lets less noise through. In simulated signals this raised the share of correct words in `AIF` from 54 % to 63 % for weak and fading ones; strong and fast ones are read as with the short window.
 
-**What was read right stays.** A word is corrected only while it is fresh. Once 2 s of sound have followed it, or the station has paused, its dots and dashes are final. A call sign that was read the same way twice is not replaced by a damaged copy. How this works in detail: [below](#rules-that-protect-text-already-read).
+**What was read right stays.** A word is read a second time as soon as the first reading has given all its letters, and then it is final. Of several words read together, the last is read once more with the next one. A call sign that was read the same way twice is not replaced by a damaged copy. How this works in detail: [below](#rules-that-protect-text-already-read).
 
 **Noise stays out of the text.** What only the second reading hears is shown when it holds at least two letters other than `E`, `T`, `I` (`CQ`, `DE`, `TU`, `BK`, `K` and `73` always), and no dictionary words are made out of a run of very short letters. In `AIF+AC`, `FQ` or `EQ` before a call, `CQ`, `DE` or `TEST` is shown as `CQ`.
 
@@ -316,11 +316,12 @@ For whoever wants the same behaviour in another program, for example the CW add-
 
 | | Rule | Values used here |
 |---|---|---|
-| 1 | **Final after 2 s.** At a gap between words (5 dots or more) that has had 2 s of sound behind it, everything before the gap is final: its marks (dots, dashes, pauses) are stored and that sound is not detected again. The next detection begins in this gap. | 2 s |
+| 1 | **Read once.** At a gap between words (5 dots or more) that has had 0.2 s of sound behind it, everything before the gap is final: its marks (dots, dashes, pauses) are stored and that sound is not detected again. The next detection begins in this gap. | 0.2 s |
 | 2 | **Final at a pause.** When the station has been silent for 1.5 s, all its marks up to the end of the last one are final at once. What follows is a new piece of sound, with its own threshold and speed. | 1.5 s; the piece ends 0.3 s after the last mark |
 | 3 | **A call read twice is firm.** If the text on the screen holds the same valid call (4 characters or more) at least twice, it is remembered; the last two such calls are kept. If a new reading holds it fewer times than the text on the screen, the damaged copy is replaced by the call. | see below |
 | 4 | **Stay on the tone.** Once a call is known, the pitch may move by ±40 Hz only. A jump of the pitch cuts the sound in the middle of a letter. | released only by the VFO, `CQ` or another width |
 | 5 | **Count visible words only.** When the beginning of a long text is dropped from the working window, both texts are aligned by counting words. Words hidden as noise must not be counted, or good words disappear with them. | |
+| 6 | **Do not run ahead of the live letters.** The second reading takes a word only when the first reading has given its letters. Otherwise the first adds the last word again and the copy vanishes a moment later (`DE DE`). | it waits 1 s at most |
 
 **Which word is a damaged copy of a firm call (rule 3).** The new word `W` is replaced by the firm call `C` if all of this is true:
 - `W` is at most one character longer than `C`.
@@ -333,7 +334,7 @@ Replace only as many words as have been lost. Forget the firm calls when the sta
 ```
 finish(marks, now):
     if pause >= 1.5 s:   final = all marks;  next piece starts at end of last mark + 0.3 s
-    else:                g = last word gap with 2 s of sound after it
+    else:                g = last word gap with 0.2 s of sound after it
                          final = marks before g;  next piece starts in g
 
 protect(shown, new):
@@ -344,17 +345,17 @@ protect(shown, new):
             if damaged_copy(W, C) and W not in shown:  replace W by C;  lost -= 1
 ```
 
-**Only the newest word is open.** Everything before it is taken out of the window and never read again. Pieces made only of `E T I A N M S` right before it wait as well: `ME A` may be text or the beginning of `ME A EE TE T M`, and only what follows tells. The newest final word is remembered, so that noise after `PSE K` is still cut off. A report glued to the first letters of a call (`GD58N`) is not taken as a call sign.
+**What has been read leaves the window** and is never read again. Of several words read together the last stays, to be read once more with the next. Pieces made only of `E T I A N M S` wait as well: `ME A` may be text or the beginning of `ME A EE TE T M`, and only what follows tells. A call sign with a stroke (`SV9/LZ3FN`, `SP9SOY/P`) is never cut apart. The newest final word is remembered, so that noise after `PSE K` is still cut off and `SK` or `73` is still noticed. A report glued to the first letters of a call (`GD58N`) is not taken as a call sign.
 
 **`AI CORR`** on page `< 3 >` says how far `AIF+AC` may go with the letters:
 
-| `AI CORR` | The word lists may change letters | Right words, steady / fading | Words changed behind the newest, steady / fading |
-|---|---|---|---|
-| `HIGH` (as delivered) | everywhere | 94.3 % / 85.3 % | 274 / 252 |
-| `MID` | only into a word of the lists, the rest stays as heard | 94.0 % / 85.6 % | 238 / 228 |
-| `LOW` | never, they only part words | 90.2 % / 81.5 % | 182 / 154 |
+| `AI CORR` | The word lists may change letters | A second reading every | Characters changed or removed after they were shown | Right words | Right call signs |
+|---|---|---|---|---|---|
+| `HIGH` (as delivered) | everywhere | 1.5 s | 8 % | 85 % | 73 % |
+| `MID` | only into a word of the lists, the rest stays as heard | 1.5 s | 8 % | 85 % | 73 % |
+| `LOW` | never, they only part words | 3 s (2.25 s in a pause) | 7 % | 80 % | 69 % |
 
-Measured on 324 simulated transmissions for each of steady and fading signals. With three words open, as before this version, `HIGH` gave 93.2 % / 84.3 % and changed 508 / 603 words.
+Measured on 432 simulated transmissions (speeds, noise, uneven keying, fading). Before words were read only once, `HIGH` changed or removed 17 % of the characters, with 84 % right words and 71 % right calls.
 
 **Rules that were tried and left out**, because they made more errors than they repaired: joining pieces to a word shown before (`TO MATOES` is repaired, but `HERE IS` becomes `HEREIS`), keeping the older of two words that differ in one letter (the later reading is right more often).
 

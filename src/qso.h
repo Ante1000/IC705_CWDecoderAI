@@ -305,7 +305,10 @@ static void correct(RxPage *page, int all) {
     line_fix(l, all);
     if (l->shown_n) page_fix(page, l->shown, l->shown_n, l->next, l->next_n, l->revision);
     // The second reading has found text where the first shows nothing.
-    else if (l->next_n && !page_put(session, page, l->next, l->next_n, 0, session->generation, l->revision)) l->next_n = 0;
+    else if (l->next_n) {
+        session->separate = 1;              // apart from the words that have left the window
+        if (!page_put(session, page, l->next, l->next_n, 0, session->generation, l->revision)) l->next_n = 0;
+    }
     for (l->shown_n = 0; l->shown_n < l->next_n; ++l->shown_n) l->shown[l->shown_n] = l->next[l->shown_n];
     if (l->level) publish();
     if (l->pair) l->at = U32(0x20381e08)-5*(l->sec.now-l->end);
@@ -318,11 +321,14 @@ static void correct(RxPage *page, int all) {
 // Another station or a new line: the window begins again with the last letters of the first reading.
 static void renew(unsigned letters, unsigned reset, unsigned revision) {
     Line *l = window;
-    unsigned at = line_last(l, letters);
-    log_final(l, l->shown_n, 1, at < l->one.n ? l->one.at[at]-10 : l->sec.now+1);
-    rxlog->done = 0;
-    log_line();
-    line_restart(l, letters);
+    // A window that has not been read yet has nothing to begin anew: a restart would lose the sound heard so far.
+    if (l->ran) {
+        unsigned at = line_last(l, letters);
+        log_final(l, l->shown_n, 1, at < l->one.n ? l->one.at[at]-10 : l->sec.now+1);
+        rxlog->done = 0;
+        log_line();
+        line_restart(l, letters);
+    }
     if (reset) {
         line_other(l);
         log_forget();
@@ -367,12 +373,12 @@ static void second_due(void) {
     RxPage page;
     if (!window->fix.words) return;
     if (ext->clear_fields || l->revision != rx_text->revision) renew(0, take_reset(), rx_text->revision);
-    else if (ext->rx_newline && l->shown_n) renew(0, 0, l->revision);   // after our own transmission
+    else if (ext->rx_newline && (l->shown_n || l->last[0])) renew(0, 0, l->revision);   // after our own transmission
     own_words();
     unsigned had = l->shown_n;
     correct(&page, 0);
     if (l->shown_n != had && !partner_read()) ++ext->words;      // the report is that of the station in the fields
-    if (!l->over && l->shown_n && l->sec.now-l->end > SEC_OVER) {
+    if (!l->over && (l->shown_n || l->last[0]) && l->sec.now-l->end > SEC_OVER) {
         l->over = 1;                        // SK or 73 and silence: the next words begin a new line.
         contact_heard(l);
         if (line_closed(l)) {
@@ -390,7 +396,7 @@ static void recognise_idle(RxPage *page) {
         line_level(l, ext->ai, tone);
         if (l->revision == rx_text->revision && !ext->clear_fields && (l->shown_n || l->pair)) correct(page, !l->pair);
     }
-    if (l->revision != rx_text->revision || ext->clear_fields || !l->shown_n) return;
+    if (l->revision != rx_text->revision || ext->clear_fields || (!l->shown_n && !l->last[0])) return;
     if (l->partial && U32(0x20381e08)-l->at > IDLE_MS && (!l->pair || session->blocked)) {
         l->partial = 0;                     // blocked: transmitting, no more sound to wait for
         correct(page, 1);

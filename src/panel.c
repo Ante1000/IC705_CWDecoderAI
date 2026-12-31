@@ -1089,8 +1089,10 @@ static int page_put(Session *s, RxPage *page, const char *out, unsigned count, u
         uint32_t commits = ext->commits;
         unsigned lead = mark ? (ext->tx_echo ? 0 : '\n') : ext->rx_newline ? '\n' : s->separate ? ' ' : 0;
         rx_page_copy(page, &rx_text->live);
+        // No blank at the start, nor a second one: the second reading may have put it.
+        if (lead == ' ' && (!page->length || page->text[page->length-1] == ' ')) lead = 0;
         if (!mark)
-            ext->lead = lead == ' ' && !page->length ? 0 : lead;
+            ext->lead = lead;
         unlock(status);
         rx_page_layout(page);
         if (count && lead && page->length)
@@ -1115,7 +1117,10 @@ static int page_put(Session *s, RxPage *page, const char *out, unsigned count, u
 static void append_received(Session *s, const char *out, unsigned count, unsigned epoch,
                             unsigned revision) {
     RxPage page;
-    if (page_put(s, &page, out, count, 0, epoch, revision))
+    // One blank, not two: the second reading may have put it already.
+    const RxPage *live = &rx_text->live;
+    if (count && *out == ' ' && live->length && live->text[live->length-1] == ' ') ++out, --count;
+    if (count && page_put(s, &page, out, count, 0, epoch, revision))
         recognise(&page, out, count, revision);
 }
 
