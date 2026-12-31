@@ -33,7 +33,7 @@ typedef struct {
 } Lm;
 void lm_words(Lm *m, const Fix *f);                         /* after the lists are read */
 void lm_reset(Lm *m);                                       /* another station */
-unsigned lm_read(Lm *m, int spaces_only, int ended); /* 1: keep the letters; 2: no word lists either */        /* beat[0..n) -> out */
+unsigned lm_read(Lm *m, int spaces_only, int ended); /* 1: keep the letters; 2: no lists either; 3: letters only into words of the lists */        /* beat[0..n) -> out */
 void lm_mine(Lm *m, const char *call);
 void lm_keep(Lm *m, unsigned tokens);
 unsigned lm_trim(Lm *m, unsigned t, unsigned *beats);

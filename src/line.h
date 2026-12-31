@@ -36,6 +36,9 @@ typedef struct {
     char firm[2][CWQ_CALL+1];               // calls read the same way twice or more
     uint32_t weighed;                       // words up to here have been compared with the first reading
     Auto au;                                // the noise step
+    char last[CWQ_CALL+1];                  // the newest word that is final
+    uint16_t gone;                          // how often the call of the field has left the window
+    uint8_t corr;                           // AI CORR of the settings page: 0 HIGH, 1 MID, 2 LOW
 } Line;
 _Static_assert(sizeof(SecWork) <= sizeof(((Lm *)0)->cell), "the second detection works where lm_read will");
 
@@ -61,6 +64,7 @@ static void second_drop(Line *l, unsigned k) {
 }
 static int before(uint32_t a, uint32_t b) { return (int32_t)(a-b) < 0; }
 static void line_drop(Line *l) {
+    l->last[0] = 0;
     l->shown_n = l->next_n = l->first = l->word = l->letters = l->fresh = l->partial = l->overrun = l->one.n = l->two.n = l->sure = l->noisy = 0;
     l->lm.ctx0 = l->good = l->hash = 0;
     l->settled = l->sure_end = l->end = l->sec.now;
@@ -102,6 +106,12 @@ static void line_letter(Line *l, char ch) {
     if (l->first < l->one.n) { l->one.b[l->first].ch = ch; l->first = l->one.n; }
     if (++l->letters >= LINE_GLUED && !(l->letters & 3)) l->fresh = 1;
     if (l->one.n >= LINE_FULL) l->fresh = 1;
+}
+
+// How lm_read treats the letters. HIGH: the lists may change them; MID: only into a word of the lists, the rest
+// stays as heard; LOW and AIF: they stay as heard. 2: no lists at all.
+static unsigned line_reading(const Line *l) {
+    return l->blind ? 2 : l->level == FIX_SPACES || l->corr == 2 ? 1 : l->corr ? 3 : 0;
 }
 
 // How hard noise is rejected: three steps, 0 to 2, that move by themselves (au_heard).
@@ -410,9 +420,10 @@ static int only_of(const char *s, unsigned n, const char *set) {
 static void line_over(Line *l) {
     char w[CWQ_CALL+1], p[CWQ_CALL+1];
     unsigned at = 0, k, n = 0;              // n: size of the word before, p[]
+    while ((p[n] = l->last[n])) ++n;        // it may be final already (PSE before KEEE)
     while ((k = line_word(l->next, l->next_n, &at, w))) {
         unsigned from = at-k, keep = 0, i;
-        if (n && n+k <= CWQ_CALL && (p[n-1] == '/' || w[0] == '/')) {
+        if (from && n && n+k <= CWQ_CALL && (p[n-1] == '/' || w[0] == '/')) {
             for (i = 0; i < k; ++i) p[n+i] = w[i];
             p[n+k] = 0;
             if (cwq_is_call(p) && line_swap(l, from-1, 1, "", 0)) { --at; n += k; continue; }
@@ -478,7 +489,7 @@ static int second_fix(Line *l, int all) {
     if (hash != l->hash || !end) {
         lm->n = end;
         for (k = 0; k < end; ++k) lm->beat[k] = m->b[k];
-        if (end) lm_read(lm, l->blind ? 2 : 0, all); else lm->outs = lm->tokens = 0;
+        if (end) lm_read(lm, line_reading(l), all); else lm->outs = lm->tokens = 0;
         l->hash = end ? hash : 0;
     }
     for (k = 0; k < lm->outs; ++k) line_put(l, lm->out[k]);
@@ -555,7 +566,7 @@ static void line_fix(Line *l, int all) {
     if (l->pair) { second_fix(l, all); line_bye(l); return; }
     if (l->level) {
         line_marks(l, end);
-        l->next_n = lm_read(m, l->blind ? 2 : l->level == FIX_SPACES, all);
+        l->next_n = lm_read(m, line_reading(l), all);
         for (k = 0; k < l->next_n; ++k) l->next[k] = m->out[k];
         line_quiet(l);
         line_over(l);
@@ -578,8 +589,8 @@ static void line_fix(Line *l, int all) {
 }
 
 #ifndef LINE_BACK
-#define LINE_BACK 3
-#define LINE_BACK_LETTERS 9
+#define LINE_BACK 1
+#define LINE_BACK_LETTERS 1
 #endif
 // The words that are final: all but the last LINE_BACK. Noise and pieces (E, 5, NN) are not much of a word, so those left
 // have LINE_BACK_LETTERS letters at least. Text once read must not change, nor vanish, long after it was received.
@@ -625,6 +636,13 @@ static void line_trim(Line *l) {
     }
     l->noisy = l->hidden;
     log_final(l, skip, 1, at < m->n ? m->at[at]-10 : l->sec.now+1);
+    unsigned b = skip, a;
+    while (b && l->shown[b-1] == ' ') --b;
+    for (a = b; a && l->shown[a-1] != ' '; --a) {}
+    if (b > a) {
+        for (k = 0; k < b-a && k < CWQ_CALL; ++k) l->last[k] = l->shown[a+k];
+        l->last[b-a <= CWQ_CALL ? k : 0] = 0;
+    }
     line_feed(&l->base, l->shown, skip);
     for (k = skip; k < l->shown_n; ++k) l->shown[k-skip] = l->shown[k];
     l->shown_n -= skip;
@@ -657,7 +675,7 @@ static void line_restart(Line *l, unsigned count) {
     if (before(l->settled, from)) l->settled = from;
     if (before(l->sec.start, from)) l->sec.start = before(l->sec.now, from) ? l->sec.now : from;
     l->sure_end = l->end = l->settled;
-    l->shown_n = l->next_n = l->partial = l->overrun = l->noisy = l->lm.ctx0 = 0;
+    l->shown_n = l->next_n = l->partial = l->overrun = l->noisy = l->lm.ctx0 = l->last[0] = 0;
     l->letters = n;
     l->base = l->view;
 }

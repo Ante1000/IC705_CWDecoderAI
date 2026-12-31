@@ -184,7 +184,8 @@ static int answer(Link *l, Tag *tags, unsigned count) {
         int got = l->p->recv(l->fd, piece, sizeof piece, 0);
         if (got > 0 && got <= (int)sizeof piece) {
             for (int i = 0; i < got && seen < sizeof status; ++i) status[seen++] = piece[i];
-            if (seen == sizeof status && (status[9] != '2' || status[10] != '0')) return NET_HTTP;
+            if (seen == sizeof status && (status[9] != '2' || status[10] != '0'))       // the server's status goes along
+                return NET_HTTP-16*((status[9]-'0')*100+(status[10]-'0')*10+(status[11]-'0'));
             if (count) scan(tags, count, piece, got);
             else table((Table *)tags, piece, got);
             since = l->p->now();

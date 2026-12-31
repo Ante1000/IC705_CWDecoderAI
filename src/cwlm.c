@@ -607,6 +607,21 @@ unsigned lm_read(Lm *m, int spaces_only, int ended) {
                 if (twice) m->extra_cost[low] = X(4);
             }
     }
+    if (spaces_only == 3) {                                  /* a word of the lists as read, anything else as heard */
+        char *old = (char *)m->cell;                         /* free once the passes are done */
+        unsigned o = 0;
+        for (unsigned i = 0; i < m->outs; i++) old[i] = m->out[i];
+        for (unsigned t = 0; t < m->tokens; t++) {
+            unsigned to = t+1 < m->tokens ? m->token[t+1].mark : m->n, at = m->token[t].at, space = o != 0;
+            if (space && o < 255) m->out[o++] = ' ';
+            unsigned start = o;
+            if (m->token[t].word) for (unsigned i = 0; i < m->token[t].len && o < 256; i++) m->out[o++] = old[at+i];
+            else for (unsigned i = m->token[t].mark; i < to && o < 256; i++) { if (m->beat[i].ch) m->out[o++] = m->beat[i].ch; }
+            if (space && o == start) --o, --start;           /* nothing heard here: no second space */
+            m->token[t].at = start; m->token[t].len = o-start;
+        }
+        m->outs = o;
+    }
     if (spaces_only == 1) {                                  /* these word limits, but the decoder's own letters */
         unsigned t = 0, k = 0, open = 0;
         m->outs = 0;

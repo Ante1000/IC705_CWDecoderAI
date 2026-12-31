@@ -4,7 +4,7 @@
 #include "cwlists.h"
 enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, FILTER_AT = 0x2e800, TEXTS_AT = 0x2eb00, STATE_SIZE = 0x2f400, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, K_FNAME = 10, K_FQTH, K_MEM3, SEND_MS = 400, SLOT_CALL = 12, BUTTONS = 15, TEXT_MOST = 57, EDIT_TOP = 112, PICK_MS = 300, RFG_BANDS = 13, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 170, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
-       IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, IO_RTC = 9, IO_TRAP, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, SET_ROWS = 4, SET_ROW_H = 14, SET_PAD = 7, MY_LINES = 9, CW_KEY_SET = 156,
+       IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, IO_RTC = 9, IO_TRAP, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, SET_ROWS = 4, SET_ROW_H = 14, SET_PAD = 7, MY_LINES = 10, CW_KEY_SET = 156,
        GRID_X = 6, GRID_Y = 150, GRID_W = 36, GRID_H = 22, GRID_N = 13, GRID_ROWS = 4,
        SLOTS = 4, SLOT_MS = 500, METER_MOST = 32, IDLE_MS = 1500, OVER_MS = 2200 };
 #include "scan.h"
@@ -17,7 +17,7 @@ typedef struct {
     char my_name[NAME_MAX+1], my_qth[QTH_MAX+1], edit[TEXT_MOST+1], tx[100];
     uint8_t ready, auto_on, rst_fixed, row, editing;
     volatile uint8_t io, clear_fields, tx_log, log_close;  // tx_log: characters sent, for the log
-    uint8_t loaded, half, want_open, press, tx_on, tx_key, tx_len, tx_put, tx_echo, tx_left, rx_newline;
+    uint8_t loaded, half, want_open, press, tx_on, tx_key, tx_len, tx_put, tx_echo, tx_left, rx_newline, corr;
     uint32_t born, cw_at, cw_hz, press_at, slot_at, hz, commits, tx_seen, fresh_at, volt_at, covered;
     uint8_t peak[SLOTS], slot, level;       // S-meter: highest value in each half second, and now
     uint16_t mean_sum, calm;                // calm: the S-meter smoothed, times 16, for page <3>
@@ -309,7 +309,9 @@ static void correct(RxPage *page, int all) {
     for (l->shown_n = 0; l->shown_n < l->next_n; ++l->shown_n) l->shown[l->shown_n] = l->next[l->shown_n];
     if (l->level) publish();
     if (l->pair) l->at = U32(0x20381e08)-5*(l->sec.now-l->end);
+    unsigned had = line_count(l->shown, l->shown_n, ext->call);
     line_trim(l);
+    l->gone += had-line_count(l->shown, l->shown_n, ext->call);
 }
 
 // Worker: new characters are on the screen already; correct the line and fill the fields.
@@ -383,6 +385,7 @@ static void second_due(void) {
 static void recognise_idle(RxPage *page) {
     Line *l = window;
     int tone = session->filter_mode != FILTER_WIDE;
+    l->corr = ext->corr;
     if (l->level != ext->ai || l->pair != (ext->ai == FIX_AI && tone)) {
         line_level(l, ext->ai, tone);
         if (l->revision == rx_text->revision && !ext->clear_fields && (l->shown_n || l->pair)) correct(page, !l->pair);

@@ -528,6 +528,7 @@ cw_net_entry:
 cw_ruler_label:
     push {r0-r3, ip, lr}
     ldr r0, [sp, #36]             @ the fourth word of the caller's stack: where
+    mov r1, r3                    @ and how many characters
     bl cw_ruler_hides
     cmp r0, #0
     pop {r0-r3, ip, lr}

@@ -47,7 +47,8 @@ static int base_call(const char *s, int n) { /* PFX digit(s) SUFFIX */
     if (d < 1 || d > 3) return 0;
     if (n - i < 1 || n - i > (d > 1 ? 5 : 4)) return 0;
     for (; i < n; i++) if (!alpha(s[i])) return 0;
-    return 1;
+    /* GD58N is GD and the report 589, not a call */
+    return !(d == 2 && s[n-1] == 'N' && digit(s[n-2]) && s[n-3] >= '3' && s[n-3] <= '5' && s[n-2] != '0');
 }
 int cwq_is_call(const char *s) {
     int n = len(s), k = 0, m;

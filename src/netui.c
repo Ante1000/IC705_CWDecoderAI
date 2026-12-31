@@ -19,7 +19,7 @@ extern const NetPort radio_port;
 // "E2": our number (net.h). "C452": the Wi-Fi unit refused the connection with its code -452.
 static void code_text(int rc, char *to) {
     unsigned e = -rc, v = e >> 4;
-    if (v) *to++ = 'C'; else *to++ = 'E', v = e;
+    if (v) *to++ = (e & 15) == 8 ? 'H' : 'C'; else *to++ = 'E', v = e;     // H404: the server's answer
     *net_number(to, v) = 0;
 }
 

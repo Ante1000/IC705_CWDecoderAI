@@ -291,6 +291,7 @@ static int my_touch(unsigned col, unsigned y) {
         else if (e->row == 4) e->auto_on ^= 1;
         else if (e->row == 5) e->follow ^= 1;
         else if (e->row == 6) do e->rx_min = e->rx_min == sizeof rx_mins-1 ? 0 : e->rx_min+1; while (!rx_limits_fit());
+        else if (e->row == 9) e->corr = e->corr == 2 ? 0 : e->corr+1;
         else if (e->row == 8) {
             ((void (*)(unsigned))0x2008014c)(CW_KEY_SET);       // Icom's own list: key type, paddle, side tone ...
             return 1;
@@ -1129,15 +1130,7 @@ static unsigned pitch_bin(unsigned pitch) {
 
 // How often the call of the field stands in the text.
 static unsigned calls_shown(void) {
-    const Line *l = window;
-    const char *call = ext->call;
-    unsigned size = size_of(call), count = 0;
-    for (unsigned i = 0; size && i+size <= l->shown_n; ++i) {
-        unsigned k = 0;
-        while (k < size && l->shown[i+k] == call[k]) ++k;
-        if (k == size && (!i || l->shown[i-1] == ' ') && (i+k == l->shown_n || l->shown[i+k] == ' ')) ++count;
-    }
-    return count;
+    return window->gone+line_count(window->shown, window->shown_n, ext->call);
 }
 static int lock_near(unsigned hz) { return finder->home && hz+LOCK_HZ >= finder->home && hz <= finder->home+LOCK_HZ; }
 // AUTO stays on the station whose call has been read, however long it is silent: it may send again. Only a turn of the VFO,
@@ -1378,7 +1371,8 @@ static void settings_file(void) {
         *p++ = '0'+e->rx_min;
         p = put(p, "\r\nMAX=");
         *p++ = '0'+e->rx_max;
-        p = put(p, "\r\nREJ=0");          // no longer a setting: the lines are read by their place
+        p = put(p, "\r\nCOR=");           // AI CORR: 0 HIGH, 1 MID, 2 LOW
+        *p++ = '0'+e->corr;
         {
             uint32_t v = gps->known ? gps->last : 0;
             p = put(p, "\r\nTIME=");
@@ -1456,6 +1450,7 @@ static void settings_file(void) {
                 unsigned v = c-'0';
                 if (i == 6) e->rx_min = v < sizeof rx_mins ? v : 0;
                 else if (i == 7) e->rx_max = v < sizeof rx_maxs ? v : 0;
+                else e->corr = v < 3 ? v : 0;
                 if (!rx_limits_fit()) e->rx_max = 0;
             } else if (i > 1) *(i == 2 ? &e->auto_on : i == 3 ? &e->rst_fixed : &e->follow) = c == '1';
             else if (n < (i ? QTH_MAX : NAME_MAX) && c <= 'Z') to[n++] = c;
@@ -1750,7 +1745,7 @@ static void draw_buttons(void) {
 }
 
 static void draw_my_page(void) {
-    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0CW-KEY SET";
+    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0CW-KEY SET\0  AI CORR";
     const Ext *e = ext;
     char mine[12], low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
     meter[12] = '0'+s_unit(e->calm/16, 1);
@@ -1761,7 +1756,7 @@ static void draw_my_page(void) {
                                   e->rst_fixed ? "599" : meter, e->auto_on ? "ON (CW)" : "OFF",
                                   e->follow ? "AS RECEIVED" : "KEY SPEED",
                                   e->rx_min ? low : "Auto", e->rx_max ? high : "Auto",
-                                  "OPEN"};
+                                  "OPEN", e->corr == 0 ? "HIGH" : e->corr == 1 ? "MID" : "LOW"};
     for (unsigned i = 0, first = e->top; i < SET_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
         draw_line(label, size_of(label), 9, BODY_TOP+SET_PAD+11+SET_ROW_H*i, 12);

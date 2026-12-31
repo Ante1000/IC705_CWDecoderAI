@@ -16,7 +16,8 @@ static unsigned percent(void) {
 #include "netui.h"
 extern const uintptr_t cw_state_anchor;
 enum { RULER_PLACE = 759, RULER_Y = 8, RULER_LEFT = 2, RULER_SFI = 22, RULER_KN = 56, RULER_K = 12,
-       RULER_END = 474, RULER_DIGIT = 7, RULER_TRAP = 212 };   // RULER_END: where the MHz on the right end
+       RULER_END = 474, RULER_DIGIT = 7, RULER_TRAP = 212,
+       RULER_DASH = 5, RULER_GAP = 2, RULER_LEFT_END = 76, RULER_HIGH = 12 };   // RULER_END: where the MHz on the right end
 
 // Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
 enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT, OUR_YELLOW, OUR_VIVID };   // grey: 68 % black; bright: Icom's 0x808080 and 35 %
@@ -37,9 +38,17 @@ static void label(unsigned place, const char *text, unsigned n, unsigned size, u
     ((void (*)(unsigned, uint32_t, const char *, unsigned, unsigned, unsigned, unsigned, const int16_t *, unsigned, unsigned))0x2014277c)
         (theme == 2 ? 15 : theme == 1 ? 13 : 11, place, text, n, 1, size, colour, at, 0, 0);
 }
+// Black over what is left of a longer text, beyond the place it was written from. rect: x, y, width, height.
+static void blank(unsigned layer, int x, int y, int width, int height) {
+    int16_t rect[4] = {x, y, width, height};
+    uint32_t black;
+    ((int (*)(unsigned, unsigned, uint32_t *))0x20141c10)(U8(0x20380cdc), 0, &black);
+    ((void (*)(unsigned, const int16_t *, uint32_t))0x2014775c)(layer, rect, black);
+}
 // The frequency ruler: SFI at its left end, K at its right, or why there is none yet (net.h).
+static int ruler_y(void) { return U8(0x203e84c9) == 9 ? 11 : RULER_Y; }   // the full spectrum's figures sit lower
 static void ruler_text(unsigned layer, const char *text, unsigned n, unsigned colour, int x) {
-    int16_t at[2] = {x, U8(0x203e84c9) == 9 ? 11 : RULER_Y};   // the full spectrum's figures sit lower
+    int16_t at[2] = {x, ruler_y()};
     ((void (*)(unsigned, uint32_t, const char *, unsigned, unsigned, unsigned, unsigned, const int16_t *, unsigned, unsigned))0x2014277c)
         (layer, RULER_PLACE, text, n, 1, 10, colour, at, 0, 0);    // the size of the ruler's figures
 }
@@ -48,6 +57,17 @@ static unsigned digits(const char **s) {
     unsigned n = 0;
     while ((*s)[n] > ' ') ++n;
     return n;
+}
+// Where the text at the right end begins: "LUF - MUF", or why there is none. 480: nothing there.
+static int ruler_right(const NetState *s) {
+    const char *muf = s->muf, *luf = s->luf, *no = s->muf_text;
+    unsigned mn = digits(&muf), ln = digits(&luf), ml = digits(&no);
+    if (mn) {
+        int x = RULER_END-RULER_DIGIT*mn-RULER_DASH-RULER_GAP;
+        for (unsigned i = 0; i < ln; ++i) x -= luf[i] == '.' ? 3 : RULER_DIGIT;
+        return x;
+    }
+    return s->muf_rc && s->muf_rc != NET_NO_CONFIG ? RULER_END-RULER_DIGIT*(int)ml : 480;    // no GIRO lines: nothing
 }
 // The name in light grey (it looks as thin as the ruler's figures), its value behind it.
 static void ruler_pair(unsigned layer, const char *name, unsigned x, unsigned gap, const char *value, unsigned n,
@@ -63,16 +83,17 @@ void cw_ruler_text(unsigned layer) {
     const char *muf = s->muf, *luf = s->luf, *no = s->muf_text;
     unsigned mn = digits(&muf), ln = digits(&luf), ml = digits(&no);
     if (s->trap) ruler_text(layer, "CD!", 3, OUR_ORANGE, RULER_TRAP);
-    if (mn) {                                   // from the right end leftwards
-        int x = RULER_END-RULER_DIGIT*mn;
-        ruler_text(layer, muf, mn, OUR_GREEN, x);
-        ruler_text(layer, "-", 1, OUR_BRIGHT, x -= 10);
-        x -= 4;
-        for (unsigned i = 0; i < ln; ++i) x -= luf[i] == '.' ? 3 : RULER_DIGIT;
-        ruler_text(layer, luf, ln, OUR_GREEN, x);
-    } else if (s->muf_rc && s->muf_rc != NET_NO_CONFIG)         // without GIRO lines on the card: nothing
-        ruler_text(layer, no, ml, OUR_ORANGE, RULER_END-RULER_DIGIT*ml);
+    int x = ruler_right(s);                     // whatever stands there is cleared first
+    if (x < 480) blank(layer, x-2, ruler_y()-1, RULER_END+2-(x-2), RULER_HIGH);
+    if (mn) {                                   // "LUF - MUF"
+        ruler_text(layer, luf, ln, OUR_ORANGE, x);
+        x = RULER_END-RULER_DIGIT*mn;
+        ruler_text(layer, "-", 1, OUR_ORANGE, x-RULER_DASH);
+        ruler_text(layer, muf, mn, OUR_ORANGE, x);
+    } else if (x < 480)
+        ruler_text(layer, no, ml, OUR_ORANGE, x);
     if (!n && !s->sun_rc) return;               // not asked yet
+    blank(layer, RULER_LEFT, ruler_y()-1, RULER_LEFT_END-RULER_LEFT, RULER_HIGH);
     const char *fail = s->sun_text;
     unsigned len = digits(&fail);
     ruler_pair(layer, "SFI", RULER_LEFT, RULER_SFI, n ? sfi : fail, n ? n : len,
@@ -80,11 +101,11 @@ void cw_ruler_text(unsigned layer) {
     if (m) ruler_pair(layer, "K", RULER_KN, RULER_K, k, m, m == 1 && k[0] > '3' ? OUR_ORANGE : OUR_GREEN);
 }
 // Icom's figures under ours are left out while ours are shown.
-unsigned cw_ruler_hides(const int16_t *at) {
+unsigned cw_ruler_hides(const int16_t *at, unsigned length) {   // Icom's figure of so many characters
     const NetState *s = (const NetState *)(cw_state_anchor+NET_AT);
     if (!cw_state_anchor) return 0;
-    return (at[0] < 90 && (s->sun.sfi[0] || s->sun_rc))
-        || (at[0] > 400 && (s->muf[0] || s->muf_rc));
+    return (at[0] < RULER_LEFT_END+2 && (s->sun.sfi[0] || s->sun_rc))
+        || at[0]+(int)(RULER_DIGIT*length) > ruler_right(s)-4;
 }
 // Where DV has EMR: SCAN while the radio scans. state: 0x80 and the half of the blinking.
 unsigned cw_scan_sign(uint32_t place, unsigned state) {
@@ -97,13 +118,6 @@ static void warning(unsigned place, unsigned high, unsigned size, int x, int y) 
     if (high == 0x80) label(place, "HI SWR!", 7, size, 9, x, y);
     else if (high == 0x40) label(place, "ALC!", 4, size, 9, x, y);
     else label(place, "HI SWR! ALC!", 12, size, 9, x, y);
-}
-// Black over what is left of a longer text, beyond the place it was written from. rect: x, y, width, height.
-static void blank(unsigned layer, int x, int y, int width, int height) {
-    int16_t rect[4] = {x, y, width, height};
-    uint32_t black;
-    ((int (*)(unsigned, unsigned, uint32_t *))0x20141c10)(U8(0x20380cdc), 0, &black);
-    ((void (*)(unsigned, const int16_t *, uint32_t))0x2014775c)(layer, rect, black);
 }
 // Beside the S-meter: "RF 80%" where Icom writes RFG, only while the gain is below 100 %.
 unsigned cw_gain_state(unsigned icom) {
