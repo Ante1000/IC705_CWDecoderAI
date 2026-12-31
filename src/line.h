@@ -110,8 +110,25 @@ static void line_letter(Line *l, char ch) {
 
 // How lm_read treats the letters. HIGH: the lists may change them; MID: only into a word of the lists, the rest
 // stays as heard; LOW and AIF: they stay as heard. 2: no lists at all.
-static unsigned line_reading(const Line *l) {
-    return l->blind ? 2 : l->level == FIX_SPACES || l->corr == 2 ? 1 : l->corr ? 3 : 0;
+static unsigned line_read(const Line *l, Lm *m, int all) {
+    unsigned mid = !l->blind && l->level != FIX_SPACES && l->corr == 1;
+    lm_read(m, l->blind ? 2 : l->level == FIX_SPACES || l->corr == 2, all);
+    if (!mid) return m->outs;
+    char *old = (char *)m->cell;                    // free once the reading is done
+    unsigned o = 0;
+    for (unsigned i = 0; i < m->outs; ++i) old[i] = m->out[i];
+    for (unsigned t = 0; t < m->tokens; ++t) {      // a word of the lists as read, anything else as heard
+        unsigned to = t+1 < m->tokens ? m->token[t+1].mark : m->n, at = m->token[t].at, space = o != 0;
+        if (space && o < 255) m->out[o++] = ' ';
+        unsigned start = o;
+        if (m->token[t].word)
+            for (unsigned i = 0; i < m->token[t].len && o < 256; ++i) m->out[o++] = old[at+i];
+        else
+            for (unsigned i = m->token[t].mark; i < to && o < 256; ++i) { if (m->beat[i].ch) m->out[o++] = m->beat[i].ch; }
+        if (space && o == start) --o, --start;      // nothing heard here: no second space
+        m->token[t].at = start; m->token[t].len = o-start;
+    }
+    return m->outs = o;
 }
 
 // How hard noise is rejected: three steps, 0 to 2, that move by themselves (au_heard).
@@ -489,7 +506,7 @@ static int second_fix(Line *l, int all) {
     if (hash != l->hash || !end) {
         lm->n = end;
         for (k = 0; k < end; ++k) lm->beat[k] = m->b[k];
-        if (end) lm_read(lm, line_reading(l), all); else lm->outs = lm->tokens = 0;
+        if (end) line_read(l, lm, all); else lm->outs = lm->tokens = 0;
         l->hash = end ? hash : 0;
     }
     for (k = 0; k < lm->outs; ++k) line_put(l, lm->out[k]);
@@ -566,7 +583,7 @@ static void line_fix(Line *l, int all) {
     if (l->pair) { second_fix(l, all); line_bye(l); return; }
     if (l->level) {
         line_marks(l, end);
-        l->next_n = lm_read(m, line_reading(l), all);
+        l->next_n = line_read(l, m, all);
         for (k = 0; k < l->next_n; ++k) l->next[k] = m->out[k];
         line_quiet(l);
         line_over(l);
