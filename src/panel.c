@@ -878,6 +878,10 @@ static void qso_poll(Session *s) {
     }
     gps_poll(now);
     mode_lock(now);
+    if (netstate->trap == 1 && e->loaded && !e->io && U8(0x20380172)-3u < 2 && now-e->tried_at > 1500) {
+        e->tried_at = now;
+        e->io = IO_TRAP;
+    }
     if (e->loaded && !e->io) {                  // what MULTI turns: kept for the next start
         unsigned knob = U8(0x203e8503) ? U8(0x203e8504)+1u : 0;
         if (knob != e->knob && knob < 100) e->knob = knob, save_settings();
@@ -1356,6 +1360,7 @@ static void settings_file(void) {
     int fd;
     if (e->io == IO_BUTTONS) { buttons_file(); e->io = 0; return; }
     if (e->io == IO_RTC) { rtc_job(e->file, sizeof e->file); e->io = 0; return; }
+    if (e->io == IO_TRAP) { cw_cd_log(); e->io = 0; return; }
     if (!saving) {
         // Reading the lists begins the text again: a second time only if they are missing and nothing has been received.
         if (e->io == IO_WORDS || !e->tries || (window->blind && !window->one.n && !window->shown_n)) load_words(e->io == IO_LOAD);
@@ -1953,7 +1958,7 @@ static uint16_t rgb565(unsigned rgba) {
     return ((rgba >> 16) & 0xf800) | ((rgba >> 13) & 0x7e0) | ((rgba >> 11) & 0x1f);
 }
 
-enum { WATERFALL_FLOOR = 34 };          // about 8 dB (four steps a dB): so much of the noise stays black
+enum { WATERFALL_FLOOR = 32 };          // 8 dB (four steps a dB): so much of the noise stays black
 // Spectrum line and waterfall, on the original redraw thread.
 static void fall_draw(void) {
     uint8_t rows[HISTORY][CW_SPECTRUM_BINS];

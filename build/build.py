@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile src/ and write patch/cwl6.8.8t5.patch.
+"""Compile src/ and write patch/cwl6.8.8t7.patch.
 
     python3 build.py 705E140.dat 705E140V1-10-0.dat
 
@@ -28,13 +28,17 @@ REFS=(0x200cde6c,0x200cfc64,0x200d1a6c,0x200d35c0,0x20140c04)
 OLD=('cwlm','cwsecond','cwlists','keys')
 KEYER_AT,KEYER_SIZE,IN_KEYER=0x2017a980,3196,('rtccal','marks','tapdata')       # Icom's drawing code of the KEYER screen
 VOICE_AT,VOICE_SIZE,IN_VOICE=0x20172c00,4060,('net','radio','netui')       # and of the VOICE TX screen
-OB=('bridge','worker','label','marks','gain','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists','rtccal','tap','tapdata','net','radio','netui')
+# The drawing code of the RX HISTORY (CD) screen, two pieces. Every word that is not ours becomes a branch to cw_cd_trap.
+# Ours sits in the second piece and ends before 0x20185140, the screen's one entry, so that stays a trap.
+CD=((0x20182eb0,2980),(0x20183dc4,6384));CD_AT,CD_SIZE=0x20183dc4,0x20185140-0x20183dc4
+OB=('bridge','worker','label','marks','gain','keys','panel','cwq','cwfix','cwlm','cwsecond','cwlists','rtccal','tap','tapdata','net','radio','netui','luf')
 # Code memory is nearly full. These change no behaviour, only how tightly loops and tables are compiled; not for the
 # files built for speed.
 SMALL='-fno-tree-ch -fno-move-loop-invariants -fno-schedule-insns2 -fno-tree-switch-conversion -fira-region=one -fno-jump-tables'.split()
+def in_cd(a): return any(lo<=a<lo+n for lo,n in CD)
 def bl(site,to): return struct.pack('<I',0xeb000000|((to-site-8)>>2)&0xffffff)
 def image(stock):
-    for f in('marks.c','gain.c','keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwsecond.c','cwlists.c','rtccal.c','tap.c','tapdata.c','net.c','radio.c','netui.c'): sh(*C,*(['-O2'] if f in('cwlm.c','cwsecond.c') else [] if f=='tap.c' else SMALL),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
+    for f in('marks.c','gain.c','keys.c','panel.c','cwq.c','cwfix.c','cwlm.c','cwsecond.c','cwlists.c','rtccal.c','tap.c','tapdata.c','net.c','radio.c','netui.c','luf.c'): sh(*C,*(['-O2'] if f in('cwlm.c','cwsecond.c') else [] if f=='tap.c' else SMALL),'-DLEAN','-I',S,S+'/'+f,'-o',O+'/'+f[:-2]+'.o')
     for f in('bridge','worker','label'): sh(*A,'-Wa,--defsym,LEAN=1',S+f'/{f}.s','-o',O+f'/{f}.o')
     items=[]
     for o in OB:
@@ -45,10 +49,11 @@ def image(stock):
     # Icom's selector table is used from our longer copy: its old place holds the modules OLD.
     MAIN=('.text.sec_mix','.text.sec_feed','.text.sec_turn')     # no room for them in the old table
     SPARE=('.text.cw_function_draw','.text.cw_key_function','.text.cw_net_key','.rodata.cw_net_key')     # from panel.c: there is room for them in it
-    FAR=('.text.muf_fetch','.rodata.muf_fetch','.rodata.span','.text.cw_ruler_text','.text.ruler_','.rodata.cw_ruler_text','.text.code_text')     # no room for them by VOICE
-    area=lambda o,nm:'cw' if nm.startswith(FAR) else 'old' if nm in SPARE else 'voice' if o in IN_VOICE or nm.startswith(('.text.netui_','.text.buttons_file')) else 'keyer' if o in IN_KEYER or nm.startswith(('.text.cw_ruler_hides')) else 'old' if nm in SPARE or o in OLD and nm not in MAIN else 'cw'
+    FAR=('.text.muf_fetch','.rodata.muf_fetch','.rodata.span','.text.table','.rodata.table','.rodata.names','.text.net_hundredths',
+         '.text.cw_ruler_text','.text.ruler_','.text.cw_ruler_hides','.rodata.cw_ruler_text','.text.code_text','.text.value','.text.cw_cd_log','.rodata.cw_cd_log','.text.cw_net_thread')
+    area=lambda o,nm:'cd' if o=='luf' or nm.startswith(FAR) else 'old' if nm in SPARE else 'voice' if o in IN_VOICE or nm.startswith(('.text.netui_','.text.buttons_file')) else 'keyer' if o in IN_KEYER else 'old' if o in OLD and nm not in MAIN else 'cw'
     place=lambda w:''.join(f' . = ALIGN(4); {O}/{o}.o({nm})\n' for o,nm in items if area(o,nm)==w)+' . = ALIGN(4); }\n'
-    ld=f'SECTIONS {{ .old {TABLE:#x} : {{\n'+place('old')+f' .keyer {KEYER_AT:#x} : {{\n'+place('keyer')+f' .voice {VOICE_AT:#x} : {{\n'+place('voice')+f' .cw {LO:#x} : {{\n'+place('cw')+' /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
+    ld=f'SECTIONS {{ .old {TABLE:#x} : {{\n'+place('old')+f' .keyer {KEYER_AT:#x} : {{\n'+place('keyer')+f' .voice {VOICE_AT:#x} : {{\n'+place('voice')+f' .cd {CD_AT:#x} : {{\n'+place('cd')+f' .cw {LO:#x} : {{\n'+place('cw')+' /DISCARD/ : { *(.fix.*) *(.ARM.*) *(.comment) *(.note*) }\n}\n'
     ld=ld.replace('*(.fix.*) ','')
     open(O+'/p.ld','w').write(ld)
     sh('arm-none-eabi-ld','-T',O+'/p.ld','--build-id=none','-o',O+'/p.elf',*[O+f'/{o}.o' for o in OB])
@@ -56,6 +61,7 @@ def image(stock):
     code=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.cw');old=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.old');assert len(old)<=STRIDE*COUNT
     keyer=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.keyer');assert len(keyer)<=KEYER_SIZE
     voice=next(s[4] for s in sections(O+"/p.elf") if s[0]==".voice");assert len(voice)<=VOICE_SIZE,(len(voice),len(code),len(keyer),len(old))
+    cd=next(s[4] for s in sections(O+'/p.elf') if s[0]=='.cd');assert len(cd)<=CD_SIZE,(len(cd),CD_SIZE)
     # Icom's selector table, unchanged, in a copy after our code: the original's place is ours.
     at=LO+len(code);t=TABLE-B;tab=bytearray(stock[t:t+STRIDE*COUNT]);data=b''
     m=bytearray(stock);assert B+len(m)<=LO
@@ -63,6 +69,10 @@ def image(stock):
     m[TABLE-B:TABLE-B+len(old)]=old
     m[KEYER_AT-B:KEYER_AT-B+len(keyer)]=keyer
     m[VOICE_AT-B:VOICE_AT-B+len(voice)]=voice
+    trap=sym['cw_cd_trap'];assert trap%4==0
+    for a,n_ in CD:
+        for w in range(a,a+n_,4): m[w-B:w-B+4]=struct.pack('<I',0xea000000|((trap-w-8)>>2)&0xffffff)
+    m[CD_AT-B:CD_AT-B+len(cd)]=cd
     changed=[]
     def put(a,new,was):
         assert stock[a-B:a-B+4]==was,(hex(a),stock[a-B:a-B+4].hex(),was.hex());m[a-B:a-B+4]=new;changed.append(a)
@@ -187,13 +197,13 @@ def image(stock):
         put(a_,struct.pack('<I',new),struct.pack('<I',was))
     hook(0x20043ce4,'cw_dial_bridge',h('070080e0'))
     assert B+len(m)<=HI,hex(B+len(m))                     # also what was added behind the tables
-    n=[a for a in range(0,len(stock),4) if stock[a:a+4]!=m[a:a+4] and not TABLE<=B+a<TABLE+len(old) and not KEYER_AT<=B+a<KEYER_AT+len(keyer) and not VOICE_AT<=B+a<VOICE_AT+len(voice)];assert sorted(B+a for a in n)==sorted(changed)
-    print('our code',len(code),'in the old table',len(old),'in the keyer',len(keyer),'in voice',len(voice),'selector table',len(tab)+len(data),'| changed Icom instructions/pointers:',len(changed),'| end',hex(B+len(m)))
+    n=[a for a in range(0,len(stock),4) if stock[a:a+4]!=m[a:a+4] and not TABLE<=B+a<TABLE+len(old) and not KEYER_AT<=B+a<KEYER_AT+len(keyer) and not VOICE_AT<=B+a<VOICE_AT+len(voice) and not in_cd(B+a)];assert sorted(B+a for a in n)==sorted(changed)
+    print('our code',len(code),'in the old table',len(old),'in the keyer',len(keyer),'in voice',len(voice),'in cd',len(cd),'selector table',len(tab)+len(data),'| changed Icom instructions/pointers:',len(changed),'| end',hex(B+len(m)))
     return bytes(m),len(code),len(old),len(keyer),len(voice)
 def patch(s,m,code,old,keyer,voice):
     """Our code and the changed words; the moved tables are only described, not stored."""
     T=TABLE;tab=STRIDE*COUNT;t0=LO+code
-    words=[(B+a,*struct.unpack('<I',s[a:a+4]),*struct.unpack('<I',m[a:a+4])) for a in range(0,len(s),4) if s[a:a+4]!=m[a:a+4] and not T<=B+a<T+old and not KEYER_AT<=B+a<KEYER_AT+keyer and not VOICE_AT<=B+a<VOICE_AT+voice]
+    words=[(B+a,*struct.unpack('<I',s[a:a+4]),*struct.unpack('<I',m[a:a+4])) for a in range(0,len(s),4) if s[a:a+4]!=m[a:a+4] and not T<=B+a<T+old and not KEYER_AT<=B+a<KEYER_AT+keyer and not VOICE_AT<=B+a<VOICE_AT+voice and not in_cd(B+a)]
     end=B+len(m);zo=0x2030b818;zn=0x11*4;tail=4+8+8*4+12;z=end-zn-tail       # the added zone, "Highest" with its list, "SIDE TONE"
     assert m[z-B:z-B+zn]==s[zo-B:zo-B+zn]
     copies=[(t0,T,tab),(z,zo,zn)]
@@ -201,6 +211,7 @@ def patch(s,m,code,old,keyer,voice):
     pieces.append((T,old,len(blob)));blob+=m[T-B:T-B+old]
     pieces.append((KEYER_AT,keyer,len(blob)));blob+=m[KEYER_AT-B:KEYER_AT-B+keyer]
     pieces.append((VOICE_AT,voice,len(blob)));blob+=m[VOICE_AT-B:VOICE_AT-B+voice]
+    for a,n in CD: pieces.append((a,n,len(blob)));blob+=m[a-B:a-B+n]
     rest=(t0+tab,z);pieces.append((rest[0],rest[1]-rest[0],len(blob)));blob+=m[rest[0]-B:rest[1]-B]
     g=bytearray(len(m));fix=[]
     for to,fr,n in copies:
@@ -213,7 +224,7 @@ def patch(s,m,code,old,keyer,voice):
             else: i+=1
     fix.append((end-tail,len(blob),tail));blob+=m[-tail:]
     pieces.append((end-tail,tail,len(blob)-tail))
-    info=dict(name='705E140CWL6.8.8t5.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
+    info=dict(name='705E140CWL6.8.8t7.dat',program=hashlib.sha256(m).hexdigest(),pieces=pieces,copies=copies,fixes=fix,words=words)
     return info,bytes(blob)
 def write(info,blob,to):
     j=json.dumps(info).encode()
@@ -228,4 +239,4 @@ if __name__=='__main__':
     m,code,old,keyer,voice=image(stock);info,blob=patch(stock,m,code,old,keyer,voice)
     assert P.program(stock,info,blob)==m
     info['dat']=P.finish(base,m)[1]
-    write(info,blob,ROOT+'/patch/cwl6.8.8t5.patch');print('written: patch/cwl6.8.8t5.patch')
+    write(info,blob,ROOT+'/patch/cwl6.8.8t7.patch');print('written: patch/cwl6.8.8t7.patch')

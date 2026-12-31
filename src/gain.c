@@ -15,7 +15,8 @@ static unsigned percent(void) {
 
 #include "netui.h"
 extern const uintptr_t cw_state_anchor;
-enum { RULER_PLACE = 759, RULER_Y = 8, RULER_LEFT = 2, RULER_SFI = 22, RULER_RIGHT = 453, RULER_K = 14, RULER_MUF = 418, RULER_M = 14 };
+enum { RULER_PLACE = 759, RULER_Y = 8, RULER_LEFT = 2, RULER_SFI = 22, RULER_KN = 56, RULER_K = 12,
+       RULER_END = 474, RULER_DIGIT = 7, RULER_TRAP = 212 };   // RULER_END: where the MHz on the right end
 
 // Colours of our own besides Icom's 0x51: RF gain, TIME SET. In place of Icom's look-up for texts.
 enum { OUR_ORANGE = 0x60, OUR_GREEN, OUR_GREY, OUR_BRIGHT, OUR_YELLOW, OUR_VIVID };   // grey: 68 % black; bright: Icom's 0x808080 and 35 %
@@ -51,30 +52,39 @@ static unsigned digits(const char **s) {
 // The name in light grey (it looks as thin as the ruler's figures), its value behind it.
 static void ruler_pair(unsigned layer, const char *name, unsigned x, unsigned gap, const char *value, unsigned n,
                        unsigned colour) {
-    ruler_text(layer, name, name[1] == ':' ? 2 : 4, OUR_BRIGHT, x);
+    ruler_text(layer, name, name[1] ? 3 : 1, OUR_BRIGHT, x);
     ruler_text(layer, value, n, colour, x+gap);
 }
+// Left: "SFI nnn  K n". Right: "LUF - MUF" in MHz without names; "*": the LUF comes from the night table.
 void cw_ruler_text(unsigned layer) {
     const NetState *s = (const NetState *)(cw_state_anchor+NET_AT);
     const char *sfi = s->sun.sfi, *k = s->sun.k;
     unsigned n = digits(&sfi), m = digits(&k);
-    const char *muf = s->muf, *no = s->muf_text;
-    unsigned mn = digits(&muf), ml = digits(&no);
-    if (mn || (s->muf_rc && s->muf_rc != NET_NO_CONFIG))        // without GIRO lines on the card: nothing
-        ruler_pair(layer, "M:", RULER_MUF, RULER_M, mn ? muf : no, mn ? mn : ml, mn ? OUR_GREEN : OUR_ORANGE);
+    const char *muf = s->muf, *luf = s->luf, *no = s->muf_text;
+    unsigned mn = digits(&muf), ln = digits(&luf), ml = digits(&no);
+    if (s->trap) ruler_text(layer, "CD!", 3, OUR_ORANGE, RULER_TRAP);
+    if (mn) {                                   // from the right end leftwards
+        int x = RULER_END-RULER_DIGIT*mn;
+        ruler_text(layer, muf, mn, OUR_GREEN, x);
+        ruler_text(layer, "-", 1, OUR_BRIGHT, x -= 10);
+        x -= 4;
+        for (unsigned i = 0; i < ln; ++i) x -= luf[i] == '.' ? 3 : RULER_DIGIT;
+        ruler_text(layer, luf, ln, OUR_GREEN, x);
+    } else if (s->muf_rc && s->muf_rc != NET_NO_CONFIG)         // without GIRO lines on the card: nothing
+        ruler_text(layer, no, ml, OUR_ORANGE, RULER_END-RULER_DIGIT*ml);
     if (!n && !s->sun_rc) return;               // not asked yet
     const char *fail = s->sun_text;
     unsigned len = digits(&fail);
-    ruler_pair(layer, "SFI:", RULER_LEFT, RULER_SFI, n ? sfi : fail, n ? n : len,
+    ruler_pair(layer, "SFI", RULER_LEFT, RULER_SFI, n ? sfi : fail, n ? n : len,
                !n || n == 1 || (n == 2 && sfi[0] < '7') ? OUR_ORANGE : OUR_GREEN);
-    if (m) ruler_pair(layer, "K:", RULER_RIGHT, RULER_K, k, m, m == 1 && k[0] > '3' ? OUR_ORANGE : OUR_GREEN);
+    if (m) ruler_pair(layer, "K", RULER_KN, RULER_K, k, m, m == 1 && k[0] > '3' ? OUR_ORANGE : OUR_GREEN);
 }
-// Icom's outer figures (-2.0 and +2.0) would lie under ours: they are left out while ours are shown.
+// Icom's figures under ours are left out while ours are shown.
 unsigned cw_ruler_hides(const int16_t *at) {
     const NetState *s = (const NetState *)(cw_state_anchor+NET_AT);
     if (!cw_state_anchor) return 0;
-    return (at[0] < 60 && (s->sun.sfi[0] || s->sun_rc))          // and the rightmost ones under M and K
-        || (at[0] > 400 && (s->muf[0] || s->sun.sfi[0] || s->sun_rc));
+    return (at[0] < 90 && (s->sun.sfi[0] || s->sun_rc))
+        || (at[0] > 400 && (s->muf[0] || s->muf_rc));
 }
 // Where DV has EMR: SCAN while the radio scans. state: 0x80 and the half of the blinking.
 unsigned cw_scan_sign(uint32_t place, unsigned state) {

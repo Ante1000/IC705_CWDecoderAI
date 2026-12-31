@@ -67,28 +67,55 @@ static void scan(Tag *t, unsigned count, const char *data, unsigned n) {
     }
 }
 
-// GIRO's table: in the data lines (they start with the year) the figure with a point that follows a space is the MUF;
-// the last one stays, rounded. "---" is no figure.
-typedef struct { char *to; uint8_t fresh, data, state, v; } Column;       // state: 1 the whole MHz, 2 the point passed
-static void column(Column *c, const char *data, unsigned n) {
+// "27.043": 2704. Anything that is not a number ("---", "-1"): ~0.
+unsigned net_hundredths(const char *s, unsigned n) {
+    unsigned v = 0, places = 0, point = 0;
+    for (; n; --n, ++s) {
+        unsigned d = *s-'0';
+        if (*s == '.') point = 1;
+        else if (d >= 10 || v >= 100000) return ~0u;
+        else if (!point) v = v*10+d;
+        else if (places < 2) v = v*10+d, ++places;
+    }
+    for (; places < 2; ++places) v *= 10;
+    return v;
+}
+
+// GIRO's table. The header line "# Time CS MUF(D) QD foE QD ..." says which column is what; in the data lines (they
+// start with the year) a value and its QD mark follow the time and the confidence score CS. Lines with CS under 70
+// are left out. Of each column the last figure stays.
+typedef struct { uint16_t *to; uint8_t kind, word, n, good, order[4]; char text[8]; } Table;
+static void table_word(Table *t) {
+    static const char names[4][7] = {"MUF(D)", "foE", "fmin", "foF2"};           // as in Iono
+    unsigned w = t->word++, n = t->n;
+    t->text[n < 7 ? n : 7] = 0;
+    if (t->kind == 2) {                             // a comment: only the header counts
+        if (w == 1 && !same(t->text, "Time")) t->kind = 0;
+        if (w >= 3 && w < 11 && w & 1) {
+            unsigned k = 0;
+            while (k < 4 && !same(t->text, names[k])) ++k;
+            t->order[(w-3) >> 1] = k < 4 ? k+1 : 0;
+        }
+    } else if (t->kind == 1 && w) {
+        unsigned v = n < 8 ? net_hundredths(t->text, n) : ~0u;
+        if (w == 1) t->good = v != ~0u && v >= 7000;
+        else if (t->good && w < 10 && !(w & 1) && v-1 < 9999) {
+            unsigned k = t->order[(w-2) >> 1];
+            if (k) t->to[k-1] = v;
+        }
+    }
+}
+static void table(Table *t, const char *data, unsigned n) {
     for (unsigned i = 0; i < n; ++i) {
         char ch = data[i];
-        unsigned d = ch-'0';
-        if (ch == '\n') { c->fresh = 1; c->state = 0; continue; }
-        if (c->fresh) c->fresh = 0, c->data = ch == '2';
-        if (ch == ' ') c->state = c->data, c->v = 0;
-        else if (d < 10 && c->state == 1 && c->v < 10) c->v = c->v*10+d;
-        else if (ch == '.' && c->state == 1) c->state = 2;
-        else {
-            if (d < 10 && c->state == 2 && c->v < 99) {
-                unsigned v = c->v+(d >= 5), tens = 0;
-                char *to = c->to;
-                while (v >= 10) v -= 10, ++tens;
-                if (tens) *to++ = '0'+tens;
-                *to++ = '0'+v;
-                *to = 0;
-            }
-            c->state = 0;
+        if (ch == ' ' || ch == '\n' || ch == '\r') {
+            if (t->n) table_word(t);
+            t->n = 0;
+            if (ch == '\n') t->word = t->kind = 0;
+        } else {
+            if (!t->word && !t->n) t->kind = ch == '2' ? 1 : ch == '#' ? 2 : 0;
+            if (t->n < 7) t->text[t->n++] = ch;
+            else t->n = 8;                          // too long to be of use
         }
     }
 }
@@ -149,7 +176,7 @@ static int form(Link *l, const char *s) {
     return NET_OK;
 }
 
-// HTTP/1.0: the server closes after the answer, and no chunked coding. count 0: tags is a Column.
+// HTTP/1.0: the server closes after the answer, and no chunked coding. count 0: tags is a Table.
 static int answer(Link *l, Tag *tags, unsigned count) {
     char piece[PIECE], status[12];
     unsigned seen = 0;
@@ -159,7 +186,7 @@ static int answer(Link *l, Tag *tags, unsigned count) {
             for (int i = 0; i < got && seen < sizeof status; ++i) status[seen++] = piece[i];
             if (seen == sizeof status && (status[9] != '2' || status[10] != '0')) return NET_HTTP;
             if (count) scan(tags, count, piece, got);
-            else column((Column *)tags, piece, got);
+            else table((Table *)tags, piece, got);
             since = l->p->now();
         } else if (got == 0) return seen == sizeof status ? NET_OK : NET_BROKEN;
         else if (!pending(got)) return NET_BROKEN;
@@ -219,7 +246,7 @@ int solar_fetch(const NetPort *p, Solar *out) {
 }
 
 // The table of the last hour or so: from one hour back to the end of the day. clock: the radio's, BCD, UTC.
-int muf_fetch(const NetPort *p, const uint8_t *clock, char *out) {
+int muf_fetch(const NetPort *p, const uint8_t *clock, Iono *out) {
     static const char span[] = "&fromDate=20yy/mm/dd%20hh:00:00&toDate=20yy/mm/dd%2023:59:59";
     char host[40], path[64+sizeof span], ca[24];
     if (!net_cfg(p, "GIRO_HOST", host, sizeof host) || !net_cfg(p, "GIRO_PATH", path, 64))
@@ -236,10 +263,12 @@ int muf_fetch(const NetPort *p, const uint8_t *clock, char *out) {
         to[1] = '0'+(part[i] & 15);
     }
     for (unsigned i = 12; i < 20; ++i) at[i+29] = at[i];             // the same day as the end
-    Column c = {out, 1, 0, 0, 0};
-    out[0] = 0;
-    int rc = ask(p, host, path, ca, 0, (Tag *)&c, 0);
-    return rc ? rc : out[0] ? NET_OK : NET_NO_DATA;
+    Table t;
+    for (unsigned i = 0; i < sizeof t; ++i) ((volatile char *)&t)[i] = 0;
+    t.to = &out->muf;
+    out->muf = out->foe = out->fmin = out->fof2 = 0;
+    int rc = ask(p, host, path, ca, 0, (Tag *)&t, 0);
+    return rc ? rc : out->muf || out->foe || out->fof2 ? NET_OK : NET_NO_DATA;
 }
 
 // The session key is asked for when there is none, and once more when the server no longer takes it.

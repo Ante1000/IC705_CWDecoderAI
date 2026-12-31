@@ -1,0 +1,17 @@
+# Night LUF table for the IC-705 CW decoder firmware: the lowest frequency (MHz) at which the natural radio
+# noise (atmospheric + galactic, ITU-R P.372) drops to a fixed level. One line per season, one number per hour UT.
+# Lines: winter (Dec-Feb), spring (Mar-May), summer (Jun-Aug), autumn (Sep-Nov). Columns: 00 ... 23 UT.
+# A line starting with # is a comment. Exactly one block of four lines must be active.
+# To use the other place: put # before the four active lines and remove it from the other four.
+#
+# Krakow, 50.04 N 19.95 E (table of SpaceClock)
+1.57 1.44 1.29 1.09 0.99 0.87 0.72 0.32 0.32 0.32 0.32 0.32 0.44 0.50 0.54 0.57 0.80 0.94 1.06 1.15 1.32 1.45 1.57 1.68
+1.22 1.06 0.87 0.46 0.45 0.42 0.39 0.35 0.42 0.45 0.48 0.49 0.80 0.93 1.02 1.09 1.24 1.38 1.52 1.65 1.59 1.52 1.44 1.36
+2.50 2.11 1.61 0.73 0.69 0.65 0.58 0.45 0.75 0.84 0.90 0.95 1.30 1.52 1.68 1.82 2.16 2.47 2.73 2.97 2.94 2.91 2.87 2.84
+2.11 1.83 1.46 0.80 0.74 0.68 0.59 0.38 0.40 0.41 0.42 0.43 0.75 0.88 0.97 1.05 1.80 2.20 2.51 2.76 2.67 2.57 2.46 2.34
+#
+# Nice, 43.71 N 7.27 E (made the same way with the ITU-R P.372 reference program)
+# 1.89 1.75 1.59 1.39 1.13 1.02 0.90 0.74 0.33 0.34 0.34 0.35 0.35 0.51 0.58 0.63 0.68 1.10 1.33 1.52 1.67 1.73 1.78 1.84
+# 1.80 1.59 1.36 1.08 0.53 0.50 0.47 0.43 0.36 0.40 0.42 0.44 0.46 0.65 0.74 0.81 0.86 1.16 1.38 1.57 1.74 1.75 1.77 1.79
+# 1.64 1.46 1.27 1.02 0.59 0.56 0.53 0.48 0.40 0.42 0.44 0.46 0.47 0.71 0.81 0.89 0.95 1.33 1.60 1.83 2.02 1.95 1.86 1.76
+# 2.33 2.11 1.84 1.49 0.88 0.82 0.74 0.64 0.41 0.43 0.44 0.45 0.46 0.85 1.01 1.13 1.22 1.75 2.09 2.36 2.58 2.53 2.47 2.40

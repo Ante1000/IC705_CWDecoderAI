@@ -762,6 +762,22 @@ cw_dial_bridge:
     ldr pc, =0x20043cec
 .ltorg
 
+// The drawing code of Icom's RX HISTORY screen is given up (build/build.py): every word of it that is not ours is a
+// branch to here. It notes that the code was entered (netui.c writes CD_TRAP.TXT) and returns to the caller.
+.global cw_cd_trap
+cw_cd_trap:
+    ldr ip, =cw_state_anchor
+    ldr ip, [ip]
+    cmp ip, #0
+    bxeq lr
+    add ip, ip, #0x2f000            @ NET_AT (netui.h); 19: NetState.trap
+    ldrb r0, [ip, #19]
+    cmp r0, #0
+    moveq r0, #1
+    strbeq r0, [ip, #19]
+    bx lr
+.ltorg
+
 // A touch on the main screen that met none of Icom's zones: P.AMP, NB, NR and AGC above the frequency.
 .global cw_window_bridge            // a touch beside an open window
 cw_window_bridge:

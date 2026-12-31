@@ -8,7 +8,7 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t5** (a test version: its Wi-Fi part has not yet run on a radio) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t7** (a test version: its Wi-Fi part has not yet run on a radio) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
@@ -261,11 +261,15 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 
 - **`RX` box**: the same picture at 40 % while the squelch is closed.
 
-### Wi-Fi: solar data, MUF and QRZ (test)
+### Wi-Fi: solar data, LUF, MUF and QRZ (test)
 Needs the radio joined to your Wi-Fi network and the file `IC-705/NET.TXT` on the card. Nothing is sent without that file.
 
-- **`SFI` and `K`** from [hamqsl.com](https://www.hamqsl.com/solar.html) (data by N0NBH), at the left and right end of the frequency ruler, in the size of its figures (Icom's leftmost figure makes room for `SFI`): the names white, the values green, but `SFI` below 70 and `K` above 3 in orange. Asked for 20 s after power on and then every 3 hours; after a failure again in 5 minutes. A failure before the first answer shows `SFI:E` and a number in orange.
-- **`M`** left of `K`: the MUF for 3000 km, in MHz, measured by the ionosonde in Pruhonice (Czech Republic), from [GIRO](https://giro.uml.edu/) (data of the ionosonde's operator, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): not for commercial use). Asked every 30 minutes for the values since an hour back, by the radio's clock, which must show UTC; after a failure again in 5 minutes. Without the `GIRO_` lines in `NET.TXT` nothing is asked or shown. Another station: its URSI code in `GIRO_PATH`. While these values are on the ruler, Icom's outermost figures are left out.
+- **`SFI nnn  K n`** at the left end of the frequency ruler, from [hamqsl.com](https://www.hamqsl.com/solar.html) (data by N0NBH), in the size of the ruler's figures: the names white, the values green, but `SFI` below 70 and `K` above 3 in orange. Asked for 20 s after power on and then every 3 hours; after a failure again in 5 minutes. A failure before the first answer shows `SFI E` and a number in orange.
+- **`2.7 - 27`** at the right end of the ruler: **LUF - MUF** in MHz, the lowest and the highest usable frequency. Asked every 30 minutes from [GIRO](https://giro.uml.edu/) for the values of the ionosonde in Pruhonice (Czech Republic) since an hour back, by the radio's clock, which must show UTC (data of the ionosonde's operator, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): not for commercial use). Lines with a confidence score `CS` below 70 are left out; if none is left, `-- - --`. Another station: its URSI code in `GIRO_PATH`. Without the `GIRO_` lines in `NET.TXT` nothing is asked or shown. Icom's figures under ours are left out.
+  - **MUF:** the station's figure for 3000 km.
+  - **LUF with foE** (daytime): (0.92 + season 0.05 to 0.15 + 0.11 ln(SFI/80)) x foE, and not below the measured `fmin`.
+  - **`*` before the LUF:** there was no foE (at night): the value is taken from the night table in `IC-705/LUF.TXT` (natural radio noise by season and hour UT, ITU-R P.372), plus 0.25 for each `K` above 2 and 0.15 above SFI 120. The table is for your place, not for the ionosonde: Krakow is active, Nice is in the file as comments. Without the file, `--`.
+  - The LUF is never above the MUF (without one, 2.8 x foF2). It is a guide, not a measurement; the method is that of [SpaceClock](https://github.com/Ante1000/SpaceClock), without its daytime model for a missing foE.
 - **The `QRZ` key** asks the [QRZ XML service](https://www.qrz.com/page/current_spec.html) about the call in the call field and puts first name and city into the fields, as if you had typed them. It needs `QRZ_USER` and `QRZ_PASS` in `NET.TXT`; most data needs a QRZ XML subscription. `...` while it asks, `E` and a number after a failure.
 - **Security.** With `QRZ_CA` empty the connection is encrypted but the server is not checked: somebody on the way could pose as QRZ and read your password. Use it only in a network you trust, with a password you use nowhere else.
 - `C` and a number (`C452`) is the Wi-Fi unit's own code, without its minus sign, for a connection that was not made.
@@ -296,6 +300,8 @@ Without a card the decoder and a basic correction still work.
 
 ### Not included
 **Removed from Icom's firmware** to make room: the `KEYER` screen (`M1`-`M8`), and the `VOICE` tile of `MENU` with its screen (`T1`-`T8`, voice recording for transmission and its `TX LEVEL`).
+
+**Given up on trial:** the drawing of the `RX HISTORY` (`CD`) screen of D-STAR, whose place in memory holds the LUF code. Should the radio ever run into that place, nothing breaks: `CD!` appears in orange on the ruler and a line is added to `IC-705/CD_TRAP.TXT` on the card. Opening the `CD` screen does that too, and the screen stays undrawn.
 
 This firmware is Icom's 1.40 plus the functions above. FT8, APRS, SSTV, ACARS and the other additions of BI1BIF's firmware are not in it. You can keep that firmware in the other slot.
 
@@ -366,25 +372,27 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.8t5.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.8t7.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.8t5.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card. For `SFI`, `K` and `QRZ` also `sdcard/IC-705/NET.TXT`, with your name and password filled in.
+2. Copy `705E140CWL6.8.8t7.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card. For the Wi-Fi functions also `sdcard/IC-705/NET.TXT`, with your name and password filled in, and for the LUF at night `sdcard/IC-705/LUF.TXT`.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8t5.dat`.
-5. The start screen shows `A CWL6.8.8t5` or `B CWL6.8.8t5`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8t7.dat`.
+5. The start screen shows `A CWL6.8.8t7` or `B CWL6.8.8t7`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.8t5.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.8t7.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS
 - CW decoder core, decoder panel and slot switching are based on [BI1BIF/IC-705-Firmware](https://github.com/BI1BIF/IC-705-Firmware) and its upstream authors. Their terms apply to those parts: credit them, and do not sell the code or the patches without their permission.
 - Autofill and correction follow the ideas of [fldigi-deepcw](https://github.com/Ante1000/fldigi-deepcw).
 - Country data: `cty.dat` by AD1C, [country-files.com](https://www.country-files.com).
+- Ionosonde data: [GIRO](https://giro.uml.edu/); solar data: [hamqsl.com](https://www.hamqsl.com) (N0NBH).
+- LUF method and night table: [SpaceClock](https://github.com/Ante1000/SpaceClock); the Nice table was made with the [ITU-R P.372 reference program](https://github.com/ITU-R-Study-Group-3/ITU-R-HF).
