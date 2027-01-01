@@ -127,8 +127,8 @@ static unsigned line_read(const Line *l, Lm *m, int all) {
         unsigned from = m->token[t].mark, to = t+1 < m->tokens ? m->token[t+1].mark : m->n;
         unsigned at = m->token[t].at, len = m->token[t].len, word = m->token[t].word, space = o != 0;
         unsigned read = !l->corr || word;           // MID: anything but a word of the lists as heard
-        if (l->corr && word > 60000 && m->extra_cost[word-60000] > LM_TWICE) {            // its own single guess:
-            char heard[CWQ_CALL+1];                                                       // not over a call as heard
+        if (read && word > 60000 && m->extra_cost[word-60000] > LM_TWICE) {               // its own single guess
+            char heard[CWQ_CALL+1];
             unsigned n = 0;
             for (unsigned i = from; i < to; ++i)
                 if (m->beat[i].ch) {
@@ -136,7 +136,8 @@ static unsigned line_read(const Line *l, Lm *m, int all) {
                     heard[n++] = m->beat[i].ch;
                 }
             heard[n] = 0;
-            if (cwq_is_call(heard)) read = 0;
+            // Over a call as heard: never in MID; in HIGH only if the marks carry the guess as well.
+            if (cwq_is_call(heard)) read = !l->corr && lm_plain(m, from, to, old+at, len);
         }
         if (word && word < 60000 && len < 4 && (uint8_t)(old[at]-'0') > 9) {     // from 60000: calls known here
             unsigned n = 0;

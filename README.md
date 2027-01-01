@@ -377,11 +377,13 @@ protect(shown, new):
 
 | `AI CORR` | The word lists may change letters | A second reading every | Call signs shown right and then taken off the screen | Right words | Right call signs |
 |---|---|---|---|---|---|
-| `HIGH` (as delivered) | everywhere, except that a list word of up to three letters must be heard so | 1.5 s | 2.9 % | 73 % | 62 % |
+| `HIGH` (as delivered) | everywhere, except that a list word of up to three letters must be heard so, and that a call read just once replaces a call sign as heard only if the marks carry it too | 1.5 s | 2.2 % | 73 % | 63 % |
 | `MID` | only into a word of the lists (up to three letters: heard so) or into a call or name the reader has read itself (read just once: not over what was heard as a call sign), the rest stays as heard | 1.5 s | 2.4 % | 72 % | 60 % |
 | `LOW` | never, they only part words | 3 s (2.25 s in a pause) | 2.1 % | 69 % | 55 % |
 
 Measured on 576 simulated transmissions (three speeds, noise, uneven keying, half of them with fading). In an earlier set of 432, `HIGH` changed or removed 17 % of the characters shown before words were read only once, and 8 % after.
+
+**A call sign as heard is not overruled by a guess.** A call that the reader has read only once takes the place of a heard call sign in `HIGH` only if it is made of the same marks and reads no dot, dash or pause clearly against its length: a dot is then at most 2.5 dots long, a dash at least 1.5. Without this rule 37 heard calls were repaired and 24 spoilt (`SP9SOY` became `SP9NOY` by joining two dots into a dash); with it 36 are repaired and none spoilt (576 simulated transmissions).
 
 **Rules that were tried and left out**, because they made more errors than they repaired: joining pieces to a word shown before (`TO MATOES` is repaired, but `HERE IS` becomes `HEREIS`), keeping the older of two words that differ in one letter (the later reading is right more often).
 

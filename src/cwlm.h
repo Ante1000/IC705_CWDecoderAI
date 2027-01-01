@@ -37,5 +37,6 @@ void lm_reset(Lm *m);                                       /* another station *
 unsigned lm_read(Lm *m, int spaces_only, int ended); /* 1: keep the letters; 2: no word lists either */        /* beat[0..n) -> out */
 void lm_mine(Lm *m, const char *call);
 void lm_keep(Lm *m, unsigned tokens);
+int lm_plain(const Lm *m, unsigned from, unsigned to, const char *s, unsigned len);     /* do the marks carry s? */
 unsigned lm_trim(Lm *m, unsigned t, unsigned *beats);
 #endif

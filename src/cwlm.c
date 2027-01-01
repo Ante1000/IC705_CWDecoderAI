@@ -88,6 +88,24 @@ static int rel(const Lm *m, unsigned i, unsigned ticks, int gap) {  /* lg of a l
     int t = ticks*16 + (gap ? m->bias : -m->bias);
     return lg(t < 8 ? 8 : t) + 128 - lg(m->unit[i]);
 }
+// Is s made of just the marks from..to-1, none of them and no pause read against its length? A dot is then at most
+// 2.5 dots long and a dash at least 1.5, a pause inside a letter at most 2.5 and one between two at least 1.5.
+int lm_plain(const Lm *m, unsigned from, unsigned to, const char *s, unsigned len) {
+    unsigned i = from;
+    for (unsigned k = 0; k < len; ++k) {
+        unsigned node = 2, bit = 6;
+        while (node < 128 && tree[node] != s[k]) ++node;
+        if (node == 128) return 0;
+        while (!(node >> bit)) --bit;                        /* the elements stand below the leading 1 */
+        while (bit--) {
+            if (i >= to) return 0;
+            const Beat *b = &m->beat[i++];
+            if (node >> bit & 1 ? 2*b->mark < 3*b->dot : 2*b->mark > 5*b->dot) return 0;
+            if (i < to && (bit ? 2*b->gap > 5*b->dot : 2*b->gap < 3*b->dot)) return 0;
+        }
+    }
+    return i == to;
+}
 static void letters_from(Lm *m, const Fist *f, unsigned first) {
     unsigned todo = 1;                                       /* lo: decoder's pattern so far, depth: broken marks joined */
     m->todo[0].lo = 1; m->todo[0].cost = 0; m->todo[0].pos = first; m->todo[0].depth = 0;
