@@ -287,7 +287,7 @@ The scan is the radio's own: **hold `SCAN`** and pick a programmed scan. The fir
 - **How long the scan waits is the radio's own setting**, in `SCAN SET`: `SCAN Resume` `ON`, `Pause Timer` `HOLD` (with a time the radio leaves a station when the time is up), `Resume Timer` as long a silence as you want to wait out (it starts when the squelch has closed, and it applies after junk too). The firmware adds `10sec` and `20sec` to the radio's `0sec`-`5sec` and `HOLD`. `HOLD` set before installing reads as `10sec`: choose it again. A CI-V program sees the same numbers: `06` is now 10 s. Set `SQL` so that the noise does not open it. The `Fine` programmed scan only slows down at a signal.
 
 ### Word lists on the SD card
-Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in Polish, no accented letters):
+Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in English; write in letters A-Z without accents):
 
 | File | Contents |
 |---|---|
@@ -299,6 +299,27 @@ Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in
 | `NAMES.TXT`, `PLACES.TXT` | names and places |
 
 Without a card the decoder and a basic correction still work.
+
+#### Which function reads which list
+`AIF` corrects the spacing. `AIF+AC` reads twice: the first reading shows the text at once, the second replaces it.
+
+| File | Filling in the fields | `AIF` (spacing) | `AIF+AC`, first reading | `AIF+AC`, second reading |
+|---|---|---|---|---|
+| `ABBREV.TXT` | yes ¹ | yes | no | yes |
+| `WORDS.TXT` | `[STOP]` section only ¹ | yes | no | yes |
+| `NAMES.TXT` | yes | yes | no | yes |
+| `PLACES.TXT` | **no** | yes | no | yes |
+| `PREFIX.TXT` | no | yes | no | yes |
+| `STATIONS.TXT` | yes ² | yes | no | yes |
+| `COUNTRY.TXT` | yes, the country only | no | no | no |
+
+¹ So that an abbreviation or an everyday word is not taken for a name.
+² Name and QTH by call sign. They go before what is heard, not before what you typed.
+
+- **The first reading** goes by the length of dots, dashes and pauses alone. (The automatic noise threshold does look its words up, to tell junk from text; no letter is changed by that.)
+- **`AIF`** reads with the same lists as `AIF+AC`, but takes only the word limits from them. So does `AI CORR` `LOW`.
+- **QTH** is whatever stands after `QTH` in the text; it is not checked against `PLACES.TXT`. The fields also draw on the contact log and, on request, QRZ.com.
+- **Without `WORDS.TXT`** the reading does without lists and corrects the spacing only.
 
 ### Not included
 **Removed from Icom's firmware** to make room: the `KEYER` screen (`M1`-`M8`), and the `VOICE` tile of `MENU` with its screen (`T1`-`T8`, voice recording for transmission and its `TX LEVEL`).
