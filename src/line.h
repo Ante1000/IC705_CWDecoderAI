@@ -111,8 +111,8 @@ static void line_letter(Line *l, char ch) {
     if (l->one.n >= LINE_FULL) l->fresh = 1;
 }
 
-// How lm_read treats the letters. HIGH: the lists may change them; MID: only into a word of the lists, the rest
-// stays as heard; LOW and AIF: they stay as heard. 2: no lists at all. In HIGH and MID a word of the lists with up
+// How lm_read treats the letters. HIGH: the lists may change them; MID: only into a word of the lists (a call or
+// name that the reader has read itself counts from the second time), the rest stays as heard; LOW and AIF: they stay as heard. 2: no lists at all. In HIGH and MID a word of the lists with up
 // to 3 letters changes none of them: by chance clusters would make such words all the time. Reports and 73 may:
 // figures do not come by chance.
 static unsigned line_read(const Line *l, Lm *m, int all) {
@@ -126,6 +126,7 @@ static unsigned line_read(const Line *l, Lm *m, int all) {
         unsigned from = m->token[t].mark, to = t+1 < m->tokens ? m->token[t+1].mark : m->n;
         unsigned at = m->token[t].at, len = m->token[t].len, word = m->token[t].word, space = o != 0;
         unsigned read = !l->corr || word;           // MID: anything but a word of the lists as heard
+        if (l->corr && word > 60000 && m->extra_cost[word-60000] > LM_TWICE) read = 0;    // nor its own single guess
         if (word && word < 60000 && len < 4 && (uint8_t)(old[at]-'0') > 9) {     // from 60000: calls known here
             unsigned n = 0;
             for (unsigned i = from; i < to; ++i) if (m->beat[i].ch) { read &= n < len && old[at+n] == m->beat[i].ch; ++n; }

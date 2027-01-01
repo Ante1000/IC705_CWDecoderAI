@@ -4,6 +4,7 @@
 #define CWLM_H
 #include "cwfix.h"
 enum { LM_MARKS = 176, LM_HYPS = 10, LM_CALLS = 10, LM_OUT = 260, LM_TOKENS = 90, LM_TODO = 256 };
+enum { LM_TWICE = 4*16 };    /* extra_cost of a call or name that has been read twice */
 typedef struct { uint8_t mark, gap, dot; char ch; } Beat;   /* 10 ms ticks; ch: decoder's character that begins here, or 0 */
 enum { C_NONE, C_CALL, C_NAME, C_QTH, C_RST, C_RIG, C_ANT, C_WX, C_NUM, CTX,
        S_WORD = CTX, S_K1, S_K2, S_K3, S_K4, S_S1, S_S2, S_S3, S_S4, S_SL, S_SX, S_N1, S_N2, S_NU, S_L1, S_L2, S_L3, S_L4, S_L5, S_L6, STATES };

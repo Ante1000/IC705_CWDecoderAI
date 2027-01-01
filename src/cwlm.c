@@ -604,7 +604,7 @@ unsigned lm_read(Lm *m, int spaces_only, int ended) {
                 m->extra_cost[low] = iscall ? X(9) : X(8);
                 m->extra_ctx[low] = iscall ? C_CALL : m->token[t].ctx == C_QTH ? C_QTH : C_NAME;
             have:
-                if (twice) m->extra_cost[low] = X(4);
+                if (twice) m->extra_cost[low] = LM_TWICE;
             }
     }
     if (spaces_only == 1) {                                  /* these word limits, but the decoder's own letters */
