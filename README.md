@@ -375,13 +375,13 @@ protect(shown, new):
 
 **`AI CORR`** on page `< 3 >` says how far `AIF+AC` may go with the letters:
 
-| `AI CORR` | The word lists may change letters | A second reading every | Characters changed or removed after they were shown | Right words | Right call signs |
+| `AI CORR` | The word lists may change letters | A second reading every | Call signs shown right and then taken off the screen | Right words | Right call signs |
 |---|---|---|---|---|---|
-| `HIGH` (as delivered) | everywhere, except that a list word of up to three letters must be heard so | 1.5 s | 8 % | 85 % | 73 % |
-| `MID` | only into a word of the lists (up to three letters: heard so; a call or name the reader has read itself: from the second time), the rest stays as heard | 1.5 s | 8 % | 85 % | 73 % |
-| `LOW` | never, they only part words | 3 s (2.25 s in a pause) | 7 % | 80 % | 69 % |
+| `HIGH` (as delivered) | everywhere, except that a list word of up to three letters must be heard so | 1.5 s | 2.9 % | 73 % | 62 % |
+| `MID` | only into a word of the lists (up to three letters: heard so) or into a call or name the reader has read itself (read just once: not over what was heard as a call sign), the rest stays as heard | 1.5 s | 2.4 % | 72 % | 60 % |
+| `LOW` | never, they only part words | 3 s (2.25 s in a pause) | 2.1 % | 69 % | 55 % |
 
-Measured on 432 simulated transmissions (speeds, noise, uneven keying, fading), before the rules for short words and for a lost dot. Before words were read only once, `HIGH` changed or removed 17 % of the characters, with 84 % right words and 71 % right calls.
+Measured on 576 simulated transmissions (three speeds, noise, uneven keying, half of them with fading). In an earlier set of 432, `HIGH` changed or removed 17 % of the characters shown before words were read only once, and 8 % after.
 
 **Rules that were tried and left out**, because they made more errors than they repaired: joining pieces to a word shown before (`TO MATOES` is repaired, but `HERE IS` becomes `HEREIS`), keeping the older of two words that differ in one letter (the later reading is right more often).
 
