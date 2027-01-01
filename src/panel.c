@@ -670,6 +670,17 @@ unsigned cw_lab_touch(void) {
 
 static int page_put(Session *, RxPage *, const char *, unsigned, unsigned, unsigned, unsigned);
 
+// The worker's place among the radio's threads (a higher number goes first; sound 243, display 237, most others 108 to
+// 229). A correction takes some 10 million instructions at once: it gives way to all of those, the live letters do not.
+// When sound piles up meanwhile, cw_lab_pcm() puts the worker back.
+enum { BEHIND = QUEUE/4 };
+static void worker_rank(unsigned rank) {
+    const unsigned thread = U32(STATE_BASE+0x700);
+    if (thread)
+        ((unsigned (*)(unsigned, unsigned))0x202d4a41)(thread, rank);
+}
+static int behind(void) { return session->write - session->read >= BEHIND; }
+
 static void wake_worker(void) {
     const unsigned thread = U32(STATE_BASE+0x700);
     if (thread)
@@ -1153,7 +1164,9 @@ void cw_lab_pcm(const int16_t *block) {
     for (unsigned i = 0; i < 6; ++i)
         slot[i] = block[i];
     ++s->write;
+    int late = s->write - s->read == BEHIND;
     unlock(status);
+    if (late) worker_rank(RANK_LIVE);
     // Only notify on empty -> nonempty, and never issue an SVC in the critical section.
     if (wake) {
         const unsigned thread = U32(STATE_BASE+0x700);
@@ -1618,7 +1631,7 @@ unsigned cw_lab_work(unsigned budget) {
                 unlock(status);
                 if (n)
                     append_received(s, s->decoder.output, n, epoch, text_revision);
-                if (line_due(window))
+                if (line_due(window) && !behind())          // the live letters go first
                     second_due();
             }
         }

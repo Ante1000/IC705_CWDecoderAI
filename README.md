@@ -16,6 +16,8 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 
 ### In the source, not yet in a build (after `t10`)
 - **Nothing received is dropped** by the second reading any more, except noise: it corrects. A word still arriving is not touched until it is complete.
+- **A call sign received before is protected:** neither the lists nor the second reading change it any more, and its pieces are joined.
+- **The correction runs in the background** with a lower priority. Live letters, display and touch go first.
 
 ### New in CWL6.8.8t10
 Tested in a simulator and an emulator, not yet on a radio; keep a version you trust in the other slot. Against `t9`:
@@ -359,6 +361,8 @@ For whoever wants the same behaviour in another program, for example the CW add-
 | 5 | **Do not run ahead of the live letters.** The second reading takes a word only when the first reading has given its letters. Otherwise the first adds the last word again and the copy vanishes a moment later (`DE DE`). | it waits 1 s at most |
 | 6 | **Correct, but lose nothing.** What was received means something, even if the decoder does not know it. The second reading may read a sound otherwise. Where it has nothing at all, the letters of the first reading stay, unless they are noise: words made of `E`, `T`, `I` and `M`. `HIGH` keeps only what makes sense there: call signs, words of the lists, `K`, `R`, `BK`, `73`. Nothing is put back inside a word that the second reading hears without a pause. | 0.2 s after the letter |
 | 7 | **Leave the unfinished word alone.** The word that is still arriving is shown as the first reading has it, pauses included, and is corrected when it is complete. | |
+| 8 | **A proved call stays.** A call sign read before, in text that is final, and heard again is right: no list and no later reading changes it, and its pieces (`EA 7 XLJ`) are joined. A new call stays if the second reading has no call there; if it has another one, that is taken. Counted on 288 simulated contacts where the two differ: proved 26 : 0 for the first reading, new against no call 7 : 0, new against another call 3 : 95. | |
+| 9 | **The live letters go first.** The correction runs in the background, below most of the radio's own threads. When more than 0.4 s of sound is waiting, it is put off and the live reading catches up. | the sound buffer holds 1.5 s |
 
 ```
 finish(marks, now):
@@ -373,11 +377,11 @@ finish(marks, now):
 
 | `AI CORR` | The word lists may change letters | A second reading every | Call signs shown right and then taken off the screen | Right words | Right call signs |
 |---|---|---|---|---|---|
-| `HIGH` (as delivered) | everywhere, except that a list word of up to three letters must be heard so, and that a call read just once replaces a call sign as heard only if the marks carry it too | 1.5 s | 1.3 % | 94 % | 88 % |
-| `MID` | only into a word of the lists (up to three letters: heard so) or into a call or name the reader has read itself (read just once: not over what was heard as a call sign), the rest stays as heard | 1.5 s | 1.1 % | 93 % | 85 % |
-| `LOW` | never, they only part words | 3 s (2.25 s in a pause) | 1.4 % | 91 % | 80 % |
+| `HIGH` (as delivered) | everywhere, except that a list word of up to three letters must be heard so, and that a call read just once replaces a call sign as heard only if the marks carry it too | 1.5 s | 1.1 % | 94 % | 87 % |
+| `MID` | only into a word of the lists (up to three letters: heard so) or into a call or name the reader has read itself (read just once: not over what was heard as a call sign), the rest stays as heard | 1.5 s | 1.0 % | 93 % | 85 % |
+| `LOW` | never, they only part words | 3 s (2.25 s in a pause) | 1.2 % | 91 % | 80 % |
 
-Measured after `t10` with rules 6 and 7 on 576 simulated transmissions (three speeds, noise, uneven keying, half of them with fading). Everything that stood on the screen counts, the letters shown live too; most of the call signs taken off are only glued to the next letter for a moment. Counted the same way, `t10` took off 2.1 % (`HIGH`), 1.3 % (`MID`) and 1.7 % (`LOW`). `HIGH` in `t9` got 71 % of the words and 59 % of the call signs right. In whole simulated contacts of two stations on the same tone the second reading now takes away about a quarter to two fifths fewer letters without putting others in their place. The price: in very weak signals `MID` and `LOW` show more rubbish, because what was heard stays.
+Measured after `t10` with rules 6 to 8 on 576 simulated transmissions (three speeds, noise, uneven keying, half of them with fading). Everything that stood on the screen counts, the letters shown live too; most of the call signs taken off are only glued to the next letter for a moment. Counted the same way, `t10` took off 2.1 % (`HIGH`), 1.3 % (`MID`) and 1.7 % (`LOW`). `HIGH` in `t9` got 71 % of the words and 59 % of the call signs right. In whole simulated contacts of two stations on the same tone the second reading now takes away about a quarter to two fifths fewer letters without putting others in their place. The price: in very weak signals `MID` and `LOW` show more rubbish, because what was heard stays.
 
 **A call sign as heard is not overruled by a guess.** A call that the reader has read only once takes the place of a heard call sign in `HIGH` only if it is made of the same marks and reads no dot, dash or pause clearly against its length: a dot is then at most 2.5 dots long, a dash at least 1.5. Without this rule 37 heard calls were repaired and 24 spoilt (`SP9SOY` became `SP9NOY` by joining two dots into a dash); with it 36 are repaired and none spoilt (counted on the 576 transmissions when the rule was made, before the new threshold).
 

@@ -183,6 +183,9 @@ static void clear_fields(void) {
 }
 
 static void wake_worker(void);
+enum { RANK_LIVE = 0xe8, RANK_BACKGROUND = 100 };
+static void worker_rank(unsigned rank);
+static int behind(void);
 static int partner_read(void);
 static int differs(const char *a, const char *b) { while (*a && *a == *b) ++a, ++b; return *a != *b; }
 
@@ -302,6 +305,7 @@ static void page_fix(RxPage *page, const char *old, unsigned on, const char *tex
 static int page_put(Session *, RxPage *, const char *, unsigned, unsigned, unsigned, unsigned);
 static void correct(RxPage *page, int all) {
     Line *l = window;
+    if (l->pair) worker_rank(RANK_BACKGROUND);
     line_fix(l, all);
     if (l->shown_n) page_fix(page, l->shown, l->shown_n, l->next, l->next_n, l->revision);
     // The second reading has found text where the first shows nothing.
@@ -315,6 +319,7 @@ static void correct(RxPage *page, int all) {
     unsigned had = line_count(l->shown, l->shown_n, ext->call);
     line_trim(l);
     l->gone += had-line_count(l->shown, l->shown_n, ext->call);
+    if (l->pair) worker_rank(RANK_LIVE);
 }
 
 // Worker: new characters are on the screen already; correct the line and fill the fields.
@@ -361,7 +366,7 @@ static void recognise(RxPage *page, const char *out, unsigned count, unsigned re
     if (!l->pair) { l->at = U32(0x20381e08); l->over = 0; }
     own_words();
     if (e->lead == ' ') line_add(l, " ", 1);
-    if (line_add(l, out, count)) {
+    if (line_add(l, out, count) && !(l->pair && behind())) {
         if (!partner_read()) ++e->words;
         correct(page, 0);
     }

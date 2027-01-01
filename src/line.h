@@ -142,11 +142,45 @@ static void line_letter(Line *l, char ch) {
 // stays as heard; LOW and AIF: they stay as heard. 2: no lists at all. In HIGH and MID a word of the lists with up
 // to 3 letters changes none of them: by chance clusters would make such words all the time. Reports and 73 may:
 // figures do not come by chance.
+// A call sign that was read before, in text that is final by now, and is heard again: certainly right.
+static int line_proved(const Line *l, const char *w) {
+    const Lm *m = &l->lm;
+    if (!cwq_is_call(w)) return 0;
+    for (unsigned i = 1; i < LM_CALLS; ++i) {
+        unsigned k = 0;
+        if (!m->extra_kept[i]) continue;
+        while (w[k] && m->extra[i][k] == w[k]) ++k;
+        if (!w[k] && !m->extra[i][k]) return 1;
+    }
+    return 0;
+}
+// The pieces of a proved call are one word: the lists, or an uneven pause, have parted it.
+static unsigned line_join(const Line *l, Lm *m) {
+    for (unsigned t = 0; t+1 < m->tokens; ++t) {
+        char w[CWQ_CALL+1];
+        unsigned n = 0, e, i, at = m->token[t].at, cut;
+        for (e = t; e < m->tokens && n+m->token[e].len <= CWQ_CALL; ) {
+            for (i = 0; i < m->token[e].len; ++i) w[n++] = m->out[m->token[e].at+i];
+            w[n] = 0;
+            cut = e++ - t;
+            if (!line_proved(l, w)) continue;
+            if (!cut) break;
+            for (i = 0; i < n; ++i) m->out[at+i] = w[i];
+            for (i = at+n; i+cut < m->outs; ++i) m->out[i] = m->out[i+cut];
+            m->outs -= cut;
+            m->token[t].len = n; m->token[t].word = 0;
+            for (; e < m->tokens; ++e) { m->token[e-cut] = m->token[e]; m->token[e-cut].at -= cut; }
+            m->tokens -= cut;
+            break;
+        }
+    }
+    return m->outs;
+}
 static unsigned line_read(const Line *l, Lm *m) {
     if (l->ends) { m->letter = l->ends*3/5; m->blank = l->ends*7/5; }
     unsigned change = !l->blind && l->level != FIX_SPACES && l->corr != 2;
     lm_read(m, l->blind ? 2 : !change);
-    if (!change) return m->outs;
+    if (!change) return line_join(l, m);
     char *old = (char *)m->cell;                    // free once the reading is done
     unsigned o = 0;
     for (unsigned i = 0; i < m->outs; ++i) old[i] = m->out[i];
@@ -154,7 +188,7 @@ static unsigned line_read(const Line *l, Lm *m) {
         unsigned from = m->token[t].mark, to = t+1 < m->tokens ? m->token[t+1].mark : m->n;
         unsigned at = m->token[t].at, len = m->token[t].len, word = m->token[t].word, space = o != 0;
         unsigned read = !l->corr || word;           // MID: anything but a word of the lists as heard
-        if (read && word > 60000 && m->extra_cost[word-60000] > LM_TWICE) {               // its own single guess
+        if (read) {
             char heard[CWQ_CALL+1];
             unsigned n = 0;
             for (unsigned i = from; i < to; ++i)
@@ -163,8 +197,9 @@ static unsigned line_read(const Line *l, Lm *m) {
                     heard[n++] = m->beat[i].ch;
                 }
             heard[n] = 0;
-            // Over a call as heard: never in MID; in HIGH only if the marks carry the guess as well.
-            if (cwq_is_call(heard)) read = !l->corr && lm_plain(m, from, to, old+at, len);
+            if (line_proved(l, heard)) read = 0;
+            // Its own single guess over a call as heard: never in MID; in HIGH only if the marks carry the guess as well.
+            else if (word > 60000 && m->extra_cost[word-60000] > LM_TWICE && cwq_is_call(heard)) read = !l->corr && lm_plain(m, from, to, old+at, len);
         }
         if (word && word < 60000 && len < 4 && (uint8_t)(old[at]-'0') > 9) {     // from 60000: calls known here
             unsigned n = 0;
@@ -180,7 +215,8 @@ static unsigned line_read(const Line *l, Lm *m) {
         if (space && o == start) --o, --start;      // nothing heard here: no second space
         m->token[t].at = start; m->token[t].len = o-start;
     }
-    return m->outs = o;
+    m->outs = o;
+    return line_join(l, m);
 }
 
 // How hard noise is rejected: three steps, 0 to 2, that move by themselves (au_heard).
@@ -327,6 +363,32 @@ static int line_known(const Line *l, const char *w, unsigned n) {
     for (unsigned i = 0; i < n; ++i) if (!((w[i] >= 'A' && w[i] <= 'Z') || (w[i] >= '0' && w[i] <= '9'))) return 0;
     return n > 2 && fix_word(&l->fix, w);
 }
+// A call sign that the first reading has and the second has not. Who is right was counted on 288 simulated contacts:
+// a proved call 26 : 0 for the first reading; a new one 7 : 0 where the second has no call there, 3 : 95 where it has.
+static void second_calls(Line *l) {
+    Marks *m = &l->two;
+    const Marks *o = &l->one;
+    if (!l->good) return;
+    for (unsigned i = 0, j; i < l->first; i = j) {
+        char w[CWQ_CALL+1], u[CWQ_CALL+1];
+        unsigned n = 0, k, e, x = 0;
+        for (j = i; j < l->first && (j == i || !(o->b[j].ch & BLANK)); ++j) if (o->b[j].ch) { if (n < CWQ_CALL) w[n] = o->b[j].ch & ~BLANK; ++n; }
+        if (j == l->first && l->first < o->n) return;                   // its next letter is on the way
+        if (n > CWQ_CALL) continue;
+        w[n] = 0;
+        if (!cwq_is_call(w)) continue;
+        uint32_t to = mark_end(o, j-1), from = i ? mark_end(o, i-1)/2+o->at[i]/2 : o->at[i]-40;
+        if (before(l->sec.now, to+SEC_AFTER)) return;
+        to = j < o->n ? to/2+o->at[j]/2 : to+2*o->b[j-1].dot;
+        for (k = 0; k < m->n && before(m->at[k], from); ++k) {}
+        for (e = k; e < m->n && before(m->at[e], to); ++e) if (m->b[e].ch) { if (x < CWQ_CALL) u[x] = m->b[e].ch; ++x; }
+        if ((k < m->n && !m->b[k].ch) || (e < m->n && !m->b[e].ch)) continue;           // a letter across the limit
+        u[x < CWQ_CALL ? x : CWQ_CALL] = 0;
+        if (x == n) for (x = 0; x < n && u[x] == w[x]; ++x) {}
+        else x = CWQ_CALL+1;
+        if (x != n && (line_proved(l, w) || !cwq_is_call(u))) second_take(l, i, j, k, e);
+    }
+}
 // What was received means something, known here or not: the second reading may read a sound otherwise, but may not lose
 // it. Where it has nothing at all, the letters of the first come back - not inside a word that it hears without a pause,
 // nor noise: words of E, T, I and M, and at HIGH all but calls, words of the lists, R, and those of line_strong().
@@ -401,6 +463,7 @@ static void second_run(Line *l, int final) {
         if (!m->b[i].ch) m->b[i].ch = '~';
     }
     second_count(l);
+    second_calls(l);
     second_weigh(l);
     for (unsigned k = 0; k+1 < l->sure; ++k)      // noise is out by now: this is how the station sends
         if (!before(m->at[k], l->gap_at)) { line_gap(l, &m->b[k]); l->gap_at = m->at[k]+1; }
