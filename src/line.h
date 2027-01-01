@@ -40,6 +40,8 @@ typedef struct {
     Auto au;                                // the noise step
     char last[CWQ_CALL+1];                  // the newest word that is final
     uint16_t gone;                          // how often the call of the field has left the window
+    uint8_t gaps[16], gap_n, ends;          // the sender's last pauses, 1/16 dot, and the one that ends a word (line_gap)
+    uint32_t gap_at;                        // of the second reading's marks those up to here have been counted
     uint8_t corr;                           // AI CORR of the settings page: 0 HIGH, 1 MID, 2 LOW
 } Line;
 _Static_assert(sizeof(SecWork) <= sizeof(((Lm *)0)->cell), "the second detection works where lm_read will");
@@ -68,7 +70,7 @@ static int before(uint32_t a, uint32_t b) { return (int32_t)(a-b) < 0; }
 static void line_drop(Line *l) {
     l->last[0] = 0;
     l->shown_n = l->next_n = l->first = l->word = l->letters = l->fresh = l->partial = l->overrun = l->one.n = l->two.n = l->sure = l->noisy = 0;
-    l->lm.ctx0 = l->good = l->hash = 0;
+    l->good = l->hash = 0;
     l->settled = l->sure_end = l->end = l->sec.now;
 }
 
@@ -84,11 +86,31 @@ static void line_times(Line *l, unsigned tone, unsigned ticks) {
         m->at[i] = end;
     }
 }
+// The pause that ends a word, in 1/16 dot: 5 dots for the usual hand, more for one that sends its letters far apart.
+// Most pauses longer than those within a letter stand between letters, so the middle one of the last 16 tells.
+enum { ENDS = 80, ENDS_MOST = 150 };
+static void line_gap(Line *l, const Beat *b) {
+    unsigned r = lm_div(b->gap*16u, b->dot), n, mid = 0;
+    if (r < 24 || r > 255) return;
+    l->gaps[l->gap_n++ & 15] = r;
+    if (l->gap_n == 32) l->gap_n = 16;
+    n = l->gap_n < 16 ? l->gap_n : 16;
+    if (n < 8) return;
+    for (unsigned i = 0; i < n; ++i) {
+        unsigned less = 0;
+        for (unsigned k = 0; k < n; ++k) less += l->gaps[k] < l->gaps[i] || (l->gaps[k] == l->gaps[i] && k < i);
+        if (less == n/2) mid = l->gaps[i];
+    }
+    mid = mid*5/3;
+    l->ends = mid < 100 ? 0 : mid > ENDS_MOST ? ENDS_MOST : mid;       // 0: as usual
+}
+static int line_ends(const Line *l, const Beat *b) { return b->gap*16 >= (l->ends ? l->ends : ENDS)*b->dot || b->gap == 255; }
 // From the decoder: a finished mark or gap, 10 ms ticks.
 static void line_beat(Line *l, unsigned mark, unsigned ticks, unsigned dot) {
     Marks *m = &l->one;
     if (ticks > 255) ticks = 255;
     if (mark) {
+        if (m->n && !l->pair) line_gap(l, &m->b[m->n-1]);
         if (m->n == LM_MARKS) {             // endless noise
             if (l->pair) first_drop(l, LM_MARKS/2);
             else { m->n = l->first = l->word = 0; l->overrun = 1; }
@@ -104,6 +126,7 @@ static void line_beat(Line *l, unsigned mark, unsigned ticks, unsigned dot) {
 static void line_unfinished(Line *l) { l->one.n = l->first; }
 // From the decoder: a character it has just decided on, or the blank before it.
 static void line_letter(Line *l, char ch) {
+    if (ch == ' ' && l->ends && l->first && !line_ends(l, &l->one.b[l->first-1])) return;
     if (ch == ' ') { l->word = l->first; l->letters = 0; l->fresh = 1; return; }
     if (l->first < l->one.n) { l->one.b[l->first].ch = ch; l->first = l->one.n; }
     if (++l->letters >= LINE_GLUED && !(l->letters & 3)) l->fresh = 1;
@@ -115,9 +138,10 @@ static void line_letter(Line *l, char ch) {
 // stays as heard; LOW and AIF: they stay as heard. 2: no lists at all. In HIGH and MID a word of the lists with up
 // to 3 letters changes none of them: by chance clusters would make such words all the time. Reports and 73 may:
 // figures do not come by chance.
-static unsigned line_read(const Line *l, Lm *m, int all) {
+static unsigned line_read(const Line *l, Lm *m) {
+    if (l->ends) { m->letter = l->ends*3/5; m->blank = l->ends*7/5; }
     unsigned change = !l->blind && l->level != FIX_SPACES && l->corr != 2;
-    lm_read(m, l->blind ? 2 : !change, all);
+    lm_read(m, l->blind ? 2 : !change);
     if (!change) return m->outs;
     char *old = (char *)m->cell;                    // free once the reading is done
     unsigned o = 0;
@@ -180,11 +204,11 @@ static void second_weigh(Line *l) {
         unsigned n = 0, marks, heard = 0;
         for (k = i; k < l->sure; ++k) {
             if (m->b[k].ch) { if (n < sizeof w) w[n] = m->b[k].ch; ++n; }
-            if (m->b[k].gap >= 5*m->b[k].dot) { ++k; break; }
+            if (line_ends(l, &m->b[k])) { ++k; break; }
         }
         marks = k-i;
         if (before(m->at[i], l->weighed)) continue;
-        if (k == l->sure && m->b[k-1].gap < 5*m->b[k-1].dot) return;     // not all of it is final
+        if (k == l->sure && !line_ends(l, &m->b[k-1])) return;     // not all of it is final
         l->weighed = m->at[k-1]+1;
         for (unsigned j = 0; j < l->one.n; ++j)
             if (l->one.b[j].ch && !before(l->one.at[j]+60, m->at[i]) && before(l->one.at[j], l->weighed+60)) heard = 1;
@@ -227,7 +251,7 @@ static void line_settle(Line *l, uint32_t now, uint32_t seen) {
     if (!l->good) return;
     for (unsigned i = m->n; i-- > l->sure+1; ) {
         uint32_t end = m->at[i-1]+2*m->b[i-1].mark;
-        if (before(now, end+SEC_AFTER) || before(seen, end+SEC_SEEN) || m->b[i-1].gap < 5*m->b[i-1].dot) continue;
+        if (before(now, end+SEC_AFTER) || before(seen, end+SEC_SEEN) || !line_ends(l, &m->b[i-1])) continue;
         if (before(l->settled, end)) {
             l->sure = i;
             l->sure_end = end;
@@ -299,6 +323,8 @@ static void second_run(Line *l, int final) {
         if (!m->b[i].ch) m->b[i].ch = '~';
     }
     second_weigh(l);
+    for (unsigned k = 0; k+1 < l->sure; ++k)      // noise is out by now: this is how the station sends
+        if (!before(m->at[k], l->gap_at)) { line_gap(l, &m->b[k]); l->gap_at = m->at[k]+1; }
 }
 // Reception was interrupted.
 static void line_break(Line *l) {
@@ -507,7 +533,7 @@ static int second_fix(Line *l, int all) {
         if (m->b[k].ch) ++letters;
         if (k+1 < m->n ? !m->b[k+1].ch : 5*m->b[k].gap < 9*m->b[k].dot) continue;
         whole = k+1;
-        if (m->b[k].gap >= 5*m->b[k].dot) { end = k+1; letters = 0; }
+        if (line_ends(l, &m->b[k])) { end = k+1; letters = 0; }
     }
     if (all && l->good && m->n && before(l->settled, l->end+SEC_DONE)) {
         // The pause has come: what has been read by now stays. Later noise shall not change the threshold for it.
@@ -523,7 +549,7 @@ static int second_fix(Line *l, int all) {
         uint32_t till = line_given(l, l->settled);
         if (before(till, l->sec.now-SEC_WAIT)) till = l->sec.now-SEC_WAIT;
         while (end && !before(m->at[end-1], till))
-            do --end; while (end && m->b[end-1].gap < 5*m->b[end-1].dot);      // back to the end of a word
+            do --end; while (end && !line_ends(l, &m->b[end-1]));      // back to the end of a word
         while (whole > end && !before(m->at[whole-1], till)) --whole;
     }
     for (k = 0; k < end; ++k) {
@@ -533,7 +559,7 @@ static int second_fix(Line *l, int all) {
     if (hash != l->hash || !end) {
         lm->n = end;
         for (k = 0; k < end; ++k) lm->beat[k] = m->b[k];
-        if (end) line_read(l, lm, all); else lm->outs = lm->tokens = 0;
+        if (end) line_read(l, lm); else lm->outs = lm->tokens = 0;
         l->hash = end ? hash : 0;
     }
     for (k = 0; k < lm->outs; ++k) line_put(l, lm->out[k]);
@@ -610,7 +636,7 @@ static void line_fix(Line *l, int all) {
     if (l->pair) { second_fix(l, all); line_bye(l); return; }
     if (l->level) {
         line_marks(l, end);
-        l->next_n = line_read(l, m, all);
+        l->next_n = line_read(l, m);
         for (k = 0; k < l->next_n; ++k) l->next[k] = m->out[k];
         line_quiet(l);
         line_over(l);
@@ -716,14 +742,14 @@ static void line_restart(Line *l, unsigned count) {
     if (before(l->settled, from)) l->settled = from;
     if (before(l->sec.start, from)) l->sec.start = before(l->sec.now, from) ? l->sec.now : from;
     l->sure_end = l->end = l->settled;
-    l->shown_n = l->next_n = l->partial = l->overrun = l->noisy = l->lm.ctx0 = l->last[0] = 0;
+    l->shown_n = l->next_n = l->partial = l->overrun = l->noisy = l->last[0] = 0;
     l->letters = n;
     l->base = l->view;
 }
 // Another station: its hand is not known yet. The marks received since stay.
 static void line_other(Line *l) {
     lm_reset(&l->lm);
-    l->wpm_dot = 0;
+    l->wpm_dot = l->gap_n = l->ends = 0;
     cwq_reset(&l->base);
     l->view = l->base;
 }

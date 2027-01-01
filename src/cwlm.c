@@ -8,12 +8,12 @@ static unsigned bits(const Fix *f, unsigned at) { return (uint8_t)f->pool[at-1] 
 static int equal(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 void lm_reset(Lm *m) {
     m->bias = 0; m->dash = 48;
-    m->letter = 48; m->blank = 112; m->hand = 6; m->rest = 9; m->n = m->ctx0 = 0;
+    m->letter = 48; m->blank = 112; m->hand = 6; m->rest = 9; m->n = 0;
     for (unsigned i = 0; i < LM_CALLS; i++) m->extra[i][0] = 0;
 }
 void lm_words(Lm *m, const Fix *f) { m->f = f; lm_reset(m); }
 
-static unsigned dv(unsigned a, unsigned b) {                 /* a / b without a library */
+unsigned lm_div(unsigned a, unsigned b) {                    /* without a library */
     unsigned q = 0;
     if (!b) return 0;
     for (int k = __builtin_clz(b); k >= 0; k--) if (a >> k >= b) a -= b << k, q |= 1u << k;
@@ -21,16 +21,10 @@ static unsigned dv(unsigned a, unsigned b) {                 /* a / b without a 
 }
 /* 32 * log2(x), x >= 1 */
 static int lg(unsigned x) {
-    static const uint8_t t[17] = {0,3,5,8,10,13,15,17,19,21,22,24,26,28,29,31,32};
+    static const uint8_t t[16] = {0,3,5,8,10,13,15,17,19,21,22,24,26,28,29,31};
     int e = 0;
-    while (x >= 512) x >>= 1, e += 32;
-    unsigned v = x << 4;
-    while (v >= 32*1) { if (v < 32) break; v >>= 1; e += 32; }
-    /* v in 16..31: recompute with the bits that were lost */
-    unsigned s = e/32;
-    unsigned full = x << 4 >> (s > 9 ? 9 : 0);
-    (void)full;
-    return e + t[v - 16];
+    for (x <<= 4; x >= 32; x >>= 1) e += 32;
+    return e + t[x - 16];
 }
 typedef struct { int16_t mid; uint8_t slope, base; } Shape;  /* cost = (lg-mid)^2 * slope / 256 + base */
 static unsigned shaped(int x, Shape s, unsigned cap) {
@@ -59,8 +53,7 @@ static const char tree[128] = {
     [2]='E',[18]='F',[14]='G',[16]='H',[4]='I',[23]='J',[13]='K',[20]='L',[7]='M',[6]='N',[15]='O',[22]='P',[29]='Q',[10]='R',
     [8]='S',[3]='T',[9]='U',[17]='V',[11]='W',[25]='X',[27]='Y',[28]='Z',[85]='.',[115]=',',[76]='?',[50]='/',[49]='=', PROSIGN_TABLE};
 
-typedef struct { Shape dot, dash, in, letter, blank; } Fist;
-
+typedef struct { Shape dot, dash, in, letter, blank; unsigned split, glue; } Fist;
 
 /* where the sender may continue after mark e, and the length of that pause: a speck inside a pause can be ignored */
 static unsigned pauses(const Lm *m, unsigned e, uint8_t next[2], uint16_t len[2], uint8_t cost[2]) {
@@ -136,49 +129,34 @@ static void letters_from(Lm *m, const Fist *f, unsigned first) {
         }
     }
 }
+/* A pause within a word taken for its end costs up to split, the other way round up to glue: more for a steady hand. */
 static unsigned gap_cost(const Lm *m, const Fist *f, unsigned e, unsigned len, int word) {
     int x = rel(m, e, len, 1);
-    if (word) return x >= f->blank.mid ? f->blank.base : shaped(x, f->blank, GLUECAP);
-    return shaped(x, f->letter, x > f->letter.mid ? HESCAP : LONGCAP);
+    if (word) return x >= f->blank.mid ? f->blank.base : shaped(x, f->blank, f->split);
+    return shaped(x, f->letter, x > f->letter.mid ? f->glue : LONGCAP);
 }
 
 /* ---- what is likely: costs in 1/16 nat ---- */
-static unsigned word_cost(unsigned c, unsigned ctx, unsigned len, unsigned *next) {
-    unsigned b = NONE, t;
-    *next = C_NONE;
-#define TRY(bit, v, nx) if (c & (bit) && (t = (v)) < b) b = t, *next = nx
-    if (!(c & ~(P_NEVER|P_RARE|P_OK))) return NONE;
-    TRY(W_STRONG, STRONG, C_NONE);
-    TRY(W_STOP, STOP, ctx == C_NAME || ctx == C_QTH || ctx == C_RST || ctx == C_WX || ctx == C_RIG || ctx == C_ANT || ctx == C_NUM ? ctx : C_NONE);
-    TRY(W_HAM, HAM, C_NONE);
-    TRY(W_ENGLISH, ENGLISH, ctx == C_WX ? C_WX : C_NONE);
-    TRY(W_NAME, ctx == C_NAME ? NAME1 : NAME0, C_NAME);
-    TRY(W_PLACE, ctx == C_QTH ? PLACE1 : PLACE0, C_QTH);
-    TRY(W_JARGON, HAM, C_NONE);
-    TRY(W_CALL, ctx == C_CALL ? X(3.5) : X(7), C_CALL);
-    TRY(W_WX, ctx == C_WX ? WX1 : WX0, C_WX);
-    TRY(W_RIG, ctx == C_RIG ? WX1 : WX0, C_RIG);
-    TRY(W_ANT, ctx == C_ANT ? WX1 : WX0, C_ANT);
-#undef TRY
-    if (len == 1) b += ONE;
-    if (len == 2) b += TWO;
-    return b;
-}
-static unsigned keyword(const char *w, unsigned ctx, unsigned next) {  /* what follows this word */
-    static const struct { char w[8]; uint8_t c; } k[] = {{"DE", C_CALL}, {"CQ", C_CALL}, {"DX", C_CALL}, {"TEST", C_CALL}, {"POTA", C_CALL}, {"QRZ", C_CALL},
-        {"NAME", C_NAME}, {"OP", C_NAME}, {"DR", C_NAME}, {"OM", C_NAME}, {"QTH", C_QTH}, {"LOC", C_QTH}, {"LOCATOR", C_QTH}, {"GRID", C_QTH}, {"QRA", C_QTH}, {"RST", C_RST}, {"UR", C_RST}, {"RIG", C_RIG}, {"TRX", C_RIG},
-        {"ANT", C_ANT}, {"WX", C_WX}, {"TEMP", C_NUM}, {"MINUS", C_NUM}, {"PWR", C_NUM}, {"AGE", C_NUM}, {"UP", C_NUM}, {"SINCE", C_NUM}, {"FROM", C_NUM}, {"IS", 100}, {"HR", 100}, {"HERE", 100}, {"NR", 100}, {"NEAR", 100}, {"IN", 100}};
-    for (unsigned i = 0; i < sizeof k / sizeof *k; i++) if (equal(w, k[i].w)) return k[i].c == 100 ? ctx : k[i].c;
-    return next;
+static unsigned word_cost(unsigned c, unsigned len) {        /* c: the classes of the word */
+    static const uint8_t cost[] = {STRONG, HAM, ENGLISH, NAME, STOP, HAM, GEAR, GEAR, GEAR};       /* W_STRONG to W_ANT */
+    unsigned b = c & W_CALL ? LISTED : c & W_PLACE ? PLACE : NONE;
+    for (unsigned i = 0; i < sizeof cost; i++) if ((c >> i & 1) && cost[i] < b) b = cost[i];
+    return b + (len == 1 ? ONE : len == 2 ? TWO : 0);
 }
 
 static void relax(Lm *m, unsigned at, unsigned state, unsigned cost, unsigned from, unsigned fs, char ch, unsigned end) {
     Cell *c = &m->cell[at][state];
     if (cost >= c->cost) return;
     c->cost = cost; c->from = from; c->state = fs; c->ch = ch; c->end = end;
-    if (state < CTX) m->word[at][state] = 0;
+    if (!state) m->word[at] = 0;
 }
 typedef struct { Lm *m; const Fist *f; unsigned start; } Look;
+/* a known word from l->start ends with the mark `end`, the next begins at `at`; ch: 1, or 2 and its ending */
+static void ends(Look *l, unsigned at, unsigned cost, char ch, unsigned end, unsigned word) {
+    Lm *m = l->m;
+    cost += m->cell[l->start][0].cost;
+    if (cost < m->cell[at][0].cost) { relax(m, at, 0, cost, l->start, 0, ch, end); m->word[at] = word; }
+}
 /* WORK + ING; NAME + , */
 enum { ENDINGS = 6, TAILS = 9 };
 static const char tails[TAILS][4] = {"S", "ED", "ING", "ER", "LY", "D", ",", "?", "."};
@@ -201,12 +179,7 @@ static void ending(Look *l, unsigned id, unsigned depth, unsigned pos, unsigned 
             if (w[1]) { if (nx[q] < m->n) ending(l, id, depth + 1, nx[q], cost + y->cost + pc[q] + gap_cost(m, l->f, y->end, pl[q], 0), at); }
             else {
                 unsigned g = nx[q] >= m->n ? 0 : gap_cost(m, l->f, y->end, pl[q], 1);
-                for (unsigned x = 0; x < CTX; x++) {
-                    unsigned d = m->cell[l->start][x].cost, nxt = x == C_WX ? C_WX : C_NONE;
-                    if (d >= NONE) continue;
-                    d += cost + y->cost + pc[q] + g + (id < ENDINGS ? TAIL : PUNCT);
-                    if (d < m->cell[nx[q]][nxt].cost) { relax(m, nx[q], nxt, d, l->start, x, 2 + id, y->end); m->word[nx[q]][nxt] = at; }
-                }
+                ends(l, nx[q], cost + y->cost + pc[q] + g + (id < ENDINGS ? TAIL : PUNCT), 2 + id, y->end, at);
             }
     }
 }
@@ -233,19 +206,13 @@ static void look(Look *l) {
                 int whole = !char_at(m, first, depth + 1);
                 if (whole) {
                     unsigned at = m->f->index[first], cl = bits(m->f, at), g = nx[q] >= m->n ? 0 : gap_cost(m, l->f, y->end, pl[q], 1);
-                    for (unsigned x = 0; x < CTX; x++) {
-                        unsigned d = m->cell[l->start][x].cost, nxt;
-                        if (d >= NONE) continue;
-                        d += word_cost(cl, x, depth + 1, &nxt) + c + pc[q] + g;
-                        nxt = keyword(entry(m->f, at), x, nxt);
-                        if (d < m->cell[nx[q]][nxt].cost) { relax(m, nx[q], nxt, d, l->start, x, 1, y->end); m->word[nx[q]][nxt] = at; }
-                    }
+                    ends(l, nx[q], word_cost(cl, depth + 1) + c + pc[q] + g, 1, y->end, at);
                 }
                 if (nx[q] >= m->n || depth >= 15) continue;
                 unsigned c2 = c + pc[q] + gap_cost(m, l->f, y->end, pl[q], 0);
                 if (whole && depth >= 2 && bits(m->f, m->f->index[first]) & (W_ENGLISH|W_HAM|W_STOP))
                     for (unsigned t = 0; t < ENDINGS; t++) ending(l, t, 0, nx[q], c2, m->f->index[first]);
-                if (whole) for (unsigned t = ENDINGS; t < TAILS; t++) ending(l, t, 0, nx[q], c2 + word_cost(bits(m->f, m->f->index[first]), C_NONE, depth + 1, &(unsigned){0}), m->f->index[first]);
+                if (whole) for (unsigned t = ENDINGS; t < TAILS; t++) ending(l, t, 0, nx[q], c2 + word_cost(bits(m->f, m->f->index[first]), depth + 1), m->f->index[first]);
                 if (todo < LM_TODO) {
                     m->todo[todo].lo = first; m->todo[todo].hi = a; m->todo[todo].cost = c2; m->todo[todo].pos = nx[q];
                     m->todo[todo++].depth = depth + 1;
@@ -258,7 +225,7 @@ static void look(Look *l) {
 static void known(Look *l, unsigned id) {
     Lm *m = l->m;
     const char *w = m->extra[id];
-    unsigned todo = 1, cx = m->extra_ctx[id];
+    unsigned todo = 1;
     m->todo[0].cost = 0; m->todo[0].pos = l->start; m->todo[0].depth = 0;
     while (todo) {
         unsigned depth = m->todo[--todo].depth, pos = m->todo[todo].pos, cost = m->todo[todo].cost;
@@ -277,13 +244,7 @@ static void known(Look *l, unsigned id) {
                     continue;
                 }
                 c += (nx[q] >= m->n ? 0 : gap_cost(m, l->f, y->end, pl[q], 1)) + m->extra_cost[id];
-                for (unsigned x = 0; x < CTX; x++) {
-                    unsigned d = m->cell[l->start][x].cost + c + (x == cx ? 0 : X(1.5));
-                    if (m->cell[l->start][x].cost < NONE && d < m->cell[nx[q]][cx].cost) {
-                        relax(m, nx[q], cx, d, l->start, x, 1, y->end);
-                        m->word[nx[q]][cx] = 60000 + id;
-                    }
-                }
+                ends(l, nx[q], c, 1, y->end, 60000 + id);
             }
         }
     }
@@ -292,14 +253,15 @@ static void known(Look *l, unsigned id) {
 /* ---- spelled words: letters, call signs, numbers, locators ---- */
 static int isa(char c) { return c >= 'A' && c <= 'Z'; }
 static int isd(char c) { return c >= '0' && c <= '9'; }
-static unsigned enter(unsigned s, unsigned x, char ch) {     /* cost of beginning such a word with this character */
+static unsigned enter(unsigned s, char ch) {                 /* cost of beginning such a word with this character */
     if (prosign(ch)) return s == S_WORD ? PROSIGN : NONE;
-    if (s == S_WORD) return !isa(ch) && ch != '=' && ch != '?' && ch != '/' ? NONE : ch == '=' ? X(3) : ch == '?' ? X(6) :
-        x == C_NAME || x == C_QTH || x == C_RIG ? FREE1 : FREE0;
-    if (s == S_K1 || s == S_K3) return (x == C_CALL ? CALL1 : CALL0) + (s == S_K1 ? 0 : X(2));
-    if (s == S_N1) return x == C_RST || x == C_NUM ? NUM1 : NUM0;
-    if (s == S_L1) return ch < 'A' || ch > 'R' ? NONE : x == C_QTH ? X(4.5) : X(8.5);
-    return NONE;
+    switch (s) {
+    case S_WORD: return isa(ch) ? FREE + X(2.2) : ch == '=' ? X(3) : ch == '?' ? X(6) : ch == '/' ? FREE : NONE;
+    case S_K1: return isa(ch) ? CALL : NONE;
+    case S_K3: return isd(ch) ? CALL + X(2) : NONE;
+    case S_N1: return isd(ch) ? NUM : NONE;
+    default: return ch >= 'A' && ch <= 'R' ? X(8.5) : NONE;  /* S_L1 */
+    }
 }
 static unsigned go(unsigned s, char ch, unsigned *cost) {    /* next state, 0: impossible */
     static const uint8_t lw[26] = {42,66,60,52,34,64,63,54,42,90,72,50,59,43,41,63,96,45,44,38,57,76,62,85,62,90};  /* English letters */
@@ -328,7 +290,7 @@ static unsigned go(unsigned s, char ch, unsigned *cost) {    /* next state, 0: i
 }
 static int final(unsigned s) { return s == S_WORD || (s >= S_S1 && s <= S_S4) || s == S_SX || s == S_N1 || s == S_N2 || s == S_NU || s == S_L4 || s == S_L6; }
 /* Words run together can be as long as the window: the letters stand in todo[], which is not in use then. */
-static char *spelled(Lm *m, unsigned at, unsigned s, unsigned *start, unsigned *ctx, unsigned *len, unsigned *half) {
+static char *spelled(Lm *m, unsigned at, unsigned s, unsigned *start, unsigned *len, unsigned *half) {
     _Static_assert(sizeof m->todo >= 2*(LM_MARKS+3), "room for the letters and their places");
     unsigned n = LM_MARKS + 1, i;
     char *r = (char *)m->todo;
@@ -338,17 +300,13 @@ static char *spelled(Lm *m, unsigned at, unsigned s, unsigned *start, unsigned *
         const Cell *c = &m->cell[at][s];
         r[--n] = c->ch; p[n] = c->from;
         at = c->from; s = c->state;
-        if (s < CTX) break;
+        if (!s) break;
     }
-    *start = at; *ctx = s;
+    *start = at;
     i = LM_MARKS + 1 - n;
     *len = i;
     *half = p[n + i/2];
     return r + n;
-}
-static unsigned spelled_ctx(const Lm *m, unsigned at, unsigned s) {
-    while (s >= CTX) { const Cell *c = &m->cell[at][s]; at = c->from; s = c->state; }
-    return s == C_NAME || s == C_QTH || s == C_RIG || s == C_ANT ? s : C_NONE;
 }
 static void spell(Lm *m, const Fist *f, unsigned i) {
     static const uint8_t begin[] = {S_WORD, S_K1, S_K3, S_N1, S_L1};
@@ -359,14 +317,11 @@ static void spell(Lm *m, const Fist *f, unsigned i) {
         for (unsigned s = 0; s < STATES; s++) {
             unsigned c0 = m->cell[i][s].cost;
             if (c0 >= NONE) continue;
-            for (unsigned b = 0; b < (s < CTX ? 5 : 1); b++) {
+            for (unsigned b = 0; b < (s ? 1 : sizeof begin); b++) {
                 unsigned to, c;
-                if (s < CTX) {
-                    to = begin[b];
-                    if ((to == S_K1 && !isa(y->ch)) || ((to == S_K3 || to == S_N1) && !isd(y->ch))) continue;
-                    c = enter(to, s, y->ch);
+                if (!s) {
+                    c = enter(to = begin[b], y->ch);
                     if (c >= NONE) continue;
-                    if (to == S_WORD && isa(y->ch)) c += X(2.2);
                 } else {
                     if (s == S_WORD && (m->cell[i][s].ch == '=' || m->cell[i][s].ch == ',' || m->cell[i][s].ch == '?' || prosign(m->cell[i][s].ch))) continue;
                     to = go(s, y->ch, &c);
@@ -377,19 +332,17 @@ static void spell(Lm *m, const Fist *f, unsigned i) {
                     if (final(to)) {
                         /* the cell of the last letter is kept at its end mark's next position; the word end shares it */
                         unsigned g = nx[q] >= m->n ? 0 : gap_cost(m, f, y->end, pl[q], 1), e = d + g;
-                        unsigned nc = to == S_WORD ? (y->ch == '=' || y->ch == '?' || prosign(y->ch) ? C_NONE : spelled_ctx(m, i, s)) : to >= S_S1 && to <= S_SX ? C_CALL : to >= S_L1 ? C_QTH :
-                                      s == C_RST || to == S_N2 ? C_RST : C_NONE;
                         if (to >= S_S1 && to <= S_SX) {      /* does this prefix exist? */
-                            unsigned st, cx, n, half;        /* s is a state inside a call: letters stand before y */
-                            char *w = spelled(m, i, s, &st, &cx, &n, &half);
+                            unsigned st, n, half;            /* s is a state inside a call: letters stand before y */
+                            char *w = spelled(m, i, s, &st, &n, &half);
                             w[n] = y->ch; w[n+1] = 0;
                             e += fix_prefix(m->f, w) == 1 ? X(7) : fix_prefix(m->f, w) == 2 ? X(2.5) : 0;
                         }
-                        if (e < m->cell[nx[q]][nc].cost) { relax(m, nx[q], nc, e, i, s, y->ch, y->end); m->word[nx[q]][nc] = 0; }
+                        relax(m, nx[q], 0, e, i, s, y->ch, y->end);
                     }
                     if (nx[q] < m->n) {
                         unsigned e = d + gap_cost(m, f, y->end, pl[q], 0);
-                        if (e < m->cell[nx[q]][to].cost) relax(m, nx[q], to, e, i, s, y->ch, y->end);
+                        relax(m, nx[q], to, e, i, s, y->ch, y->end);
                     }
                 }
             }
@@ -408,12 +361,12 @@ static void units(Lm *m) {                                   /* speed around eac
         if (t > 2*d && t <= 5*d) hs += t, hn++;
         if (i + 1 < m->n && g*2 + 2 >= d && g*8 < d*13) gs += g, gn++;
     }
-    int dot = dv(ds*16, dn), gap = dv(gs*16, gn), lim = dot/3;
+    int dot = lm_div(ds*16, dn), gap = lm_div(gs*16, gn), lim = dot/3;
     if (dn >= 4 && gn >= 4) {
         int b = (dot - gap) / 2;
         m->bias = b > lim ? lim : b < -lim ? -lim : b;
         if (hn >= 3) {
-            unsigned q = dv((dv(hs*16, hn) - m->bias) * 16, dot - m->bias);
+            unsigned q = lm_div((lm_div(hs*16, hn) - m->bias) * 16, dot - m->bias);
             m->dash = q < 36 ? 36 : q > 72 ? 72 : q;
         }
     }
@@ -424,18 +377,18 @@ static void units(Lm *m) {                                   /* speed around eac
             if (t*2 < d || t > 5*d) continue;
             sum += t*16 - m->bias; n += t > 2*d ? m->dash : 16;
         }
-        unsigned u = n >= 80 ? dv(sum*16, n) : dot_at(m, i) * 16u - m->bias;
+        unsigned u = n >= 80 ? lm_div(sum*16, n) : dot_at(m, i) * 16u - m->bias;
         m->unit[i] = u < 16 ? 16 : u;
     }
     m->unit[m->n] = m->n ? m->unit[m->n-1] : 16;
 }
 
-static void token_out(Lm *m, const char *w, unsigned mark, unsigned ctx, unsigned word) {
+static void token_out(Lm *m, const char *w, unsigned mark, unsigned word) {
     unsigned n = 0;
     while (w[n]) n++;
     if (m->tokens == LM_TOKENS || m->outs + n + 2 > 256) return;     /* at is a byte; line_trim() comes long before */
     if (m->outs) m->out[m->outs++] = ' ';
-    m->token[m->tokens].at = m->outs; m->token[m->tokens].mark = mark; m->token[m->tokens].ctx = ctx; m->token[m->tokens].word = word;
+    m->token[m->tokens].at = m->outs; m->token[m->tokens].mark = mark; m->token[m->tokens].word = word;
     for (unsigned i = 0; i < n; i++) m->out[m->outs++] = w[i];
     m->token[m->tokens++].len = n;
 }
@@ -455,6 +408,7 @@ static void pass(Lm *m, int spaces_only) {
     unsigned u = m->unit[m->n/2];
     f.dot = shape(u, m->hand + 2); f.dash = shape(u*m->dash/16, m->hand); f.in = shape(u, m->rest);
     f.letter = shape(u*m->letter/16, m->rest); f.blank = shape(u*m->blank/16, m->rest + BLANKADD);
+    f.split = lm_div(GLUECAP*RESTMAX*RESTMAX, m->rest*m->rest); f.glue = lm_div(HESCAP*RESTMAX*RESTMAX, m->rest*m->rest);
     /* the shapes are compared in 1/16 dots */
     f.dot.mid = 128; f.dash.mid = lg(m->dash); f.in.mid = 128;
     f.letter.mid = lg(m->letter); f.blank.mid = lg(m->blank);
@@ -463,7 +417,7 @@ static void pass(Lm *m, int spaces_only) {
         for (unsigned s = 0; s < STATES; s++) m->cell[i][s].cost = NONE;
     }
     m->free[0] = 0;
-    m->cell[0][m->ctx0].cost = 0;
+    m->cell[0][0].cost = 0;
     for (unsigned i = 0; i < m->n; i++) {
         m->hyps[i] = 0;
         if (!spaces_only) letters_from(m, &f, i);
@@ -483,13 +437,11 @@ static void pass(Lm *m, int spaces_only) {
         }
     }
     for (unsigned i = 0; i < m->n; i++) {
-        unsigned low = NONE;
-        for (unsigned x = 0; x < CTX; x++) if (m->cell[i][x].cost < low) low = m->cell[i][x].cost;
-        for (unsigned x = 0; x < STATES; x++) if (m->cell[i][x].cost > low + (x < CTX ? X(12) : X(30))) if (low < NONE) m->cell[i][x].cost = NONE;
+        unsigned low = m->cell[i][0].cost;
+        if (low < NONE) for (unsigned x = 1; x < STATES; x++) if (m->cell[i][x].cost > low + X(30)) m->cell[i][x].cost = NONE;
         if (low < NONE && m->free[i] < NONE) {
             Look l = {m, &f, i};
-            if (!junk_at(m, i))
-            look(&l);
+            if (!junk_at(m, i)) look(&l);
             for (unsigned k = 0; k < LM_CALLS; k++) if (m->extra[k][0]) known(&l, k);
         }
         spell(m, &f, i);
@@ -497,39 +449,34 @@ static void pass(Lm *m, int spaces_only) {
 }
 __attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
 static void trace(Lm *m) {
-    unsigned at = m->n, s = 0, k = 0;
-    struct { uint8_t at, s; } way[LM_TOKENS];
-    for (unsigned x = 1; x < CTX; x++) if (m->cell[at][x].cost < m->cell[at][s].cost) s = x;
+    unsigned at = m->n, k = 0, st, n, half;
+    uint8_t way[LM_TOKENS];
     m->outs = m->tokens = 0;
-    if (m->cell[at][s].cost >= NONE) return;
+    if (m->cell[at][0].cost >= NONE) return;
     while (at && k < LM_TOKENS) {
-        unsigned st, cx, n, half;
-        way[k].at = at; way[k++].s = s;
-        if (m->word[at][s]) { unsigned a = m->cell[at][s].from; s = m->cell[at][s].state; at = a; }
-        else { spelled(m, at, s, &st, &cx, &n, &half); at = st; s = cx; }
+        way[k++] = at;
+        if (m->word[at]) at = m->cell[at][0].from;
+        else { spelled(m, at, 0, &st, &n, &half); at = st; }
     }
     while (k--) {
-        unsigned st, cx, id = m->word[way[k].at][way[k].s];
-        const Cell *c = &m->cell[way[k].at][way[k].s];
-        if (id >= 60000) token_out(m, m->extra[id-60000], c->from, c->state, id);
+        unsigned id = m->word[way[k]], i = 0;
+        const Cell *c = &m->cell[way[k]][0];
+        if (id >= 60000) token_out(m, m->extra[id-60000], c->from, id);
         else if (id) {
             const char *a = entry(m->f, id), *b = c->ch > 1 ? tails[c->ch-2] : "";
             char whole[24];
-            unsigned n = 0;
-            while (*a) whole[n++] = *a++;
-            while (*b) whole[n++] = *b++;
-            whole[n] = 0;
-            token_out(m, whole, c->from, c->state, id);
-        }
-        else {
-            unsigned n, half, i = 0;
-            char *w = spelled(m, way[k].at, way[k].s, &st, &cx, &n, &half);
+            while (*a) whole[i++] = *a++;
+            while (*b) whole[i++] = *b++;
+            whole[i] = 0;
+            token_out(m, whole, c->from, id);
+        } else {
+            char *w = spelled(m, way[k], 0, &st, &n, &half);
             while (i < n/2 && w[i] == w[i+n/2]) i++;
             if (n >= 6 && !(n & 1) && i == n/2) {            /* a name sent twice: PEKKAPEKKA */
                 w[n/2] = 0;
-                token_out(m, w, st, cx, 0);
-                token_out(m, w, half, cx, 0);
-            } else token_out(m, w, st, cx, 0);
+                token_out(m, w, st, 0);
+                token_out(m, w, half, 0);
+            } else token_out(m, w, st, 0);
         }
     }
 }
@@ -566,9 +513,9 @@ static void spacing(Lm *m) {
         while (k < m->token[t].len && (m->out[m->token[t].at+k] == 'E' || m->out[m->token[t].at+k] == 'T' || m->out[m->token[t].at+k] == 'I')) k++;
         if (k == m->token[t].len) continue;                  /* noise looks like this, it has no rhythm */
         for (unsigned i = a; i < b; i++) {
-            unsigned y = dv((m->beat[i].gap*16 + m->bias) * 16, m->unit[i]);
+            unsigned y = lm_div((m->beat[i].gap*16 + m->bias) * 16, m->unit[i]);
             if (i + 1 == m->n) break;
-            if (i + 1 == b) { if (y < 200) ws += y, wn++; }
+            if (i + 1 == b) { if (y < 280) ws += y, wn++; }
             else if (y >= 28 && y < 130) ls += y, ln++;
         }
     }
@@ -578,18 +525,17 @@ static void spacing(Lm *m) {
     v = m->blank*3; wn += 3; v += ws;
     for (q = 0; v >= wn; q++) v -= wn;
     unsigned lo = m->letter*13/8;
-    m->blank = q < lo ? lo : q > 160 ? 160 : q;
+    m->blank = q < lo ? lo : q > 224 ? 224 : q;
 }
 __attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
-unsigned lm_read(Lm *m, int spaces_only, int ended) {
-    (void)ended;
+unsigned lm_read(Lm *m, int spaces_only) {
     if (!m->n) return m->outs = m->tokens = 0;
     unsigned kept = 1;
     for (unsigned i = 1; i < LM_CALLS; i++)                  /* a half-read call must not confirm itself */
         if (m->extra[i][0] && m->extra_kept[i]) {
             if (i != kept) {
                 for (unsigned j = 0; j < sizeof m->extra[0]; j++) m->extra[kept][j] = m->extra[i][j];
-                m->extra_cost[kept] = m->extra_cost[i]; m->extra_ctx[kept] = m->extra_ctx[i]; m->extra_kept[kept] = 1;
+                m->extra_cost[kept] = m->extra_cost[i]; m->extra_kept[kept] = 1;
             }
             kept++;
         }
@@ -620,7 +566,6 @@ unsigned lm_read(Lm *m, int spaces_only, int ended) {
                 for (unsigned i = 0; i <= n; i++) m->extra[low][i] = w[i];
                 m->extra_kept[low] = 0;
                 m->extra_cost[low] = iscall ? X(9) : X(8);
-                m->extra_ctx[low] = iscall ? C_CALL : m->token[t].ctx == C_QTH ? C_QTH : C_NAME;
             have:
                 if (twice) m->extra_cost[low] = LM_TWICE;
             }
@@ -636,8 +581,7 @@ unsigned lm_read(Lm *m, int spaces_only, int ended) {
             if (m->outs + 3 > LM_OUT) break;
             if (fresh || !open) {
                 if (m->outs) m->out[m->outs++] = ' ';
-                unsigned ctx = m->token[t ? t-1 : 0].ctx;
-                m->token[k].at = m->outs; m->token[k].len = 0; m->token[k].mark = i; m->token[k].ctx = ctx; m->token[k++].word = 0;
+                m->token[k].at = m->outs; m->token[k].len = 0; m->token[k].mark = i; m->token[k++].word = 0;
                 open = 1;
             }
             m->out[m->outs++] = m->beat[i].ch;
@@ -651,7 +595,7 @@ void lm_mine(Lm *m, const char *call) {                      /* the call sign of
     unsigned n = 0;
     for (; call[n] && n < 12; n++) m->extra[0][n] = call[n];
     m->extra[0][n] = 0;
-    m->extra_cost[0] = X(5); m->extra_ctx[0] = C_CALL;
+    m->extra_cost[0] = X(5);
 }
 /* the first tokens of the text are finished: remember their calls and names */
 void lm_keep(Lm *m, unsigned tokens) {
@@ -667,7 +611,7 @@ unsigned lm_trim(Lm *m, unsigned t, unsigned *beats) {
     if (t >= m->tokens) t = m->tokens ? m->tokens - 1 : 0;
     unsigned at = m->tokens ? m->token[t].mark : 0, cut = m->tokens ? m->token[t].at : 0;
     lm_keep(m, at ? t : m->tokens);
-    if (!at) { at = m->n; cut = m->outs; m->ctx0 = C_NONE; } else m->ctx0 = m->token[t].ctx;
+    if (!at) { at = m->n; cut = m->outs; }
     for (unsigned i = at; i < m->n; i++) m->beat[i-at] = m->beat[i];
     m->n -= at;
     *beats = at;
