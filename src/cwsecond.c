@@ -1,6 +1,7 @@
 #include "cwsecond.h"
 #ifndef SEC_TUNABLE
-enum { RISE = 115, SHARE = 108, NOISE = 600, FLOOR = 988, SPECK = 90, ALONE = 11, WIDTH = 10 };  /* 1/256; FLOOR, NOISE: of the noise level */
+enum { RISE = 115, SHARE = 108, NOISE = 900, FLOOR = 1100, SPECK = 90, ALONE = 11, WIDTH = 10 };  /* 1/256; FLOOR, NOISE: of the noise level */
+enum { HEAVY = 320, RISE_HEAVY = 145, FALL = 209 };    /* FALL: 1/256 per 100 ms, a time of 0.5 s */
 #endif
 static const uint8_t quarter[65] = {   /* 255 sin */
     0,6,13,19,25,31,37,44,50,56,62,68,74,80,86,92,98,103,109,115,120,126,131,136,142,147,152,157,162,167,171,176,
@@ -73,6 +74,7 @@ static void window_of(uint16_t *w, unsigned n) {            /* Hann, sum 1024 */
     for (unsigned i = 0; i < n; i++) { int v = wave(over(128*(i+1)*2+n+1, 2*(n+1))); w[i] = (v*v+128) >> 8; sum += w[i]; }
     for (unsigned i = 0; i < n; i++) w[i] = over(w[i]*1024+sum/2, sum);
 }
+static void limit(SecWork *t, unsigned n);
 /* the samples of the piece, as large as they fit, turned to the exact pitch: within 35 Hz, where 80 ms windows hold most energy */
 static unsigned load(Second *s, SecWork *t, uint32_t from, uint32_t to, unsigned *tone) {
     unsigned n = to-from, top = 1, best = 0;
@@ -82,6 +84,7 @@ static unsigned load(Second *s, SecWork *t, uint32_t from, uint32_t to, unsigned
     for (unsigned i = 0; i < n; i++) for (unsigned k = 0; k < 2; k++) { int v = sec_at(s, from+i)[k]; top |= v < 0 ? -v : v; }
     int up = __builtin_clz(top)-19;                          /* largest below 8192 */
     for (unsigned i = 0; i < n; i++) for (unsigned k = 0; k < 2; k++) { int v = sec_at(s, from+i)[k]; t->work[i][k] = up >= 0 ? v*(1 << up) : v >> -up; }
+    limit(t, n);
     window_of(w, 16);
     /* The tone rarely moves: the two steps on each side of the last one first, the rest only if the best is not within. */
     int last = s->tone ? s->tone-1 : -9;
@@ -120,6 +123,21 @@ static unsigned nth(const uint16_t *bin, unsigned rank) {
     while (c < SEC_BINS-1 && (sum += bin[c]) <= rank) c++;
     return value(c);
 }
+/* Static: no 5 ms sample stays stronger than nine of ten in the piece are. */
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
+static void limit(SecWork *t, unsigned n) {
+    for (unsigned i = 0; i < SEC_BINS; i++) t->bin[0][i] = 0;
+    for (unsigned i = 0; i < n; i++) {
+        int x = t->work[i][0], y = t->work[i][1];
+        t->level[i] = root((uint32_t)(x*x)+(uint32_t)(y*y));
+        t->bin[0][code(t->level[i])]++;
+    }
+    unsigned top = nth(t->bin[0], n*230 >> 8);
+    for (unsigned i = 0; i < n; i++) if (t->level[i] > top) for (unsigned k = 0; k < 2; k++) {
+        int v = t->work[i][k], a = over((v < 0 ? -v : v)*top, t->level[i]);
+        t->work[i][k] = v < 0 ? -a : a;
+    }
+}
 /* level below which share/256 of the samples within reach lie, every 20 samples */
 static void slide(const SecWork *t, uint16_t *out, unsigned n, unsigned reach, unsigned share, uint16_t *bin) {
     unsigned a = 0, b = 0, c = 0, below = 0;   /* c: where the wanted sample lies; below: the samples under bin c */
@@ -132,6 +150,25 @@ static void slide(const SecWork *t, uint16_t *out, unsigned n, unsigned reach, u
         while (below > rank) below -= bin[--c];
         while (c < SEC_BINS-1 && below+bin[c] <= rank) below += bin[c++];
         out[g] = value(c);
+    }
+}
+/* The tone's level on the grid of hi[] (a step: 100 ms): its peak, falling with a time of 0.5 s, from both sides. */
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))    /* once a pass: size counts, not speed */
+static void peaks(SecWork *t, unsigned n) {
+    unsigned steps = n/20+2, f = 0;
+    for (unsigned g = 0; g < steps; g++) {
+        unsigned from = g ? g*20-10 : 0, to = g*20+10 < n ? g*20+10 : n, top = from < n ? 0 : t->level[n-1];
+        for (unsigned i = from; i < to; i++) if (t->level[i] > top) top = t->level[i];
+        t->bin[1][g] = top;
+        f = f*FALL >> 8;
+        if (top > f) f = top;
+        t->hi[g] = f;
+    }
+    f = 0;
+    for (unsigned g = steps; g--; ) {
+        f = f*FALL >> 8;
+        if (t->bin[1][g] > f) f = t->bin[1][g];
+        t->hi[g] = (t->hi[g]+f) >> 1;
     }
 }
 /* marks for a dot length (1/16 sample) into edge[] */
@@ -152,19 +189,22 @@ static void marks(Second *s, SecWork *t, unsigned n, unsigned dot) {
     }
     unsigned reach = dot*9 >> 4;            /* nine dots to both sides */
     if (reach < 120) reach = 120;
-    slide(t, t->hi, n, reach, 230, t->bin[0]);
     slide(t, t->lo, n, 4*reach, 51, t->bin[1]);
+    peaks(t, n);
     for (unsigned i = 0; i < SEC_BINS; i++) t->bin[0][i] = 0;
     for (unsigned i = 0; i < n; i++) t->bin[0][code(t->level[i])]++;
     noise = nth(t->bin[0], n*38 >> 8);
     if (!noise) noise = 1;
     for (unsigned g = 0; g*20 < n+20; g++) if (t->hi[g] < noise*16/5) t->hi[g] = noise*16/5 > 65535 ? 65535 : noise*16/5;
     most = noise*NOISE >> 8;
+    unsigned rise = RISE;
+again:
+    m = 0, up = 0;
     for (unsigned i = 0, g = 0, r = 0; i <= n; i++) {
         unsigned on = 0;
         if (i < n) {
             unsigned hi = (t->hi[g]*(20-r)+t->hi[g+1]*r)*13 >> 8, lo = (t->lo[g]*(20-r)+t->lo[g+1]*r)*13 >> 8, lim;    /* 20*13 = 260: both alike */
-            lim = lo+(hi > lo ? (hi-lo)*RISE >> 8 : 0);
+            lim = lo+(hi > lo ? (hi-lo)*rise >> 8 : 0);
             if (hi*SHARE >> 8 > lim) lim = hi*SHARE >> 8;
             on = t->level[i] > (lim*252 >> 8) && t->level[i] > most;
             if (++r == 20) r = 0, g++;
@@ -177,6 +217,15 @@ static void marks(Second *s, SecWork *t, unsigned n, unsigned dot) {
         unsigned to = 1;
         for (unsigned i = 1; i < m; i++) if (to && (unsigned)(e[i]-e[to-1]) == len && !(m-i == 1 && to == 1)) to--; else e[to++] = e[i];
         m = to;
+    }
+    /* Short marks clearly longer than short gaps: a heavy hand, or the limit too low. Once more, higher. */
+    if (rise == RISE && m >= 16) {
+        unsigned sum[2] = {0, 0}, count[2] = {0, 0};
+        for (unsigned i = 0; i+1 < m; i++) {
+            unsigned len = e[i+1]-e[i];
+            if (len*16 < 2*dot) sum[i & 1] += len, count[i & 1]++;
+        }
+        if (count[0] && count[1] && sum[0]*count[1]*256 > sum[1]*count[0]*HEAVY) { rise = RISE_HEAVY; goto again; }
     }
     /* a mark stands out of the noise by itself, and not alone */
     unsigned k = 0;

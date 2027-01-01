@@ -46,7 +46,7 @@ The third key of the bottom row steps through:
 
 The level is kept on the SD card and is still set after power-off.
 
-The **second reading** goes back over the last seconds of sound. It finds the exact pitch, fits its filter to the speed of the station and lets the threshold follow the fading. Dots, dashes and pauses then go to a small statistical reader with word lists. Where it finds only noise, the characters of the first reading disappear. It works with the `Auto` and `CW PITCH` widths and in `Narrow`, not with `Wide`. All of it runs in the radio.
+The **second reading** goes back over the last seconds of sound. It finds the exact pitch, fits its filter to the speed of the station and lets the threshold follow the fading: the tone's level is its recent peak, which falls with a time of 0.5 s. Static is limited before that (no 5 ms sample stays stronger than nine of ten in the piece are), and when the short marks come out clearly longer than the gaps inside a letter (a heavy hand), the piece is read once more with a higher threshold. Dots, dashes and pauses then go to a small statistical reader with word lists. Where it finds only noise, the characters of the first reading disappear. It works with the `Auto` and `CW PITCH` widths and in `Narrow`, not with `Wide`. All of it runs in the radio.
 
 In simulated difficult signals (weak, fading, uneven keying, interference) the share of correctly read words was 67 % with the first reading and correction, and 85 % with both readings. On the air it can be lower. **Check the call sign before you answer.**
 
