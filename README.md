@@ -54,6 +54,10 @@ The **first reading** listens through a window of 30 ms. For a weak signal of up
 
 **What was read right stays.** A word is read a second time as soon as the first reading has given all its letters, and then it is final. Of several words read together, the last is read once more with the next one. A call sign that was read the same way twice is not replaced by a damaged copy. How this works in detail: [below](#rules-that-protect-text-already-read).
 
+**Short words are not made up.** In `AI CORR` `HIGH` and `MID` a word of the lists with up to three letters (`DE`, `UR`, `TU`) is taken when it was heard exactly so; no letter is changed to make one, because chance clusters would do that all the time. Reports and numbers (`599`, `5NN`, `73`) are exempt.
+
+**A lost dot comes back.** In a fade the second reading may miss a dot that the first one heard, and `S` turns into `I`. Such a dot is taken over from the first reading.
+
 **Noise stays out of the text.** What only the second reading hears is shown when it holds at least two letters other than `E`, `T`, `I` (`CQ`, `DE`, `TU`, `BK`, `K` and `73` always), and no dictionary words are made out of a run of very short letters. In `AIF+AC`, `FQ` or `EQ` before a call, `CQ`, `DE` or `TEST` is shown as `CQ`.
 
 **Calls that run together** are separated: `E70NE70NK` gives `E70N`, and `S58MUPSEK` gives `S58MU` if that call has just been read or stands behind `DE` or `CQ`.
@@ -301,22 +305,23 @@ Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in
 Without a card the decoder and a basic correction still work.
 
 #### Which function reads which list
-`AIF` corrects the spacing. `AIF+AC` reads twice: the first reading shows the text at once, the second replaces it.
+The first reading is the plain decoder: it turns the lengths of dots, dashes and pauses into letters and shows them at once, without any list. The lists are used by `AIF`, which corrects the spacing, and by the second reading of `AIF+AC`, which is where the AI correction happens.
 
-| File | Filling in the fields | `AIF` (spacing) | `AIF+AC`, first reading | `AIF+AC`, second reading |
-|---|---|---|---|---|
-| `ABBREV.TXT` | yes ¹ | yes | no | yes |
-| `WORDS.TXT` | `[STOP]` section only ¹ | yes | no | yes |
-| `NAMES.TXT` | yes | yes | no | yes |
-| `PLACES.TXT` | **no** | yes | no | yes |
-| `PREFIX.TXT` | no | yes | no | yes |
-| `STATIONS.TXT` | yes ² | yes | no | yes |
-| `COUNTRY.TXT` | yes, the country only | no | no | no |
+| File | Filling in the fields | `AIF` (spacing) | `AIF+AC` (second reading) |
+|---|---|---|---|
+| `ABBREV.TXT` | yes ¹ | yes | yes |
+| `WORDS.TXT` | `[STOP]` section only ¹ | yes | yes |
+| `NAMES.TXT` | yes | yes | yes |
+| `PLACES.TXT` | **no** | yes | yes |
+| `PREFIX.TXT` | no | yes | yes |
+| `STATIONS.TXT` | yes ² | yes | yes |
+| `COUNTRY.TXT` | yes, the country only | no | no |
 
 ¹ So that an abbreviation or an everyday word is not taken for a name.
 ² Name and QTH by call sign. They go before what is heard, not before what you typed.
 
-- **The first reading** goes by the length of dots, dashes and pauses alone. (The automatic noise threshold does look its words up, to tell junk from text; no letter is changed by that.)
+- **Wide filter:** there is no second reading, so the lists work on what the first one has heard.
+- **The automatic noise threshold** also looks words up, to tell junk from text. No letter is changed by that.
 - **`AIF`** reads with the same lists as `AIF+AC`, but takes only the word limits from them. So does `AI CORR` `LOW`.
 - **QTH** is whatever stands after `QTH` in the text; it is not checked against `PLACES.TXT`. The fields also draw on the contact log and, on request, QRZ.com.
 - **Without `WORDS.TXT`** the reading does without lists and corrects the spacing only.

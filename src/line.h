@@ -112,22 +112,31 @@ static void line_letter(Line *l, char ch) {
 }
 
 // How lm_read treats the letters. HIGH: the lists may change them; MID: only into a word of the lists, the rest
-// stays as heard; LOW and AIF: they stay as heard. 2: no lists at all.
+// stays as heard; LOW and AIF: they stay as heard. 2: no lists at all. In HIGH and MID a word of the lists with up
+// to 3 letters changes none of them: by chance clusters would make such words all the time. Reports and 73 may:
+// figures do not come by chance.
 static unsigned line_read(const Line *l, Lm *m, int all) {
-    unsigned mid = !l->blind && l->level != FIX_SPACES && l->corr == 1;
-    lm_read(m, l->blind ? 2 : l->level == FIX_SPACES || l->corr == 2, all);
-    if (!mid) return m->outs;
+    unsigned change = !l->blind && l->level != FIX_SPACES && l->corr != 2;
+    lm_read(m, l->blind ? 2 : !change, all);
+    if (!change) return m->outs;
     char *old = (char *)m->cell;                    // free once the reading is done
     unsigned o = 0;
     for (unsigned i = 0; i < m->outs; ++i) old[i] = m->out[i];
-    for (unsigned t = 0; t < m->tokens; ++t) {      // a word of the lists as read, anything else as heard
-        unsigned to = t+1 < m->tokens ? m->token[t+1].mark : m->n, at = m->token[t].at, space = o != 0;
+    for (unsigned t = 0; t < m->tokens; ++t) {
+        unsigned from = m->token[t].mark, to = t+1 < m->tokens ? m->token[t+1].mark : m->n;
+        unsigned at = m->token[t].at, len = m->token[t].len, word = m->token[t].word, space = o != 0;
+        unsigned read = !l->corr || word;           // MID: anything but a word of the lists as heard
+        if (word && word < 60000 && len < 4 && (uint8_t)(old[at]-'0') > 9) {     // from 60000: calls known here
+            unsigned n = 0;
+            for (unsigned i = from; i < to; ++i) if (m->beat[i].ch) { read &= n < len && old[at+n] == m->beat[i].ch; ++n; }
+            read &= n == len;
+        }
         if (space && o < 255) m->out[o++] = ' ';
         unsigned start = o;
-        if (m->token[t].word)
-            for (unsigned i = 0; i < m->token[t].len && o < 256; ++i) m->out[o++] = old[at+i];
+        if (read)
+            for (unsigned i = 0; i < len && o < 256; ++i) m->out[o++] = old[at+i];
         else
-            for (unsigned i = m->token[t].mark; i < to && o < 256; ++i) { if (m->beat[i].ch) m->out[o++] = m->beat[i].ch; }
+            for (unsigned i = from; i < to && o < 256; ++i) { if (m->beat[i].ch) m->out[o++] = m->beat[i].ch; }
         if (space && o == start) --o, --start;      // nothing heard here: no second space
         m->token[t].at = start; m->token[t].len = o-start;
     }
@@ -215,6 +224,30 @@ static void line_settle(Line *l, uint32_t now, uint32_t seen) {
         break;
     }
 }
+// A dot that the second detection has lost in a fade: the first reading has it between two marks that both have
+// heard. Without it S turns into I, and a call sign that was right on the screen is replaced by a wrong one.
+static void second_mend(Line *l, unsigned i) {
+    Marks *m = &l->two;
+    const Marks *o = &l->one;
+    for (unsigned k = 0; i+1 < m->n && m->n < LM_MARKS; ++i) {     // times within half a dot are the same
+        unsigned dot = m->b[i].dot, j, e;
+        uint32_t a = m->at[i], b = m->at[i+1];
+        while (k < o->n && before(o->at[k]+dot, a)) ++k;
+        if (k >= o->n || before(a+dot, o->at[k])) continue;         // the first has no mark where this one begins
+        j = k+1;
+        if (j >= o->n || !before(o->at[j]+dot, b)) continue;        // nothing of the first's between the two
+        for (e = j; e < o->n && before(o->at[e]+dot, b); ++e) {}
+        if (e >= o->n || before(b+dot, o->at[e])) continue;         // nor a mark where the next one begins
+        uint32_t p = o->at[j], end = a+2*m->b[i].mark;
+        unsigned mark = o->b[j].mark;
+        if (2*mark < dot || mark > 5*dot || !before(end+dot, p) || !before(p+2*mark+dot, b)) continue;
+        for (e = m->n++; e > i+1; --e) { m->b[e] = m->b[e-1]; m->at[e] = m->at[e-1]; }
+        unsigned lead = (p-end)/2, gap = (b-p-2*mark)/2;
+        m->b[i].gap = lead > 255 ? 255 : lead;
+        m->at[i+1] = p;
+        m->b[i+1] = (Beat){mark, gap > 255 ? 255 : gap, dot, 0};
+    }
+}
 // final: no more of this will come
 static void second_run(Line *l, int final) {
     Second *s = &l->sec;
@@ -237,6 +270,7 @@ static void second_run(Line *l, int final) {
         l->sure_end = l->end;
     }
     if (now != l->settled) second_piece(l, l->settled, now, now);
+    second_mend(l, l->sure);
     if (l->good) l->wpm_dot = s->dot;
     if (!final) line_settle(l, now, now);
     if (m->n) {
