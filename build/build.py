@@ -80,6 +80,8 @@ def image(stock):
         to=sym[name];assert to%4==0,name;put(a,struct.pack('<I',0xea000000|((to-a-8)>>2)&0xffffff),was)
     h=bytes.fromhex
     hook(0x2007f074,'cw_touch_bridge',bl(0x2007f074,0x201086e0));hook(0x2007f10c,'cw_input_bridge',bl(0x2007f10c,0x2007d45c))
+    # Every new key press: EXIT and the push of MULTI end the TX of the FUNCTION screen.
+    put(0x2007f060,bl(0x2007f060,sym['cw_key_code_bridge']),h('0540c7e5'))
     hook(0x2010ff90,'cw_pcm_bridge',h('0040a0e3'));hook(0x20100190,'cw_wl_bridge',h('0000a0e3'));hook(0x2013d58c,'cw_rtx_draw_bridge',stock[0x2013d58c-B:0x2013d590-B])
     w,=struct.unpack('<I',stock[0x2013d58c-B:0x2013d590-B]);assert w&0xfffff000==0xe59f0000 and stock[0x2013d594+(w&0xfff)-B:][:4]==struct.pack('<I',0x20380c98)
     put(0x2014a394,bl(0x2014a394,sym['cw_ruler_label']),bl(0x2014a394,0x2014277c))       # -2.0 makes room for SFI

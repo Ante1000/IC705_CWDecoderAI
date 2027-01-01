@@ -196,7 +196,7 @@ How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` tha
 - **A touch of the spectrum scope or its waterfall tunes there at once**, without Icom's magnifying window. The frequency is rounded to 10 Hz, 100 Hz from a span of ±50 kHz, 1 kHz from ±500 kHz. In the build this is `SCOPE_ZOOM` in [`src/gain.c`](src/gain.c).
 
 ### TX key
-**`FUNCTION`, page 2, the field `TX`:** a touch puts the radio on the air with its present settings, as CI-V command `1C 00` does; the radio leaves the menu by itself. Open `FUNCTION` again (it opens on page 2), where the field reads `TX ON` in red, and touch it to go back to receive. **After 10 minutes it ends by itself.** In CW the radio is in transmit but sends a carrier only while keyed.
+**`FUNCTION`, page 2, the field `TX`:** a touch puts the radio on the air with its present settings, as CI-V command `1C 00` does; the radio leaves the menu by itself. Open `FUNCTION` again (it opens on page 2), where the field reads `TX ON` in red, and touch it to go back to receive. **`EXIT` or a push of `MULTI` ends it too**; while it is on, those two keys do nothing else (the decoder stays open and no `MULTI` menu comes up; an open `FUNCTION` menu closes). **After 10 minutes it ends by itself.** In CW the radio is in transmit but sends a carrier only while keyed.
 
 ### Faster tuning
 `MENU > SET > Function > MAIN DIAL Auto TS` makes the step larger while the dial is turned fast, and has a fourth value, **`Highest`**. The speed is measured anew every 60 ms, so it reacts at once. Fast is from 100 dial steps a second, very fast from 220.

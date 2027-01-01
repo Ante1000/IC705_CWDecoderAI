@@ -750,6 +750,18 @@ cw_gps_page:
     ldr pc, =0x200a1cd4
 .ltorg
 
+// The key scanner is about to store the code of a new press (r4). cw_key_code() may take the press for itself: then
+// r4 is 0, for the scanner's caller as well.
+.global cw_key_code_bridge
+cw_key_code_bridge:
+    push {r3, lr}
+    mov r0, r4
+    bl cw_key_code
+    mov r4, r0
+    strb r4, [r7, #5]
+    pop {r3, pc}
+.ltorg
+
 // MAIN DIAL Auto TS: how fast the dial turns is measured in cw_dial(). r4: tuning step, 0: 1 Hz, 1: 10 Hz ...; r0: its row
 // of steps, the usual one at r0+1; r2 is still needed by what follows. Out: r1, the step.
 .global cw_dial_bridge

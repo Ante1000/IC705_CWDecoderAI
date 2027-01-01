@@ -811,6 +811,16 @@ static void fn_tx_poll(uint32_t now) {
     else if (now-e->fn_tx_at < 1000 || on_air()) return;  // Else: it has ended some other way.
     e->fn_tx = 0;
 }
+// Every new press passes here from the key scanner (cw_key_code_bridge). While TX of the FUNCTION screen is on, EXIT
+// and the push of MULTI end it. Returns the key that Icom gets, 0: none.
+enum { KEY_EXIT = 9, KEY_MULTI = 16 };
+unsigned cw_key_code(unsigned code) {
+    if ((code != KEY_EXIT && code != KEY_MULTI) || !STATE_BASE || !ext->ready || !ext->fn_tx) return code;
+    ext->fn_tx = 0;
+    ptt(0);
+    // FUNCTION itself closes, as with the field: Icom would not draw our ON / OFF anew.
+    return U8(0x203807dd) == 6 ? KEY_EXIT : 0;           // 6: FUNCTION is open
+}
 // Called in place of Icom's picture of an empty field of page 2: draws it, then on the first of them its two texts.
 void cw_function_draw(unsigned screen, unsigned field, unsigned a, unsigned b, unsigned c) {
     ((void (*)(unsigned, unsigned, unsigned, unsigned, unsigned))0x20144380)(screen, field, a, b, c);
