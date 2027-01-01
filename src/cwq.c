@@ -200,6 +200,18 @@ static int odd_name(const Cwq *q, const char *w) {
     return n < 3 || !vowels || common || (w[0] == 'B' && w[1] == 'K');
 }
 
+// Shapes the word lists refuse (D4C, K1A, T2AA, 3DA0AA): letter or digit, digits, letters. Noise and numbers look like
+// that too, so such a word is a call only right behind DE, CQ or TEST.
+static int rare_call(const char *s) {
+    int n = len(s), i = digit(s[0]) ? 2 : 1, d = 0;
+    if (n < 3 || n > 8) return 0;
+    if (n > 4 && s[0] == '3' && s[1] == 'D' && s[2] == 'A' && s[3] == '0') i = 3;
+    while (i < n && digit(s[i])) i++, d = 1;
+    if (!d || i == n) return 0;
+    while (i < n) if (!alpha(s[i++])) return 0;
+    return 1;
+}
+static int calling(const char *w) { int v = vocab_at(w); return v == V_DE || v == V_CQ || v == V_TEST; }
 static void look_for_call(Cwq *q, const char *w, int v) {
     char t[3*CWQ_WORD+1], u[CWQ_CALL+1];
     int was = q->joined, add = q->join_add;
@@ -208,7 +220,7 @@ static void look_for_call(Cwq *q, const char *w, int v) {
     if (v) return;
     const char *p1 = q->prev[0];
     if (stuck(q, w, u)) w = u;
-    if (cwq_is_call(w)) {
+    if (cwq_is_call(w) || (rare_call(w) && (calling(p1) || (same(w, p1) && calling(q->prev[1]))))) {
         int p = vocab_at(p1), s = q->pieced || marked(w) || p == V_DE || p == V_CQ || p == V_DX || p == V_TEST || p == V_QRZ ||
                                (same(w, p1) && vocab_at(q->prev[1]) == V_DE);          /* DE G4ABC G4ABC */
         add_call(q, w, q->pieced || marked(w) || p == V_DE ? 4 : same(w, p1) ? 3 : 2, s);
