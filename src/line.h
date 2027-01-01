@@ -43,8 +43,11 @@ typedef struct {
     uint8_t gaps[16], gap_n, ends;          // the sender's last pauses, 1/16 dot, and the one that ends a word (line_gap)
     uint32_t gap_at;                        // of the second reading's marks those up to here have been counted
     uint8_t corr;                           // AI CORR of the settings page: 0 HIGH, 1 MID, 2 LOW
+    uint8_t blank;                          // the next letter of the first reading begins a word
 } Line;
 _Static_assert(sizeof(SecWork) <= sizeof(((Lm *)0)->cell), "the second detection works where lm_read will");
+
+enum { BLANK = 0x80 };                      // with a letter in one.b[].ch: it begins a word
 
 #ifdef LINE_LOG
 static void log_final(Line *l, unsigned n, int gone, uint32_t to);  // the first n characters shown are final
@@ -126,9 +129,10 @@ static void line_beat(Line *l, unsigned mark, unsigned ticks, unsigned dot) {
 static void line_unfinished(Line *l) { l->one.n = l->first; }
 // From the decoder: a character it has just decided on, or the blank before it.
 static void line_letter(Line *l, char ch) {
+    l->blank |= ch == ' ';
     if (ch == ' ' && l->ends && l->first && !line_ends(l, &l->one.b[l->first-1])) return;
     if (ch == ' ') { l->word = l->first; l->letters = 0; l->fresh = 1; return; }
-    if (l->first < l->one.n) { l->one.b[l->first].ch = ch; l->first = l->one.n; }
+    if (l->first < l->one.n) { l->one.b[l->first].ch = ch | (l->blank ? BLANK : 0); l->first = l->one.n; l->blank = 0; }
     if (++l->letters >= LINE_GLUED && !(l->letters & 3)) l->fresh = 1;
     if (l->one.n >= LINE_FULL) l->fresh = 1;
 }
@@ -244,6 +248,16 @@ static void second_piece(Line *l, uint32_t from, uint32_t to, uint32_t last) {
         l->end = q;
     }
 }
+static uint32_t mark_end(const Marks *m, unsigned i) { return m->at[i]+2*m->b[i].mark; }
+// What lies behind mark i of the second reading begins at `to` - or at a letter of the first before that, which the
+// second has not found yet.
+static uint32_t line_behind(const Line *l, unsigned i, uint32_t to) {
+    const Marks *o = &l->one;
+    uint32_t end = mark_end(&l->two, i)+l->two.b[i].dot;
+    unsigned k = 0;
+    while (k < l->first && (!o->b[k].ch || before(o->at[k], end))) ++k;
+    return k < l->first && before(o->at[k]-10, to) ? o->at[k]-10 : to;
+}
 // Words that have had SEC_AFTER of sound behind them stay as they are read now: neither noise nor another station that
 // comes later shall change them. seen: how far the sound went at the reading that the marks come from.
 static void line_settle(Line *l, uint32_t now, uint32_t seen) {
@@ -255,7 +269,7 @@ static void line_settle(Line *l, uint32_t now, uint32_t seen) {
         if (before(l->settled, end)) {
             l->sure = i;
             l->sure_end = end;
-            l->settled = m->at[i]-(m->b[i-1].gap > 60 ? 60 : m->b[i-1].gap);
+            l->settled = line_behind(l, i-1, m->at[i]-(m->b[i-1].gap > 60 ? 60 : m->b[i-1].gap));
         }
         break;
     }
@@ -282,6 +296,70 @@ static void second_mend(Line *l, unsigned i) {
         m->b[i].gap = lead > 255 ? 255 : lead;
         m->at[i+1] = p;
         m->b[i+1] = (Beat){mark, gap > 255 ? 255 : gap, dot, 0};
+    }
+}
+// The pause between two marks, for the earlier one.
+static void mark_gap(Marks *m, unsigned i, uint32_t next) {
+    uint32_t end = mark_end(m, i), gap = before(end, next) ? (next-end)/2 : 1;
+    m->b[i].gap = gap > 255 ? 255 : gap;
+}
+// Marks i..j of the first reading in place of k..e of the second.
+static void second_take(Line *l, unsigned i, unsigned j, unsigned k, unsigned e) {
+    Marks *m = &l->two;
+    const Marks *o = &l->one;
+    unsigned add = j-i, old = e-k, x;
+    if (m->n+add-old > LM_MARKS) return;
+    if (add > old) for (x = m->n; x-- > e; ) { m->b[x+add-old] = m->b[x]; m->at[x+add-old] = m->at[x]; }
+    else for (x = e; x < m->n; ++x) { m->b[x+add-old] = m->b[x]; m->at[x+add-old] = m->at[x]; }
+    for (x = 0; x < add; ++x) { m->b[k+x] = o->b[i+x]; m->b[k+x].ch &= ~BLANK; m->at[k+x] = o->at[i+x]; }
+    m->n += add-old;
+    if (l->sure >= e) l->sure += add-old; else if (l->sure > k) l->sure = k;
+    if (k) mark_gap(m, k-1, m->at[k]);
+    e = k+add;
+    if (e < m->n) { if (!m->b[e].ch) m->b[e].ch = '~'; }
+    else l->end = mark_end(m, e-1);
+    mark_gap(m, e-1, e < m->n ? m->at[e] : l->sec.now);
+}
+// A call, or a word of the lists.
+static int line_known(const Line *l, const char *w, unsigned n) {
+    if (n > CWQ_CALL) return 0;
+    if (cwq_is_call(w)) return 1;
+    for (unsigned i = 0; i < n; ++i) if (!((w[i] >= 'A' && w[i] <= 'Z') || (w[i] >= '0' && w[i] <= '9'))) return 0;
+    return n > 2 && fix_word(&l->fix, w);
+}
+// What was received means something, known here or not: the second reading may read a sound otherwise, but may not lose
+// it. Where it has nothing at all, the letters of the first come back - not inside a word that it hears without a pause,
+// nor noise: words of E, T, I and M, and at HIGH all but calls, words of the lists, R, and those of line_strong().
+static void second_count(Line *l) {
+    Marks *m = &l->two;
+    const Marks *o = &l->one;
+    char w[CWQ_CALL+1];
+    unsigned noise = 0, n, x;                   // noise: letter i belongs to such a word
+    if (!l->good) return;
+    for (unsigned i = 0, j; i < l->first; i = j) {
+        unsigned had = 0, k, e;
+        uint32_t from = i ? mark_end(o, i-1)/2+o->at[i]/2 : o->at[i]-40, to;
+        for (j = i;; ) {                        // as far as a pause that no letter of the second reading spans
+            if (!j || (o->b[j].ch & BLANK)) {
+                for (n = 0, x = j; x < l->first && (x == j || !(o->b[x].ch & BLANK)); ++x) if (o->b[x].ch) { if (n < CWQ_CALL) w[n] = o->b[x].ch & ~BLANK; ++n; }
+                w[n < CWQ_CALL ? n : CWQ_CALL] = 0;
+                for (x = 0; w[x] == 'E' || w[x] == 'T' || w[x] == 'I' || w[x] == 'M' || w[x] == '~'; ++x) {}
+                noise = !w[x] || (!l->corr && !line_known(l, w, n) && !(n == 1 && *w == 'R') && (n > 2 || line_strong(w, n) < 3));
+            }
+            had |= !noise;
+            for (++j; j < l->first && !o->b[j].ch; ++j) {}
+            to = mark_end(o, j-1);
+            if (j == l->first) { to += 2*o->b[j-1].dot; break; }
+            to = to/2+o->at[j]/2;
+            for (x = 0; x < m->n && before(m->at[x], to); ++x) {}
+            if (!x || x == m->n || m->b[x].ch) break;
+        }
+        if (before(l->sec.now, mark_end(o, j-1)+SEC_AFTER)) return;     // the second has not had its time there
+        for (k = 0; k < m->n && before(m->at[k], from); ++k) {}
+        for (e = k; e < m->n && before(m->at[e], to) && !m->b[e].ch; ++e) {}
+        if (!had || (e < m->n && before(m->at[e], to))) continue;
+        if (k && k < m->n && !line_ends(l, &m->b[k-1])) continue;
+        second_take(l, i, j, k, e);
     }
 }
 // final: no more of this will come
@@ -322,6 +400,7 @@ static void second_run(Line *l, int final) {
         m->b[i].ch = letter_of(bits);
         if (!m->b[i].ch) m->b[i].ch = '~';
     }
+    second_count(l);
     second_weigh(l);
     for (unsigned k = 0; k+1 < l->sure; ++k)      // noise is out by now: this is how the station sends
         if (!before(m->at[k], l->gap_at)) { line_gap(l, &m->b[k]); l->gap_at = m->at[k]+1; }
@@ -542,7 +621,7 @@ static int second_fix(Line *l, int all) {
         l->settled = l->end+SEC_DONE;
     }
     l->partial = !all;
-    if (all) end = whole = m->n;
+    if (all) end = m->n;
     else if (letters >= LINE_GLUED || whole >= LINE_FULL) end = whole;
     if (!all) {
         // A word is taken only when the first reading has given its letters: it would add them a second time.
@@ -550,7 +629,6 @@ static int second_fix(Line *l, int all) {
         if (before(till, l->sec.now-SEC_WAIT)) till = l->sec.now-SEC_WAIT;
         while (end && !before(m->at[end-1], till))
             do --end; while (end && !line_ends(l, &m->b[end-1]));      // back to the end of a word
-        while (whole > end && !before(m->at[whole-1], till)) --whole;
     }
     for (k = 0; k < end; ++k) {
         hash = (hash^(m->b[k].mark | m->b[k].gap << 8 | m->b[k].dot << 16))*16777619u;
@@ -571,12 +649,18 @@ static int second_fix(Line *l, int all) {
     if (all && l->good) return end;
     if (l->next_n && l->next[l->next_n-1] != ' ') line_put(l, ' ');
     l->tail = l->next_n;
-    // The unfinished word: letters of the second reading as far as it goes. No Morse there: the first may still be right.
-    from = whole < m->n ? m->at[whole]-6 : m->n ? l->end : l->settled;
+    // The unfinished word stays as it was heard: it is corrected when it is complete.
+    from = end < m->n ? m->at[end] : m->n ? l->end : l->settled;
     if (!l->good) { from = l->sec.now-SEC_DOUBT; if (before(from, l->end) && m->n) from = l->end; }
-    uint32_t till = line_given(l, l->sec.now);             // none that the first has still to give
-    for (k = end; k < whole; ++k) if (m->b[k].ch && before(m->at[k]+8, till)) line_put(l, m->b[k].ch);
-    for (k = 0; k < l->first; ++k) if (l->one.b[k].ch && !before(l->one.at[k], from)) line_put(l, l->one.b[k].ch);
+    else {
+        from -= 4*(m->n ? m->b[m->n-1].dot : 6);
+        if (end) from = line_behind(l, end-1, from);
+        else if (l->one.n && before(l->one.at[0], from)) from = l->one.at[0];
+    }
+    for (k = 0; k < l->first; ++k) if (l->one.b[k].ch && !before(l->one.at[k], from)) {
+        if ((l->one.b[k].ch & BLANK) && l->next_n && l->next[l->next_n-1] != ' ') line_put(l, ' ');
+        line_put(l, l->one.b[k].ch & ~BLANK);
+    }
     l->tail = l->next_n-l->tail;
     return end;
 }
@@ -587,7 +671,7 @@ static void line_marks(Line *l, unsigned n) {
     Beat *b = l->lm.beat;
     unsigned k, e, first;
     l->lm.n = n;
-    for (k = 0; k < n; ++k) b[k] = l->one.b[k];
+    for (k = 0; k < n; ++k) { b[k] = l->one.b[k]; b[k].ch &= ~BLANK; }
     for (k = 0; k < n; k = e) {
         const char *sign = prosign(b[k].ch);
         for (e = k+1; e < n && !b[e].ch; ++e) {}
@@ -605,7 +689,7 @@ static void line_bye(Line *l) {
     unsigned state = 0, n = l->next_n;          // 1: after K or TU; 2: and one E; 3: and the second
     char last = 0;
     for (unsigned k = 0; k < l->first; ++k) {
-        char c = l->one.b[k].ch;
+        char c = l->one.b[k].ch & ~BLANK;
         if (!c) continue;
         if (c == 'K' || (c == 'U' && last == 'T')) state = 1;
         else if (c == 'E' && state) {
@@ -651,7 +735,7 @@ static void line_fix(Line *l, int all) {
     if (end < l->first) {
         if (l->next_n && l->next[l->next_n-1] != ' ') line_put(l, ' ');
         l->tail = l->next_n;
-        for (k = end; k < l->first; ++k) if (l->one.b[k].ch) line_put(l, l->one.b[k].ch);
+        for (k = end; k < l->first; ++k) if (l->one.b[k].ch) line_put(l, l->one.b[k].ch & ~BLANK);
         l->tail = l->next_n-l->tail;
     }
     line_bye(l);
@@ -715,7 +799,7 @@ static void line_trim(Line *l) {
     l->shown_n -= skip;
     if (!l->pair) { first_drop(l, at); return; }
     unsigned gap = m->b[at-1].gap;
-    uint32_t from = at < m->n ? m->at[at]-(gap > 200 ? 200 : gap) : l->end;
+    uint32_t from = at < m->n ? line_behind(l, at-1, m->at[at]-(gap > 200 ? 200 : gap)) : l->end;
     if (before(l->settled, from)) { l->settled = from; l->sure = at; l->sure_end = from; }
     second_drop(l, at);
     for (k = 0; k < l->one.n && before(l->one.at[k], from); ++k) {}
@@ -764,7 +848,7 @@ static void line_level(Line *l, unsigned level, int tone) {
         if (k < l->one.n && before(from, l->one.at[k])) from = l->one.at[k]-10;
         if (k == l->one.n && k) from = l->sec.now;
         if (!l->one.n && before(from, l->settled)) from = l->settled;   // an empty window: nothing from before it
-        for (unsigned i = 0; i < k; ++i) { l->two.b[i] = l->one.b[i]; l->two.at[i] = l->one.at[i]; }
+        for (unsigned i = 0; i < k; ++i) { l->two.b[i] = l->one.b[i]; l->two.b[i].ch &= ~BLANK; l->two.at[i] = l->one.at[i]; }
         l->two.n = l->sure = k;
         l->settled = from;
         l->sure_end = l->end = k ? l->two.at[k-1]+2*l->two.b[k-1].mark : from;
