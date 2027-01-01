@@ -377,11 +377,11 @@ protect(shown, new):
 
 | `AI CORR` | The word lists may change letters | A second reading every | Characters changed or removed after they were shown | Right words | Right call signs |
 |---|---|---|---|---|---|
-| `HIGH` (as delivered) | everywhere | 1.5 s | 8 % | 85 % | 73 % |
-| `MID` | only into a word of the lists, the rest stays as heard | 1.5 s | 8 % | 85 % | 73 % |
+| `HIGH` (as delivered) | everywhere, except that a list word of up to three letters must be heard so | 1.5 s | 8 % | 85 % | 73 % |
+| `MID` | only into a word of the lists (up to three letters: heard so), the rest stays as heard | 1.5 s | 8 % | 85 % | 73 % |
 | `LOW` | never, they only part words | 3 s (2.25 s in a pause) | 7 % | 80 % | 69 % |
 
-Measured on 432 simulated transmissions (speeds, noise, uneven keying, fading). Before words were read only once, `HIGH` changed or removed 17 % of the characters, with 84 % right words and 71 % right calls.
+Measured on 432 simulated transmissions (speeds, noise, uneven keying, fading), before the rules for short words and for a lost dot. Before words were read only once, `HIGH` changed or removed 17 % of the characters, with 84 % right words and 71 % right calls.
 
 **Rules that were tried and left out**, because they made more errors than they repaired: joining pieces to a word shown before (`TO MATOES` is repaired, but `HERE IS` becomes `HEREIS`), keeping the older of two words that differ in one letter (the later reading is right more often).
 
