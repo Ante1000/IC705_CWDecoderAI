@@ -8,11 +8,20 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t10** (a test version: its Wi-Fi part has not yet run on a radio) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t10** (a test version) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
 *Pictures from an emulator.*
+
+### New in CWL6.8.8t10
+Tested in a simulator and an emulator, not yet on a radio; keep a version you trust in the other slot. Against `t9`:
+
+- **Second reading:** the threshold follows fast fading, static is limited, and a heavy hand (long dots) is read. The pause between words is fitted to the sender. The word lists overrule less of what was heard. [Measured](#rules-that-protect-text-already-read): 93 % of the words right instead of 71 % in `t9`, in simulated signals.
+- **Call signs** shown right hardly ever change any more; a dot lost in a fade comes back (`SP6MQO`, not `I6MQO`).
+- **Fields:** unusual calls behind `DE`, `CQ` or `TEST`, fewer wrong names, `FQ` before a call becomes `CQ`; more names in `NAMES.TXT` (copy the new file to the card).
+- **`TX` of the `FUNCTION` screen** ends with `EXIT` or a push of `MULTI` too.
+- **Temperature** reads one degree higher.
 
 ### Decoder screen
 - For the first 4 s after power on the backlight is at 25 % at most; then your brightness setting applies.
@@ -48,7 +57,7 @@ The level is kept on the SD card and is still set after power-off.
 
 The **second reading** goes back over the last seconds of sound. It finds the exact pitch, fits its filter to the speed of the station and lets the threshold follow the fading: the tone's level is its recent peak, which falls with a time of 0.5 s. Static is limited before that (no 5 ms sample stays stronger than nine of ten in the piece are), and when the short marks come out clearly longer than the gaps inside a letter (a heavy hand), the piece is read once more with a higher threshold. The pause that ends a word is fitted to the sender: normally 5 dots, up to 9 for one that sends its letters far apart (learned from the last 16 pauses, forgotten with the next station). The steadier the sending, the less the word lists may cut or join words against the pauses heard (`NIKOLAOS`, not `NIKOLA OS`; `R R`, not `RR`). Dots, dashes and pauses then go to a small statistical reader with word lists. Where it finds only noise, the characters of the first reading disappear. It works with the `Auto` and `CW PITCH` widths and in `Narrow`, not with `Wide`. All of it runs in the radio.
 
-In simulated difficult signals (weak, fading, uneven keying, interference) the share of correctly read words was 67 % with the first reading and correction, and 85 % with both readings. On the air it can be lower. **Check the call sign before you answer.**
+In simulated difficult signals (weak, fading, uneven keying) the share of correctly read words was 70 % with the first reading and correction (`AIF`), and 93 % with both readings (`AIF+AC`). On the air it can be lower. **Check the call sign before you answer.**
 
 The **first reading** listens through a window of 30 ms. For a weak signal of up to about 26 WPM the window is 50 ms long, which lets less noise through. In simulated signals this raised the share of correct words in `AIF` from 54 % to 63 % for weak and fading ones; strong and fast ones are read as with the short window.
 
@@ -159,7 +168,7 @@ A **short touch of the frequency digits** does not switch the tuning step, so it
 
 ### Main screen
 - `RIT` and its value are red while RIT is on, `⊿TX` and its value yellow.
-- While receiving the corner shows a green `RX`. Outside the amateur bands its frame is dotted. Transmitting shows Icom's filled red `TX`.
+- While receiving the corner shows a green `RX`. Outside the amateur bands its frame is dotted. While the squelch is closed the same sign is darker (40 %). Transmitting shows Icom's filled red `TX`.
 - The places of the indicators above the frequency are keys, also with the decoder open and also while the indicator is off:
 
 | Touch | Short | Held |
@@ -263,8 +272,6 @@ With `Auto` the radio also looks after the clock by itself, once each time it is
 
 **The clock runs in UTC**, on the screen as well as in the log: `UTC Offset` is always kept at 0:00. When you set the clock by hand, enter UTC.
 
-- **`RX` box**: the same picture at 40 % while the squelch is closed.
-
 ### Wi-Fi: solar data, LUF, MUF and QRZ (test)
 Needs the radio joined to your Wi-Fi network and the file `IC-705/NET.TXT` on the card. Nothing is sent without that file.
 
@@ -296,7 +303,7 @@ Plain text files in `IC-705/CWDICT`, read at power-on, free to edit (comments in
 | File | Contents |
 |---|---|
 | `STATIONS.TXT` | your regular stations: `CALL;NAME;QTH` |
-| `BUTTONS.TXT` | the texts of the buttons: all 15 send buttons: names and texts |
+| `BUTTONS.TXT` | names and texts of the 15 send buttons |
 | `COUNTRY.TXT` | countries by prefix |
 | `PREFIX.TXT` | valid prefixes |
 | `ABBREV.TXT`, `WORDS.TXT` | abbreviations, equipment, words |
@@ -342,7 +349,7 @@ For whoever wants the same behaviour in another program, for example the CW add-
 
 | | Rule | Values used here |
 |---|---|---|
-| 1 | **Read once.** At a gap between words (5 dots or more) that has had 0.2 s of sound behind it, everything before the gap is final: its marks (dots, dashes, pauses) are stored and that sound is not detected again. The next detection begins in this gap. | 0.2 s |
+| 1 | **Read once.** At a gap between words (5 dots or more; up to 9 for a sender whose letters stand far apart) that has had 0.2 s of sound behind it, everything before the gap is final: its marks (dots, dashes, pauses) are stored and that sound is not detected again. The next detection begins in this gap. | 0.2 s |
 | 2 | **Final at a pause.** When the station has been silent for 1.5 s, all its marks up to the end of the last one are final at once. What follows is a new piece of sound, with its own threshold and speed. | 1.5 s; the piece ends 0.3 s after the last mark |
 | 3 | **Stay on the tone.** Once a call is known, the pitch may move by ±40 Hz only. A jump of the pitch cuts the sound in the middle of a letter. | released only by the VFO, `CQ` or another width |
 | 4 | **Count visible words only.** When the beginning of a long text is dropped from the working window, both texts are aligned by counting words. Words hidden as noise must not be counted, or good words disappear with them. | |
@@ -361,17 +368,17 @@ finish(marks, now):
 
 | `AI CORR` | The word lists may change letters | A second reading every | Call signs shown right and then taken off the screen | Right words | Right call signs |
 |---|---|---|---|---|---|
-| `HIGH` (as delivered) | everywhere, except that a list word of up to three letters must be heard so, and that a call read just once replaces a call sign as heard only if the marks carry it too | 1.5 s | 2.2 % | 73 % | 63 % |
-| `MID` | only into a word of the lists (up to three letters: heard so) or into a call or name the reader has read itself (read just once: not over what was heard as a call sign), the rest stays as heard | 1.5 s | 2.4 % | 72 % | 60 % |
-| `LOW` | never, they only part words | 3 s (2.25 s in a pause) | 2.1 % | 69 % | 55 % |
+| `HIGH` (as delivered) | everywhere, except that a list word of up to three letters must be heard so, and that a call read just once replaces a call sign as heard only if the marks carry it too | 1.5 s | 0.1 % | 93 % | 87 % |
+| `MID` | only into a word of the lists (up to three letters: heard so) or into a call or name the reader has read itself (read just once: not over what was heard as a call sign), the rest stays as heard | 1.5 s | 0.1 % | 93 % | 86 % |
+| `LOW` | never, they only part words | 3 s (2.25 s in a pause) | 0.3 % | 90 % | 80 % |
 
-Measured on 576 simulated transmissions (three speeds, noise, uneven keying, half of them with fading). In an earlier set of 432, `HIGH` changed or removed 17 % of the characters shown before words were read only once, and 8 % after.
+Measured with `t10` on 576 simulated transmissions (three speeds, noise, uneven keying, half of them with fading). On the same transmissions `HIGH` in `t9` got 71 % of the words and 59 % of the call signs right, and took 3.2 % of the call signs off again. Of all characters shown, 5 % are still changed or removed later (17 % in `t9`), nearly all of them in the last, unfinished word.
 
-**A call sign as heard is not overruled by a guess.** A call that the reader has read only once takes the place of a heard call sign in `HIGH` only if it is made of the same marks and reads no dot, dash or pause clearly against its length: a dot is then at most 2.5 dots long, a dash at least 1.5. Without this rule 37 heard calls were repaired and 24 spoilt (`SP9SOY` became `SP9NOY` by joining two dots into a dash); with it 36 are repaired and none spoilt (576 simulated transmissions).
+**A call sign as heard is not overruled by a guess.** A call that the reader has read only once takes the place of a heard call sign in `HIGH` only if it is made of the same marks and reads no dot, dash or pause clearly against its length: a dot is then at most 2.5 dots long, a dash at least 1.5. Without this rule 37 heard calls were repaired and 24 spoilt (`SP9SOY` became `SP9NOY` by joining two dots into a dash); with it 36 are repaired and none spoilt (counted on the 576 transmissions when the rule was made, before the new threshold).
 
 **Rules that were tried and left out**, because they made more errors than they repaired: joining pieces to a word shown before (`TO MATOES` is repaired, but `HERE IS` becomes `HEREIS`), keeping the older of two words that differ in one letter (the later reading is right more often).
 
-**Measured** in simulated signals, before and after (another 192 transmissions with the rules: 1 of 177):
+**Measured** in simulated signals when these rules were introduced, before and after (another 192 transmissions with the rules: 1 of 177):
 
 The figures were taken with one rule more (a call read twice was kept). It has been removed since: in more than 1,000 further test transmissions the text came out the same without it.
 
