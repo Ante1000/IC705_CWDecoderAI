@@ -224,13 +224,13 @@ void cw_bolt_label(uint32_t place, unsigned theme) {
 }
 
 // The PA temperature: Icom's smoothed reading of its sensor, 0..1023, which Icom shows only as the TEMP bar. The sensor
-// is a thermistor (R961, NTC) in a divider. Against a reference thermometer on the radio: x/4 + 5 up to 17 degrees and
-// x/4 + 6 from 18 on (right at 14, 20 and 36); far above that it may run high. Returns degrees+1, 0: nothing.
+// is a thermistor (R961, NTC) in a divider. One straight line, x/4 + 6, set against a reference thermometer on the
+// radio; far above the measured readings it may run high. Returns degrees+1, 0: nothing.
 static unsigned temp_degrees(void) {
     unsigned x = ((unsigned (*)(void))0x200b4ce8)();
     if (x < 7) return 0;                                        // as Icom: no sensor
     if (x > 452) x = 452;                                       // 119 degrees, the state byte holds up to 126
-    return ((x + (x < 50 ? 20 : 24)) >> 2) + 1;
+    return ((x+24) >> 2) + 1;
 }
 // Left of the battery: "nn" and the degree sign, coloured as the TEMP bar is at this reading: green where the bar is
 // blue (to segment 11 of 35: a reading under 197), red where it is underlined as hot (from segment 28: 531), orange between.
