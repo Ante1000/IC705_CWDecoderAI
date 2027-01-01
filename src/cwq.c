@@ -1,6 +1,6 @@
 #include "cwq.h"
 #include "prosign.h"
-enum { X_NONE, X_NAME, X_NAME2, X_QTH, X_QTH2, X_RST, X_SOFT, X_QTHL };
+enum { X_NONE, X_NAME, X_NAME2, X_QTH, X_QTH2, X_RST, X_QTHL };
 int is_locator(const char *w);
 
 static int len(const char *s) { int n = 0; while (s[n]) n++; return n; }
@@ -26,7 +26,7 @@ static int vocab_at(const char *w) { /* 1-based word number, 0 = not in the list
     }
     return 0;
 }
-enum { V_DE = 1, V_CQ, V_NAME, V_OP, V_OPR, V_OPERATOR, V_QTH, V_RST, V_UR, V_URS, V_RPT, V_IS, V_FILL_END = V_IS + 10, V_DX = V_FILL_END, V_TEST, V_QRZ, V_TU, V_HI = V_TU + 10, V_NR = V_IS + 5, V_RIG = 51, V_PWR = 53 };
+enum { V_DE = 1, V_CQ, V_NAME, V_OP, V_OPR, V_OPERATOR, V_QTH, V_RST, V_UR, V_URS, V_RPT, V_IS, V_FILL_END = V_IS + 10, V_DX = V_FILL_END, V_TEST, V_QRZ, V_NR = V_IS + 5, V_RIG = 51, V_PWR = 53 };
 
 static int one_of(char c, const char *set) { while (*set && *set != c) set++; return *set != 0; }
 static int base_call(const char *s, int n) { /* PFX digit(s) SUFFIX */
@@ -209,7 +209,8 @@ static void look_for_call(Cwq *q, const char *w, int v) {
     const char *p1 = q->prev[0];
     if (stuck(q, w, u)) w = u;
     if (cwq_is_call(w)) {
-        int p = vocab_at(p1), s = q->pieced || marked(w) || p == V_DE || p == V_CQ || p == V_DX || p == V_TEST || p == V_QRZ;
+        int p = vocab_at(p1), s = q->pieced || marked(w) || p == V_DE || p == V_CQ || p == V_DX || p == V_TEST || p == V_QRZ ||
+                               (same(w, p1) && vocab_at(q->prev[1]) == V_DE);          /* DE G4ABC G4ABC */
         add_call(q, w, q->pieced || marked(w) || p == V_DE ? 4 : same(w, p1) ? 3 : 2, s);
         q->joined = 0;
         return;
@@ -360,15 +361,7 @@ static void word(Cwq *q) {
     else if (v == V_QTH) q->expect = X_QTH;
     else if (v >= V_RST && v <= V_RPT) q->expect = X_RST;
     else if (v >= V_IS && v < V_FILL_END) { if (x == X_NAME2 || x == X_QTH2) q->expect = X_NONE; }
-    else if (v >= V_TU && v <= V_HI) q->expect = X_SOFT;
     else if (v) q->expect = X_NONE;
-    else if (x == X_SOFT) {                                    /* TNX PETER, GE DR PETER: only a listed name, and not the operator's own */
-        q->expect = X_NONE;
-        if (plain(w, 3, CWQ_NAME) && !same(w, q->myname) && q->known_name && q->known_name(w) > 0 && (!q->name[0] || (!q->name_hits && !q->name_known))) {
-            if (!(q->fixed & CWQ_FIXED_NAME) && !same(w, q->name)) { copy(q->name, w, CWQ_NAME); q->changed = 1; }
-            q->name_hits = q->name_known = 0;
-        }
-    }
     else if (x == X_NAME || x == X_NAME2) {
         q->expect = X_NONE;
         if (x == X_NAME2 && !q->name_known && q->known_name && !same(w, q->prev[0])) { /* PET ER */
@@ -441,8 +434,8 @@ void cwq_set(Cwq *q, int which, const char *s) {
 }
 void cwq_reset(Cwq *q) {
     char *p = (char *)q;
-    char my[CWQ_CALL+1], mn[CWQ_NAME+1]; int (*d)(const char *) = q->known_name;
-    copy(my, q->mycall, CWQ_CALL); copy(mn, q->myname, CWQ_NAME);
+    char my[CWQ_CALL+1]; int (*d)(const char *) = q->known_name;
+    copy(my, q->mycall, CWQ_CALL);
     for (unsigned i = 0; i < sizeof *q; i++) p[i] = 0;
-    copy(q->mycall, my, CWQ_CALL); copy(q->myname, mn, CWQ_NAME); q->known_name = d; q->changed = 1;
+    copy(q->mycall, my, CWQ_CALL); q->known_name = d; q->changed = 1;
 }

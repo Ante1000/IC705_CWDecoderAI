@@ -52,21 +52,21 @@ In simulated difficult signals (weak, fading, uneven keying, interference) the s
 
 The **first reading** listens through a window of 30 ms. For a weak signal of up to about 26 WPM the window is 50 ms long, which lets less noise through. In simulated signals this raised the share of correct words in `AIF` from 54 % to 63 % for weak and fading ones; strong and fast ones are read as with the short window.
 
-**What was read right stays.** A word is read a second time as soon as the first reading has given all its letters, and then it is final. Of several words read together, the last is read once more with the next one. A call sign that was read the same way twice is not replaced by a damaged copy. How this works in detail: [below](#rules-that-protect-text-already-read).
+**What was read right stays.** A word is read a second time as soon as the first reading has given all its letters, and then it is final. Of several words read together, the last is read once more with the next one. How this works in detail: [below](#rules-that-protect-text-already-read).
 
 **Short words are not made up.** In `AI CORR` `HIGH` and `MID` a word of the lists with up to three letters (`DE`, `UR`, `TU`) is taken when it was heard exactly so; no letter is changed to make one, because chance clusters would do that all the time. Reports and numbers (`599`, `5NN`, `73`) are exempt.
 
 **A lost dot comes back.** In a fade the second reading may miss a dot that the first one heard, and `S` turns into `I`. Such a dot is taken over from the first reading.
 
-**Noise stays out of the text.** What only the second reading hears is shown when it holds at least two letters other than `E`, `T`, `I` (`CQ`, `DE`, `TU`, `BK`, `K` and `73` always), and no dictionary words are made out of a run of very short letters. In `AIF+AC`, `FQ` or `EQ` before a call, `CQ`, `DE` or `TEST` is shown as `CQ`.
+**Noise stays out of the text.** What only the second reading hears is shown when it holds at least two letters other than `E`, `T`, `I` (`CQ`, `DE`, `TU`, `BK`, `K` and `73` always), and no dictionary words are made out of a run of very short letters. In `AIF+AC`, `FQ` or `EQ` before a call, `CQ`, `DE` or `TEST` is shown as `CQ`, also several in a row (`FQ FQ FQ DE`); the change comes when the word behind it has arrived.
 
 **Calls that run together** are separated: `E70NE70NK` gives `E70N`, and `S58MUPSEK` gives `S58MU` if that call has just been read or stands behind `DE` or `CQ`.
 
 **A word touched in the RX window for 0.3 s** becomes the call sign. Only letters, digits and `/` are taken; signs such as `~` for an unread letter and prosigns are left out. It counts more than what the decoder finds by itself and stays until the fields are cleared (`CQ`, tuning more than 100 Hz, a new contact).
 
 ### Filling in the fields
-- **Call sign:** at once after `DE` or with `/P` and the like; otherwise (after `CQ`, `TEST`, `DX`, `QRZ`) when it has been heard twice. A single copy that differs in one letter from a call heard three times is ignored the first time. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
-- **Name:** after `NAME` or `OP`, and listed names after `TNX`, `DR`, `GE` ... A word of the QSO language (`OP AT WORK`) is a name only when sent twice. Until a name is known the field shows `OM` in grey.
+- **Call sign:** at once after `DE` or with `/P` and the like (a new caller who sends `DE` and the call twice takes the place of the one before); otherwise (after `CQ`, `TEST`, `DX`, `QRZ`) when it has been heard twice. A single copy that differs in one letter from a call heard three times is ignored the first time. Portable calls such as `EA/F6ABC`, `SP9ABC/P`, `EA/F6ABC/P` (up to 12 characters). `/P`, `/M`, `/MM`, `/AM`, `/A` and `/QRP` make the radio look for the call right before the slash, even when it was sent in pieces.
+- **Name:** after `NAME` or `OP`. The name behind `TNX`, `GM`, `DR` and the like is that of the station addressed, so it is not taken. A word of the QSO language or another English word (`OP IS STILL HERE`) is a name only when sent twice, unless it is listed in `NAMES.TXT` (`MIKE` is left out there: it is the microphone). Until a name is known the field shows `OM` in grey.
 - **QTH:** place or locator; until then the country from the prefix, in grey. Places that begin with a short word (`ST MALO`, `LA ROCHELLE`) are read whole. A locator counts after `LOC`, `GRID`, `QRA` or `QTH`, or when sent twice.
 - **Report received:** `599`, `5NN`, `57N`, `5 N N`, `5NN5NN` ..., after `RST`, `UR` or `RPRT`, or on its own as in `5NN TU`; shown in figures. A report that nothing announces is taken at once when it is `599`, any other (`559`) only when sent twice, because noise makes them.
 - **Report sent:** from the S-meter, averaged while the station is being received, and corrected for a reduced RF gain (see [below](#main-screen)). The `RST` button sends `599` if there is no value yet. Page `< 3 >` shows the S-meter smoothed, so the figure can be read.
@@ -344,31 +344,15 @@ For whoever wants the same behaviour in another program, for example the CW add-
 |---|---|---|
 | 1 | **Read once.** At a gap between words (5 dots or more) that has had 0.2 s of sound behind it, everything before the gap is final: its marks (dots, dashes, pauses) are stored and that sound is not detected again. The next detection begins in this gap. | 0.2 s |
 | 2 | **Final at a pause.** When the station has been silent for 1.5 s, all its marks up to the end of the last one are final at once. What follows is a new piece of sound, with its own threshold and speed. | 1.5 s; the piece ends 0.3 s after the last mark |
-| 3 | **A call read twice is firm.** If the text on the screen holds the same valid call (4 characters or more) at least twice, it is remembered; the last two such calls are kept. If a new reading holds it fewer times than the text on the screen, the damaged copy is replaced by the call. | see below |
-| 4 | **Stay on the tone.** Once a call is known, the pitch may move by ±40 Hz only. A jump of the pitch cuts the sound in the middle of a letter. | released only by the VFO, `CQ` or another width |
-| 5 | **Count visible words only.** When the beginning of a long text is dropped from the working window, both texts are aligned by counting words. Words hidden as noise must not be counted, or good words disappear with them. | |
-| 6 | **Do not run ahead of the live letters.** The second reading takes a word only when the first reading has given its letters. Otherwise the first adds the last word again and the copy vanishes a moment later (`DE DE`). | it waits 1 s at most |
-
-**Which word is a damaged copy of a firm call (rule 3).** The new word `W` is replaced by the firm call `C` if all of this is true:
-- `W` is at most one character longer than `C`.
-- The common beginning and the common end of `W` and `C` are together at least 3 characters and at least half of `C`. `OE6W` and `OE6JTD` share `OE6`.
-- `W` was not on the screen before. If it was, it is another station and not a loss.
-- `W` does not contain the whole of `C`, except with a `K` at the end (`OE6JTDK`).
-
-Replace only as many words as have been lost. Forget the firm calls when the station changes. Take the call sign field from the protected text, not from the raw reading.
+| 3 | **Stay on the tone.** Once a call is known, the pitch may move by ±40 Hz only. A jump of the pitch cuts the sound in the middle of a letter. | released only by the VFO, `CQ` or another width |
+| 4 | **Count visible words only.** When the beginning of a long text is dropped from the working window, both texts are aligned by counting words. Words hidden as noise must not be counted, or good words disappear with them. | |
+| 5 | **Do not run ahead of the live letters.** The second reading takes a word only when the first reading has given its letters. Otherwise the first adds the last word again and the copy vanishes a moment later (`DE DE`). | it waits 1 s at most |
 
 ```
 finish(marks, now):
     if pause >= 1.5 s:   final = all marks;  next piece starts at end of last mark + 0.3 s
     else:                g = last word gap with 0.2 s of sound after it
                          final = marks before g;  next piece starts in g
-
-protect(shown, new):
-    for each call C seen >= 2 times in shown:  remember C (last two)
-    for each remembered C:
-        lost = count(C, shown) - count(C, new)
-        for each word W in new, while lost > 0:
-            if damaged_copy(W, C) and W not in shown:  replace W by C;  lost -= 1
 ```
 
 **What has been read leaves the window** and is never read again. Of several words read together the last stays, to be read once more with the next. Pieces made only of `E T I A N M S` wait as well: `ME A` may be text or the beginning of `ME A EE TE T M`, and only what follows tells. A call sign with a stroke (`SV9/LZ3FN`, `SP9SOY/P`) is never cut apart. The newest final word is remembered, so that noise after `PSE K` is still cut off and `SK` or `73` is still noticed. A report glued to the first letters of a call (`GD58N`) is not taken as a call sign.
@@ -388,6 +372,8 @@ Measured on 576 simulated transmissions (three speeds, noise, uneven keying, hal
 **Rules that were tried and left out**, because they made more errors than they repaired: joining pieces to a word shown before (`TO MATOES` is repaired, but `HERE IS` becomes `HEREIS`), keeping the older of two words that differ in one letter (the later reading is right more often).
 
 **Measured** in simulated signals, before and after (another 192 transmissions with the rules: 1 of 177):
+
+The figures were taken with one rule more (a call read twice was kept). It has been removed since: in more than 1,000 further test transmissions the text came out the same without it.
 
 | | Before | With these rules |
 |---|---|---|

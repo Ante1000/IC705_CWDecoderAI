@@ -36,7 +36,6 @@ typedef struct {
     Second sec;
     uint16_t cut, tail;                     // cut: a place in next[] that line_quiet() follows; tail: letters after the read words
     uint8_t hidden, noisy;                  // hidden: cut lies within noise left out; noisy: the window begins within such noise
-    char firm[2][CWQ_CALL+1];               // calls read the same way twice or more
     uint32_t weighed;                       // words up to here have been compared with the first reading
     Auto au;                                // the noise step
     char last[CWQ_CALL+1];                  // the newest word that is final
@@ -431,15 +430,6 @@ static unsigned line_count(const char *t, unsigned n, const char *call) {
     }
     return seen;
 }
-static void line_firm(Line *l, const char *call) {
-    unsigned i;
-    for (unsigned k = 0; k < 2; ++k) {
-        for (i = 0; call[i] && call[i] == l->firm[k][i]; ++i) {}
-        if (call[i] == l->firm[k][i]) return;
-    }
-    for (i = 0; i <= CWQ_CALL; ++i) l->firm[1][i] = l->firm[0][i];
-    for (i = 0; (l->firm[0][i] = call[i]); ++i) {}
-}
 // len letters of w in place of k characters of next[]; cut stays at its word.
 static int line_swap(Line *l, unsigned at, unsigned k, const char *w, unsigned len) {
     unsigned i;
@@ -452,33 +442,6 @@ static int line_swap(Line *l, unsigned at, unsigned k, const char *w, unsigned l
     l->next_n += len-k;
     return 1;
 }
-// next[] is a new reading of what shown[] says.
-static void line_keep(Line *l) {
-    char w[CWQ_CALL+1];
-    unsigned at = 0, k;
-    while ((k = line_word(l->shown, l->shown_n, &at, w)))
-        if (k > 3 && k <= CWQ_CALL && cwq_is_call(w) && line_count(l->shown, l->shown_n, w) > 1) line_firm(l, w);
-    for (unsigned c = 0; c < 2; ++c) {
-        const char *firm = l->firm[c];
-        unsigned len = 0, lost, have;
-        while (firm[len]) ++len;
-        if (!len) continue;
-        lost = line_count(l->shown, l->shown_n, firm);
-        have = line_count(l->next, l->next_n, firm);
-        for (at = 0; have < lost && (k = line_word(l->next, l->next_n, &at, w)); ) {
-            unsigned a = 0, b = 0;
-            if (k > len+1) continue;
-            while (a < k && a < len && w[a] == firm[a]) ++a;
-            while (b < k-a && b < len-a && w[k-1-b] == firm[len-1-b]) ++b;
-            // Another call may be another station; what the reading before has shown as well is not a loss.
-            if (a+b < 3 || (a+b == len && w[k-1] != 'K') || 2*(a+b) < len || line_count(l->shown, l->shown_n, w)) continue;
-            if (!line_swap(l, at-k, k, firm, len)) continue;
-            at += len-k;
-            ++have;
-        }
-    }
-}
-
 static int only_of(const char *s, unsigned n, const char *set) {
     for (; n; --n, ++s) { const char *p = set; while (*p && *p != *s) ++p; if (!*p) return 0; }
     return 1;
@@ -517,7 +480,7 @@ static void line_rules(Line *l) {
         if (k != 2 || w[1] != 'Q' || (w[0] != 'F' && w[0] != 'E')) continue;
         m = line_word(l->next, l->next_n, &next, p);
         if (!m || m > CWQ_CALL) continue;
-        if (cwq_is_call(p) || (m == 2 && ((p[0] == 'C' && p[1] == 'Q') || (p[0] == 'D' && p[1] == 'E'))) ||
+        if (cwq_is_call(p) || (m == 2 && ((p[1] == 'Q' && (p[0] == 'C' || p[0] == 'F' || p[0] == 'E')) || (p[0] == 'D' && p[1] == 'E'))) ||
             (m == 4 && p[0] == 'T' && p[1] == 'E' && p[2] == 'S' && p[3] == 'T')) l->next[at-2] = 'C';
     }
 }
@@ -576,7 +539,6 @@ static int second_fix(Line *l, int all) {
     for (k = 0; k < lm->outs; ++k) line_put(l, lm->out[k]);
     line_quiet(l);
     line_over(l);
-    line_keep(l);
     line_rules(l);
     l->view = l->base;
     line_feed(&l->view, l->next, l->next_n);
@@ -652,7 +614,6 @@ static void line_fix(Line *l, int all) {
         for (k = 0; k < l->next_n; ++k) l->next[k] = m->out[k];
         line_quiet(l);
         line_over(l);
-        line_keep(l);
         line_rules(l);
         l->view = l->base;
         line_feed(&l->view, l->next, l->next_n);
@@ -681,6 +642,8 @@ static unsigned line_final(const Line *l) {
     if (m->tokens > 1 && t >= m->tokens) t = m->tokens-1;
     // A call sent as SV9/ LZ3FN or LZ3FN /P is shown as one word: the two parts become final together.
     while (t && (m->out[m->token[t-1].at+m->token[t-1].len-1] == '/' || (t < m->tokens && m->out[m->token[t].at] == '/'))) --t;
+    // FQ and EQ wait for the word behind them, which tells whether they are CQ (line_rules).
+    while (t && m->token[t-1].len == 2 && m->out[m->token[t-1].at+1] == 'Q' && (m->out[m->token[t-1].at] == 'F' || m->out[m->token[t-1].at] == 'E')) --t;
     return t;
 }
 // Forget the final words; their fields stay in base. shown[] is up to date.
@@ -705,7 +668,6 @@ static void line_trim(Line *l) {
     l->cut = cut;
     line_quiet(l);
     line_over(l);
-    line_keep(l);
     line_rules(l);
     for (k = l->cut; k < l->next_n; ++k) if (l->next[k] != ' ' && (k == l->cut || l->next[k-1] == ' ')) ++words;
     skip = l->shown_n > l->tail ? l->shown_n-l->tail : 0;
@@ -762,7 +724,6 @@ static void line_restart(Line *l, unsigned count) {
 static void line_other(Line *l) {
     lm_reset(&l->lm);
     l->wpm_dot = 0;
-    l->firm[0][0] = l->firm[1][0] = 0;
     cwq_reset(&l->base);
     l->view = l->base;
 }

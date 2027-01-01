@@ -347,7 +347,6 @@ static void own_words(void) {
     Line *l = window;
     my_call(l->base.mycall);
     lm_mine(&l->lm, l->base.mycall);
-    put(l->base.myname, ext->my_name);
 }
 static void recognise(RxPage *page, const char *out, unsigned count, unsigned revision) {
     Ext *e = ext;
@@ -412,7 +411,7 @@ static void recognise_idle(RxPage *page) {
 // 1: a name; -1: a word of the QSO language (WORK, SO, NOW); 0: neither
 static int known_name(const char *w) {
     unsigned c = fix_word(&window->fix, w);
-    return c & W_NAME ? 1 : c & (W_STRONG|W_HAM|W_STOP|W_JARGON|W_WX|W_RIG|W_ANT) ? -1 : 0;
+    return c & W_NAME ? 1 : c & (W_STRONG|W_HAM|W_ENGLISH|W_STOP|W_JARGON|W_WX|W_RIG|W_ANT) ? -1 : 0;
 }
 
 #define KEYER_FREE U8(0x2038023a)
