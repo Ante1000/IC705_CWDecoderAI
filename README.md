@@ -8,28 +8,28 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t11** (a test version) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t12** (a test version) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
 *Pictures from an emulator.*
 
-### Next version (source only, no patch yet)
-Tested in an emulator, not yet on a radio:
+### New in CWL6.8.8t12
+Tested in an emulator, not yet on a radio; keep a version you trust in the other slot. Against `t11`:
 
 - **Medium band, 500 to 900 Hz,** for the decoder: hold the audio spectrum for 1 s, and again for the usual band.
 - **`FIL` follows the width:** usual `FIL1`, medium `FIL2`, `Narrow` `FIL3`.
 - **`SD LOG`:** the received text on the card, raw and corrected.
 - **`MULTI` held** no longer stops at `kHz`.
 
+The files on the card are the same as for `t10`.
+
 ### New in CWL6.8.8t11
-Tested in a simulator and an emulator, not yet on a radio; keep a version you trust in the other slot. Against `t10` only the correction of the received text (`AIF+AC`) has changed:
+Against `t10` only the correction of the received text (`AIF+AC`) has changed:
 
 - **Nothing received is dropped** by the second reading any more, except noise: it corrects. A word still arriving is not touched until it is complete. Letters that vanish from the screen at usual signals: 2 to 4 % instead of 4 to 6 %. In 384 simulated contacts not used for tuning, call signs shown right and then split or changed: 19 instead of 28 (`HIGH`), 17 instead of 30 (`MID`), 10 instead of 34 (`LOW`), of some 2,600; right words and right call signs are 0.3 to 1.8 points more. The price: on very weak signals `MID` and `LOW` show more junk (some 45 % of the words instead of 31 %); `HIGH` stays cleaner.
 - **A call sign received before is protected:** neither the lists nor the second reading change it any more, and its pieces are joined. A new one is no longer cut by a word of the lists (`E73T DX`) where the pause is even.
 - **The correction runs in the background** with a lower priority. Live letters, display and touch go first.
-
-The files on the card are the same as for `t10`.
 
 ### New in CWL6.8.8t10
 Against `t9`:
@@ -435,22 +435,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.8t11.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.8t12.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.8t11.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card. For the Wi-Fi functions also `sdcard/IC-705/NET.TXT`, with your name and password filled in, and for the LUF at night `sdcard/IC-705/LUF.TXT`.
+2. Copy `705E140CWL6.8.8t12.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card. For the Wi-Fi functions also `sdcard/IC-705/NET.TXT`, with your name and password filled in, and for the LUF at night `sdcard/IC-705/LUF.TXT`.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8t11.dat`.
-5. The start screen shows `A CWL6.8.8t11` or `B CWL6.8.8t11`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8t12.dat`.
+5. The start screen shows `A CWL6.8.8t12` or `B CWL6.8.8t12`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.8t11.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.8t12.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS
