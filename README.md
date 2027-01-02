@@ -8,19 +8,23 @@ THE PATCHES AND ANY RESULTING MODIFIED FIRMWARE ARE PROVIDED "AS IS", WITHOUT WA
 
 ## NEW FEATURES ADDED BY MY PATCHES:
 
-The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t10** (a test version) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
+The IC-705 gets a CW decoder that reads the contact for you: it fills in call sign, name, QTH and reports, corrects the text while it arrives, and answers with a touch. Current version: **CWL6.8.8t11** (a test version) for the **E140** radios (Europe/USA), built on Icom firmware **1.40**. It does not fit the Japanese version (J140).
 
 ![Band page with the 60 m tile, and the CW decoder](docs/screens.png)
 
 *Pictures from an emulator.*
 
-### In the source, not yet in a build (after `t10`)
-- **Nothing received is dropped** by the second reading any more, except noise: it corrects. A word still arriving is not touched until it is complete.
+### New in CWL6.8.8t11
+Tested in a simulator and an emulator, not yet on a radio; keep a version you trust in the other slot. Against `t10` only the correction of the received text (`AIF+AC`) has changed:
+
+- **Nothing received is dropped** by the second reading any more, except noise: it corrects. A word still arriving is not touched until it is complete. Letters that vanish from the screen at usual signals: 2 to 4 % instead of 4 to 6 %. In 384 simulated contacts not used for tuning, call signs shown right and then split or changed: 19 instead of 28 (`HIGH`), 17 instead of 30 (`MID`), 10 instead of 34 (`LOW`), of some 2,600; right words and right call signs are 0.3 to 1.8 points more. The price: on very weak signals `MID` and `LOW` show more junk (some 45 % of the words instead of 31 %); `HIGH` stays cleaner.
 - **A call sign received before is protected:** neither the lists nor the second reading change it any more, and its pieces are joined. A new one is no longer cut by a word of the lists (`E73T DX`) where the pause is even.
 - **The correction runs in the background** with a lower priority. Live letters, display and touch go first.
 
+The files on the card are the same as for `t10`.
+
 ### New in CWL6.8.8t10
-Tested in a simulator and an emulator, not yet on a radio; keep a version you trust in the other slot. Against `t9`:
+Against `t9`:
 
 - **Second reading:** the threshold follows fast fading, static is limited, and a heavy hand (long dots) is read. The pause between words is fitted to the sender. The word lists overrule less of what was heard. [Measured](#rules-that-protect-text-already-read): 93 % of the words right instead of 71 % in `t9`, in simulated signals.
 - **Call signs** shown right hardly ever change any more; a dot lost in a fade comes back (`SP6MQO`, not `I6MQO`).
@@ -382,7 +386,7 @@ finish(marks, now):
 | `MID` | only into a word of the lists (up to three letters: heard so) or into a call or name the reader has read itself (read just once: not over what was heard as a call sign), the rest stays as heard | 1.5 s | 1.0 % | 93 % | 85 % |
 | `LOW` | never, they only part words | 3 s (2.25 s in a pause) | 1.2 % | 91 % | 80 % |
 
-Measured after `t10` with rules 6 to 8 on 576 simulated transmissions (three speeds, noise, uneven keying, half of them with fading). Everything that stood on the screen counts, the letters shown live too; most of the call signs taken off are only glued to the next letter for a moment. Counted the same way, `t10` took off 2.1 % (`HIGH`), 1.3 % (`MID`) and 1.7 % (`LOW`). `HIGH` in `t9` got 71 % of the words and 59 % of the call signs right. In whole simulated contacts of two stations on the same tone the second reading now takes away about a quarter to two fifths fewer letters without putting others in their place. The price: in very weak signals `MID` and `LOW` show more rubbish, because what was heard stays.
+Measured in `t11` on 576 simulated transmissions (three speeds, noise, uneven keying, half of them with fading). Everything that stood on the screen counts, the letters shown live too; most of the call signs taken off are only glued to the next letter for a moment. Counted the same way, `t10` took off 2.1 % (`HIGH`), 1.3 % (`MID`) and 1.7 % (`LOW`). `HIGH` in `t9` got 71 % of the words and 59 % of the call signs right. In whole simulated contacts of two stations on the same tone the second reading now takes away about a quarter to two fifths fewer letters without putting others in their place. The price: in very weak signals `MID` and `LOW` show more rubbish, because what was heard stays.
 
 **A call sign as heard is not overruled by a guess.** A call that the reader has read only once takes the place of a heard call sign in `HIGH` only if it is made of the same marks and reads no dot, dash or pause clearly against its length: a dot is then at most 2.5 dots long, a dash at least 1.5. Without this rule 37 heard calls were repaired and 24 spoilt (`SP9SOY` became `SP9NOY` by joining two dots into a dash); with it 36 are repaired and none spoilt (counted on the 576 transmissions when the rule was made, before the new threshold).
 
@@ -410,22 +414,22 @@ There is no ready `.dat` here, because it would contain Icom's firmware. You mak
 python3 patch/ic705_cw_patch.py 705E140.dat 705E140V1-10-0.dat
 ```
 
-The result is `705E140CWL6.8.8t10.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
+The result is `705E140CWL6.8.8t11.dat`. The script checks all files and writes nothing if a checksum is wrong. Do not pass the finished file on.
 
 ## INSTALLATION
 **Risk:** a failed update can leave the radio unable to start and in need of service.
 
 1. Save your settings (`SET > SD Card > Save Setting`) and copy the card to a computer.
-2. Copy `705E140CWL6.8.8t10.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card. For the Wi-Fi functions also `sdcard/IC-705/NET.TXT`, with your name and password filled in, and for the LUF at night `sdcard/IC-705/LUF.TXT`.
+2. Copy `705E140CWL6.8.8t11.dat` and the folder `sdcard/IC-705/CWDICT` into the folder `IC-705` on the card. For the Wi-Fi functions also `sdcard/IC-705/NET.TXT`, with your name and password filled in, and for the LUF at night `sdcard/IC-705/LUF.TXT`.
 3. **Switch off GPS, WLAN, Bluetooth, APRS and weather.** An update has hung with them on. Connect a power supply.
-4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8t10.dat`.
-5. The start screen shows `A CWL6.8.8t10` or `B CWL6.8.8t10`.
+4. `MENU > SET > SD Card > Firmware Update`, choose `705E140CWL6.8.8t11.dat`.
+5. The start screen shows `A CWL6.8.8t11` or `B CWL6.8.8t11`.
 
 The radio holds two firmware versions. An update overwrites the slot that is *not* running. To start the other one, switch the radio off, then hold `POWER` for a few seconds while switching on. After an interrupted update start normally and do not change the slot.
 
 ## SOURCES
 - `src/` - C and assembler sources
-- `build/build.py` - compiles them into `patch/cwl6.8.8t10.patch`
+- `build/build.py` - compiles them into `patch/cwl6.8.8t11.patch`
 - `patch/` - the patch and the script that applies it
 
 ## CREDITS
