@@ -887,15 +887,15 @@ static __attribute__((noinline)) void netui_poll(uint32_t now) {
     if (up && !n->up) n->next = n->muf_next = now+2000;         // just connected: SFI, K and LUF - MUF at once
     n->up = up;
     if (n->running || U8(0x20380172)-3u >= 2) return;
-    unsigned job = n->wanted ? NET_QRZ : now <= NET_FIRST ? 0 : (int32_t)(now-n->next) >= 0 ? NET_SUN
+    unsigned job = n->wanted ? NET_QRZ : rxlog->ask && !rxlog->wrote ? NET_LOG : now <= NET_FIRST ? 0 : (int32_t)(now-n->next) >= 0 ? NET_SUN
         : (int32_t)(now-n->muf_next) >= 0 ? NET_MUF : 0;
     if (!job) return;
-    if (!up) {
+    if (!up && job != NET_LOG) {
         if (job == NET_QRZ) { n->qrz_rc = NET_NO_WIFI; n->wanted = 0; request_refresh(); }
         return;
     }
     n->thread[0] = (uint32_t)(uintptr_t)cw_net_entry;
-    n->thread[1] = 0xe8;                        // as the decoder's own thread
+    n->thread[1] = job == NET_LOG ? RANK_BACKGROUND : RANK_LIVE;
     n->thread[2] = 1;
     n->thread[3] = 4096;
     n->running = job;

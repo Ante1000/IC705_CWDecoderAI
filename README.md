@@ -252,7 +252,7 @@ B: SP0XYZ DE F5VTS UR RST 579 (579) NAME PETER (PETER) K
 TX: F5VTS DE SP0XYZ R R
 ```
 
-`A:` are the letters as first received, `B:` the same stretch as the RX window finally showed it, with the correction (`AIF` or `AIF+AC`) and the `AI CORR` level in use. In brackets: a value that went into a field. With `NO AI` there is only `A:`. Text is written once it can no longer change, after about 6 s of silence, when the decoder is closed or when `SD LOG` is switched off.
+`A:` are the letters as first received, `B:` the same stretch as the RX window finally showed it, with the correction (`AIF` or `AIF+AC`) and the `AI CORR` level in use. In brackets: a value that went into a field. With `NO AI` there is only `A:`. Text is written once it can no longer change, after about 6 s of silence, when the decoder is closed or when `SD LOG` is switched off. A thread of its own with a low priority writes it, so a slow card does not hold up reception. Without a card about 1000 characters wait.
 
 ### Contact log on the SD card
 Finished contacts go to `IC-705/CWLOG.ADI`, an ADIF file for logging programs: frequency, call, mode, name, date and time of beginning and end (UTC), QTH, reports, locator, band and your own call. Header, field names and their order are those of **fldigi**, which can open the file or add it to its own log (logbook window, `ADIF > Merge...`).

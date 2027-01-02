@@ -45,6 +45,11 @@ void cw_cd_log(void) {
 void cw_net_thread(void) {
     NetState *n = netstate;
     unsigned job = n->running;
+    if (job == NET_LOG) {                       // nothing on the screen depends on it
+        cw_log_write();
+        n->running = 0;
+        return;
+    }
     if (job == NET_SUN) {
         Solar got;
         int rc = solar_fetch(&radio_port, &got);

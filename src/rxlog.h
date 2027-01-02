@@ -3,11 +3,13 @@
 // A word goes into B when it can no longer be corrected; a value put into a field follows it in brackets.
 // With NO AI there is only A. The line ends when either is PAIR_WIDE long, and at a pause, a new station or TX.
 // SD LOG of the Settings switches it; it lies in the room that Log and Pair share before CONTACT_AT.
-enum { LOG_LAST = 2, LOG_BUF = 1100, LOG_FIELDS = 5, LOG_IDLE = 6000, LOG_PAUSE = 1500, LOG_SAME = 2000,
+enum { LOG_LAST = 2, LOG_WRITTEN = 1, LOG_FAILED, LOG_BUF = 1100, LOG_FIELDS = 5, LOG_IDLE = 6000, LOG_PAUSE = 1500, LOG_SAME = 2000,
        RAW = 192, RAW_MANY = 160, PAIR_WIDE = 60, PAIR_A = PAIR_WIDE+RAW+4, PAIR_B = PAIR_WIDE+LINE_OUT+80 };
 typedef struct {
     uint32_t retry_at, sum, same_at;        // sum: of the words that have been read; same_at: when it last changed
     uint16_t n, done;                       // done: words of the window that are in the file already
+    volatile uint16_t ask;                  // characters handed to the thread that writes the file; 0: none
+    volatile uint8_t wrote;                 // its answer
     uint8_t failed, whole;                  // whole: the letters after the read words are in the file too
     char path[32], said[LOG_FIELDS][CWQ_QTH+1];
     Cwq q;
@@ -113,12 +115,30 @@ static void log_sent(void) {
     log_put("TX: ", 4); log_put(e->tx, e->tx_log); log_put("\r\n", 2);
     e->tx_log = 0;
 }
+// The card may be slow. A thread of its own writes the file (job NET_LOG of netui.c), behind everything else: sound, live
+// letters and display never wait for it. It gets the first ask characters of buf[]; the worker only adds behind them.
 static void log_store(void) {
     Log *g = rxlog;
-    uint32_t now = U32(0x20381e08);
-    unsigned got = 0;
-    int fd, ok;
-    if (!g->n || U8(0x20380172)-3u >= 2 || (g->failed && now-g->retry_at < 5000)) return;
+    if (!g->n || g->ask || U8(0x20380172)-3u >= 2 || (g->failed && U32(0x20381e08)-g->retry_at < 5000)) return;
+    g->ask = g->n;
+}
+// Worker: what the thread has written goes out of buf[].
+static void log_written(void) {
+    Log *g = rxlog;
+    if (!g->wrote) return;
+    g->failed = g->wrote == LOG_FAILED;
+    if (g->failed) g->retry_at = U32(0x20381e08);
+    else {
+        g->n -= g->ask;
+        for (unsigned i = 0; i < g->n; ++i) g->buf[i] = g->buf[i+g->ask];
+    }
+    g->wrote = g->ask = 0;
+}
+// The thread.
+void cw_log_write(void) {
+    Log *g = rxlog;
+    unsigned got = 0, bad = 1;
+    int fd;
     if (!g->path[0]) {                      // The radio's clock, in BCD.
         char *p = put(g->path, "C:\\IC-705\\RX_");
         for (unsigned i = 4; i < 7; ++i) {
@@ -127,13 +147,12 @@ static void log_store(void) {
         }
         put(p, ".txt");
     }
-    g->failed = 1;
-    g->retry_at = now;
-    if (((int (*)(const char *, unsigned, int *))0x2023ffac)(g->path, 0x202, &fd)) return;  // existing or new, nothing erased
-    ok = !((int (*)(int, int, unsigned, unsigned *))0x20240048)(fd, 0, 2, &got)
-         && !((int (*)(int, void *, unsigned, unsigned *))0x2023fffc)(fd, g->buf, g->n, &got);
-    ((int (*)(int))0x2023ffc8)(fd);
-    if (ok) g->n = g->failed = 0;
+    if (!((int (*)(const char *, unsigned, int *))0x2023ffac)(g->path, 0x202, &fd)) {    // existing or new, nothing erased
+        bad = ((int (*)(int, int, unsigned, unsigned *))0x20240048)(fd, 0, 2, &got)
+            || ((int (*)(int, void *, unsigned, unsigned *))0x2023fffc)(fd, g->buf, g->ask, &got);
+        ((int (*)(int))0x2023ffc8)(fd);
+    }
+    g->wrote = bad ? LOG_FAILED : LOG_WRITTEN;
 }
 
 // Worker. closing: the panel has been left.
@@ -143,6 +162,7 @@ static void log_poll(void) {
     uint32_t quiet = U32(0x20381e08)-l->at;
     int closing = e->log_close | (e->sd_log == LOG_LAST);
     e->log_close = 0;       // once for each time the panel is left
+    log_written();
     if (!e->sd_log) {                       // switched off: what is ready still goes to the card
         rxpair->n = rxpair->a = rxpair->b = e->tx_log = 0;
         log_store();
