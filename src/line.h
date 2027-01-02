@@ -154,6 +154,26 @@ static int line_proved(const Line *l, const char *w) {
     }
     return 0;
 }
+// A new call that the first reading has as one word, parted here at pauses no longer than the others in it.
+static int line_even(const Line *l, const Lm *m, const char *w, unsigned t, unsigned e) {
+    const Marks *o = &l->one;
+    unsigned from = m->token[t].mark, to = e < m->tokens ? m->token[e].mark : m->n, in = 0, low = 255, high = 0, next = t+1, x, k;
+    if (!l->pair || !cwq_is_call(w)) return 0;
+    for (x = from+1; x < to; ++x) if (m->beat[x].ch) {
+        unsigned gap = m->beat[x-1].gap;
+        if (gap < low) low = gap;
+        if (next < e && m->token[next].mark == x) { ++next; if (gap > high) high = gap; }
+        else if (gap > in) in = gap;
+    }
+    if (next != e || (20*high > 23*in && (e-t < 4 || 2*high > 3*low))) return 0;
+    for (k = 0; k < l->first && before(o->at[k]+40, l->two.at[from]); ++k) {}
+    for (; k < l->first && before(o->at[k], l->two.at[from]+40); ++k) if (!k || (o->b[k].ch & BLANK)) {
+        const char *c = w;
+        for (x = k; x < l->first && (x == k || !(o->b[x].ch & BLANK)); ++x) if (o->b[x].ch && *c++ != (char)(o->b[x].ch & ~BLANK)) break;
+        if ((x == l->first || (x > k && (o->b[x].ch & BLANK))) && !*c && c-w > 2) return 1;
+    }
+    return 0;
+}
 // The pieces of a proved call are one word: the lists, or an uneven pause, have parted it.
 static unsigned line_join(const Line *l, Lm *m) {
     for (unsigned t = 0; t+1 < m->tokens; ++t) {
@@ -163,7 +183,7 @@ static unsigned line_join(const Line *l, Lm *m) {
             for (i = 0; i < m->token[e].len; ++i) w[n++] = m->out[m->token[e].at+i];
             w[n] = 0;
             cut = e++ - t;
-            if (!line_proved(l, w)) continue;
+            if (!line_proved(l, w) && !(cut && line_even(l, m, w, t, e))) continue;
             if (!cut) break;
             for (i = 0; i < n; ++i) m->out[at+i] = w[i];
             for (i = at+n; i+cut < m->outs; ++i) m->out[i] = m->out[i+cut];

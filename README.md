@@ -16,7 +16,7 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 
 ### In the source, not yet in a build (after `t10`)
 - **Nothing received is dropped** by the second reading any more, except noise: it corrects. A word still arriving is not touched until it is complete.
-- **A call sign received before is protected:** neither the lists nor the second reading change it any more, and its pieces are joined.
+- **A call sign received before is protected:** neither the lists nor the second reading change it any more, and its pieces are joined. A new one is no longer cut by a word of the lists (`E73T DX`) where the pause is even.
 - **The correction runs in the background** with a lower priority. Live letters, display and touch go first.
 
 ### New in CWL6.8.8t10
@@ -362,6 +362,7 @@ For whoever wants the same behaviour in another program, for example the CW add-
 | 6 | **Correct, but lose nothing.** What was received means something, even if the decoder does not know it. The second reading may read a sound otherwise. Where it has nothing at all, the letters of the first reading stay, unless they are noise: words made of `E`, `T`, `I` and `M`. `HIGH` keeps only what makes sense there: call signs, words of the lists, `K`, `R`, `BK`, `73`. Nothing is put back inside a word that the second reading hears without a pause. | 0.2 s after the letter |
 | 7 | **Leave the unfinished word alone.** The word that is still arriving is shown as the first reading has it, pauses included, and is corrected when it is complete. | |
 | 8 | **A proved call stays.** A call sign read before, in text that is final, and heard again is right: no list and no later reading changes it, and its pieces (`EA 7 XLJ`) are joined. A new call stays if the second reading has no call there; if it has another one, that is taken. Counted on 288 simulated contacts where the two differ: proved 26 : 0 for the first reading, new against no call 7 : 0, new against another call 3 : 95. | |
+| | **A new call is not cut at an even pause.** When the first reading has the whole call as one word (`E73TDX`) and a word of the lists (`DX`) or a wide hand parts it, the pieces are joined, but only if the pause at the cut is about as long as the longest other pause in the call. Joining always would be wrong: on 480 contacts 10 such cuts were errors and 33 were right (`IC705 PWR`, `K4UH SK`). | at most 1.15 times; a call broken into 4 pieces or more: the longest pause at most 1.5 times the shortest |
 | 9 | **The live letters go first.** The correction runs in the background, below most of the radio's own threads. When more than 0.4 s of sound is waiting, it is put off and the live reading catches up. | the sound buffer holds 1.5 s |
 
 ```
