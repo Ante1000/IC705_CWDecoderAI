@@ -63,6 +63,13 @@ static unsigned cw_pitch(void) {  // SET > CW PITCH is 300-900 Hz
     return hz-300 > 600 ? 600 : hz;
 }
 
+// Icom's filter goes with the width: FIL1 usual, FIL2 medium, FIL3 Narrow. It is for the ear, the decoder has its own.
+static void width_fil(void) {
+    unsigned to = ext->narrow ? 2 : ext->medium, now = U8(VFO_HZ+4);
+    if (now >> 5 == 1 && (now & 15) != to)              // CW and CW-R only: the mode may have been left already
+        ((void (*)(unsigned, unsigned))0x20072468)(to, U8(0x203e84c0)>>3 & 1);
+}
+
 static void narrow_on(Session *s) {
     Ext *e = ext;
     unsigned tone = tone_now(s), pitch = cw_pitch();
@@ -77,7 +84,8 @@ static void narrow_on(Session *s) {
         e->narrow_from = U32(VFO_HZ);
         set_hz(e->narrow_from + (higher ? pitch-tone : tone-pitch));
     }
-    decoder_setting(s, FILTER_FIX, pitch);      // the radio's own filter stays: tap.c narrows what is decoded
+    decoder_setting(s, FILTER_FIX, pitch);
+    width_fil();
 }
 
 static void narrow_off(Session *s) {
@@ -85,6 +93,19 @@ static void narrow_off(Session *s) {
     if (!e->narrow) return;
     e->narrow = 0;
     decoder_setting(s, e->narrow_mode, e->narrow_hz);
+    width_fil();
+}
+
+// The audio spectrum held for 1 s: the usual band (250-1250 Hz) or the medium one; Auto, Wide and a fixed tone stay.
+enum { MED_LOW = 500, MED_HIGH = 900 };
+static void medium_toggle(Session *s) {
+    unsigned hz = s->filter_mode == FILTER_AUTO ? s->tracked_hz : s->filter_mode == FILTER_FIX ? s->fix_hz : 0;
+    ext->medium ^= 1;
+    if (ext->medium && hz && hz-MED_LOW > MED_HIGH-MED_LOW) {       // that station is outside now: Auto looks anew
+        decoder_setting(s, FILTER_WIDE, 0);
+        decoder_setting(s, FILTER_AUTO, 0);
+    }
+    width_fil();
 }
 
 // Out of Narrow if it is on, and to Auto in any case.
@@ -278,8 +299,9 @@ static void knob_to_sql(void) {
     if (U8(0x203e8503) || !offset_on(U8(0x203e84c0)>>3 & 1)) knob_set(KNOB_SQL);
 }
 
-// MULTI held goes round: kHz, NR level, NB level, FIL, SQL. With RIT or dTX Icom's own stays: the offset is cleared.
-// Any other function assigned to the knob is taken back, as Icom does.
+// MULTI held goes round: NR level, NB level, FIL, SQL. KNOB_KHZ 1 brings back kHz after SQL. With RIT or dTX on, Icom's
+// own stays: SQL gives the knob back to the offset, which is then cleared. Any other function assigned is taken back.
+enum { KNOB_KHZ = 0 };
 unsigned cw_knob_held(void) {
     unsigned side = U8(0x203e84c0)>>3 & 1, to = 0;
     if (U8(0x203e8503)) {
@@ -287,6 +309,7 @@ unsigned cw_knob_held(void) {
         if (now == KNOB_NR) to = KNOB_NB;
         else if (now == KNOB_NB && cw_state_anchor && filter_fits()) to = KNOB_NOTCH;
         else if (now == KNOB_NB || now == KNOB_NOTCH) to = KNOB_SQL;
+        else if (now == KNOB_SQL && !KNOB_KHZ && !offset_on(side)) to = KNOB_NR;
     } else if (!offset_on(side))
         to = KNOB_NR;
     if (!to) return ((unsigned (*)(void))0x2008313c)();
@@ -398,7 +421,10 @@ unsigned cw_call_held(void) {
     if (U8(VFO_HZ+4) != 0x20) cat(0x2001dbd0, cw, 2);
     small_scope();
     scope_edge();
-    if (cw_state_anchor) width_auto(session);
+    if (cw_state_anchor) {
+        ext->medium = 0;
+        width_auto(session);
+    }
     if (cw_state_anchor) ext->want_open = 3;
     return 4;
 }

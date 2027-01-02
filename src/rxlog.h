@@ -2,10 +2,9 @@
 // A: the letters as the first reading gave them; B: the same stretch of time as the RX window finally showed it.
 // A word goes into B when it can no longer be corrected; a value put into a field follows it in brackets.
 // With NO AI there is only A. The line ends when either is PAIR_WIDE long, and at a pause, a new station or TX.
-// Switched off to save memory: 1 brings the file back.
-enum { CW_RXLOG = 0 };
-enum { LOG_BUF = 2800, LOG_FIELDS = 5, LOG_IDLE = 6000, LOG_PAUSE = 1500, LOG_SAME = 2000,
-       PAIR_AT = 0x2de00, RAW = 256, RAW_MANY = 160, PAIR_WIDE = 60, PAIR_A = PAIR_WIDE+RAW+4, PAIR_B = PAIR_WIDE+LINE_OUT+80 };
+// SD LOG of the Settings switches it; it lies in the room that Log and Pair share before CONTACT_AT.
+enum { LOG_LAST = 2, LOG_BUF = 1100, LOG_FIELDS = 5, LOG_IDLE = 6000, LOG_PAUSE = 1500, LOG_SAME = 2000,
+       RAW = 192, RAW_MANY = 160, PAIR_WIDE = 60, PAIR_A = PAIR_WIDE+RAW+4, PAIR_B = PAIR_WIDE+LINE_OUT+80 };
 typedef struct {
     uint32_t retry_at, sum, same_at;        // sum: of the words that have been read; same_at: when it last changed
     uint16_t n, done;                       // done: words of the window that are in the file already
@@ -16,15 +15,15 @@ typedef struct {
 } Log;
 #include "rtccal.h"
 #define rxlog ((Log *)(STATE_BASE+LOG_AT))
-_Static_assert(LOG_AT+sizeof(Log) <= CONTACT_AT, "log");
 typedef struct {
     uint16_t n, a, b;                       // letters in raw[], line_a[] and line_b[]
     uint8_t fixed;                          // the pair has corrected text
     uint32_t at[RAW];                       // when the letter began, 5 ms
     char raw[RAW], line_a[PAIR_A], line_b[PAIR_B];
 } Pair;
-#define rxpair ((Pair *)(STATE_BASE+PAIR_AT))
-_Static_assert(PAIR_AT+sizeof(Pair) <= RTC_AT && RTC_AT+sizeof(RtcCal) <= FILTER_AT && FILTER_AT+sizeof(FixedFilter) <= STATE_SIZE, "allocation of STATE_SIZE in bridge.s");
+#define rxpair ((Pair *)(STATE_BASE+LOG_AT+sizeof(Log)))
+_Static_assert(LOG_AT+sizeof(Log)+sizeof(Pair) <= CONTACT_AT, "log");
+_Static_assert(RTC_AT+sizeof(RtcCal) <= FILTER_AT && FILTER_AT+sizeof(FixedFilter) <= STATE_SIZE, "allocation of STATE_SIZE in bridge.s");
 
 static void log_put(const char *s, unsigned n) {
     Log *g = rxlog;
@@ -33,7 +32,7 @@ static void log_put(const char *s, unsigned n) {
 // From the decoder.
 static void log_raw(char c, uint32_t at) {
     Pair *p = rxpair;
-    if (!CW_RXLOG) return;
+    if (!ext->sd_log) return;
     if (p->n < RAW) { p->at[p->n] = at; p->raw[p->n++] = c; }
 }
 static void pair_char(char *line, uint16_t *n, unsigned size, char c) {
@@ -48,7 +47,7 @@ static void log_char(char c) { pair_char(rxpair->line_b, &rxpair->b, PAIR_B, c);
 static void log_text(const char *s) { while (*s) log_char(*s++); }
 static void log_line(void) {
     Pair *p = rxpair;
-    if (!CW_RXLOG || (!p->a && !p->b)) return;     // off: its memory is the IF demodulator's
+    if (!p->a && !p->b) return;
     if (p->a && p->line_a[p->a-1] == ' ') --p->a;
     if (p->b && p->line_b[p->b-1] == ' ') --p->b;
     if (rxlog->n+p->a+p->b+10u <= LOG_BUF) {
@@ -77,7 +76,7 @@ static void log_final(Line *l, unsigned n, int gone, uint32_t to) {
     Pair *p = rxpair;
     Log *g = rxlog;
     unsigned word = 0, i = 0;
-    if (!CW_RXLOG) return;
+    if (!ext->sd_log) return;
     g->q = l->base;
     while (i < n) {
         if (l->shown[i] == ' ') { ++i; continue; }
@@ -102,7 +101,7 @@ static void log_final(Line *l, unsigned n, int gone, uint32_t to) {
 static void log_forget(void) { for (unsigned i = 0; i < LOG_FIELDS; ++i) rxlog->said[i][0] = 0; }
 
 static void log_all(unsigned n) {
-    if (!CW_RXLOG) return;
+    if (!ext->sd_log) return;
     rxlog->whole = n == window->shown_n && window->tail;
     log_final(window, n, 0, window->sec.now+1);
     log_line();
@@ -110,7 +109,6 @@ static void log_all(unsigned n) {
 // Our own transmission, as far as it was sent.
 static void log_sent(void) {
     Ext *e = ext;
-    if (!CW_RXLOG) { e->tx_log = 0; return; }
     log_all(window->shown_n);
     log_put("TX: ", 4); log_put(e->tx, e->tx_log); log_put("\r\n", 2);
     e->tx_log = 0;
@@ -120,7 +118,6 @@ static void log_store(void) {
     uint32_t now = U32(0x20381e08);
     unsigned got = 0;
     int fd, ok;
-    if (!CW_RXLOG) return;
     if (!g->n || U8(0x20380172)-3u >= 2 || (g->failed && now-g->retry_at < 5000)) return;
     if (!g->path[0]) {                      // The radio's clock, in BCD.
         char *p = put(g->path, "C:\\IC-705\\RX_");
@@ -144,9 +141,13 @@ static void log_poll(void) {
     Ext *e = ext;
     Line *l = window;
     uint32_t quiet = U32(0x20381e08)-l->at;
-    int closing = e->log_close;
+    int closing = e->log_close | (e->sd_log == LOG_LAST);
     e->log_close = 0;       // once for each time the panel is left
-    if (!CW_RXLOG) { e->tx_log = 0; return; }
+    if (!e->sd_log) {                       // switched off: what is ready still goes to the card
+        rxpair->n = rxpair->a = rxpair->b = e->tx_log = 0;
+        log_store();
+        return;
+    }
     // The letters after the read words are those of the first reading: they may still change.
     unsigned read = l->pair && !closing ? l->shown_n > l->tail ? l->shown_n-l->tail : 0 : l->shown_n, words = 0;
     uint32_t sum = 0;
@@ -164,4 +165,5 @@ static void log_poll(void) {
          !(l->partial && l->level && session->active && l->revision == rx_text->revision)))
         log_all(read);
     if (closing || quiet > LOG_PAUSE || rxlog->n > LOG_BUF*3/4) log_store();
+    if (e->sd_log == LOG_LAST) e->sd_log = 0;
 }

@@ -12,7 +12,7 @@ typedef struct {
     volatile uint8_t set;                       // Icom's code has just set the clock from GPS, or found it right
     uint8_t state, ours, before, known, seen, show, pending, right, read;  // right: set from GPS since power-on, or less than 12 h before it; read: that was looked up
 } GpsTime;
-_Static_assert(GPS_AT+sizeof(GpsTime) <= PAIR_AT, "allocation of STATE_SIZE in bridge.s");
+_Static_assert(GPS_AT+sizeof(GpsTime) <= 0x2de00, "allocation of STATE_SIZE in bridge.s");
 #define gps ((GpsTime *)(STATE_BASE+GPS_AT))
 
 #include "rtccal.h"

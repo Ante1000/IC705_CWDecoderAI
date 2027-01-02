@@ -4,16 +4,16 @@
 // Measured on the radio: a station heard at CW PITCH-d Hz (CW, side LSB) stands at 12000+d Hz. Demodulated here, with
 // a band of 250 to 1250 Hz of our own: down by 12000 Hz (a quarter of the sample rate), to 8000 samples a second, down
 // to the middle of the band as two channels, one low pass each, and up again. In Narrow the middle is the CW PITCH and
-// three running means make the band about 200 Hz. Icom's audio blocks still arrive and set the pace. Integers.
+// three running means make the band about 200 Hz; the medium band is 500 to 900 Hz. Icom's audio blocks still arrive and set the pace. Integers.
 #include <stdint.h>
 #ifndef RADIO8
 #define RADIO8(a) (*(volatile uint8_t *)(a))
 #endif
 extern const uintptr_t cw_state_anchor;
-enum { TAP_AT = 0x2de00, RING = 8, TAPS1 = 36, TAPS2 = 95, HISTORY = 128, MIDDLE = 750,
-       BOX = 29 };  // TAP_AT: the place of the card file of received text, switched off. BOX: samples of one running mean
+enum { TAP_AT = 0x2de00, RING = 8, TAPS1 = 36, TAPS2 = 95, HISTORY = 128, MIDDLE = 750, MIDDLE_MED = 700,
+       BOX = 29 };  // BOX: samples of one running mean
 typedef struct {
-    volatile uint8_t head, tail, narrow;
+    volatile uint8_t head, tail, width;                 // width: 0 usual, 1 Narrow, 2 medium
     uint8_t at, pos;
     uint32_t down, up;                                  // phases, 2^32 a turn
     int16_t first[2][2*TAPS1];                          // the last block and this one, after the quarter turns
@@ -26,7 +26,7 @@ _Static_assert(TAP_AT+sizeof(Tap) <= 0x2e700, "before the clock correction");
 #define tap ((Tap *)(cw_state_anchor+TAP_AT))
 
 // The tables lie in tapdata.c, in the room of Icom's keyer.
-extern const int16_t cw_if_first[TAPS1], cw_if_second[TAPS2], cw_if_sine[256];
+extern const int16_t cw_if_first[TAPS1], cw_if_second[TAPS2/2+1], cw_if_medium[TAPS2/2+1], cw_if_sine[256];
 
 static int clamp(int y) { return y > 32767 ? 32767 : y < -32767 ? -32767 : y; }
 
@@ -42,8 +42,9 @@ void cw_wl_feed(const int32_t *block) {                 // interrupt: 36 frames 
     if (!cw_radio(&lsb)) return;
     unsigned pitch = RADIO8(0x203eb127) | RADIO8(0x203eb128) << 8;
     if (pitch-300 > 600) pitch = 600;
-    const unsigned narrow = t->narrow;
-    const int middle = narrow ? (int)pitch : MIDDLE;                    // of the band, as heard
+    const unsigned narrow = t->width == 1, medium = t->width == 2;
+    const int16_t *const taps = medium ? cw_if_medium : cw_if_second;
+    const int middle = narrow ? (int)pitch : medium ? MIDDLE_MED : MIDDLE;      // of the band, as heard
     const int centre = lsb ? (int)pitch-middle : middle-(int)pitch;     // the same from the dial
     for (unsigned i = 0; i < TAPS1; ++i) {              // 36 samples are nine turns of 12000 Hz
         const int x = block[2*i+1] >> 16;
@@ -65,9 +66,12 @@ void cw_wl_feed(const int32_t *block) {                 // interrupt: 36 frames 
         t->second[0][at] = clamp((i0*c+q0*s) >> 14);
         t->second[1][at] = clamp((q0*c-i0*s) >> 14);
         int32_t low[2] = { 0, 0 };
-        for (unsigned k = 0; k < TAPS2; ++k)
-            for (unsigned side = 0; side < 2; ++side)
-                low[side] += cw_if_second[k]*t->second[side][(at-k) & (HISTORY-1)];
+        for (unsigned k = 0; k <= TAPS2/2; ++k)             // symmetric: a pair at a time, the middle one alone
+            for (unsigned side = 0; side < 2; ++side) {
+                const int16_t *x = t->second[side];
+                const int pair = x[(at-k) & (HISTORY-1)]+(k < TAPS2/2 ? x[(at-(TAPS2-1)+k) & (HISTORY-1)] : 0);
+                low[side] += taps[k]*pair;
+            }
         int half[2] = { low[0] >> 14, low[1] >> 14 };
         if (narrow) {
             for (unsigned side = 0; side < 2; ++side) {
@@ -90,11 +94,11 @@ void cw_wl_feed(const int32_t *block) {                 // interrupt: 36 frames 
 }
 
 // The six samples the decoder gets: of the IF in CW and CW-R, Icom's own block otherwise. Silence if the IF does not arrive.
-const int16_t *cw_wl_pick(const int16_t *block, unsigned narrow) {
+const int16_t *cw_wl_pick(const int16_t *block, unsigned width) {
     static const int16_t silence[6];
     Tap *t = tap;
     unsigned lsb;
-    t->narrow = narrow;
+    t->width = width;
     if (!cw_radio(&lsb)) return block;
     unsigned waiting = (uint8_t)(t->head-t->tail);
     if (!waiting) return silence;

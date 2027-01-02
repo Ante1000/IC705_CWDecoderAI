@@ -4,11 +4,11 @@
 #include "cwlists.h"
 enum { EXT_AT = 0x1400, LINE_AT = 0x1900, LISTS_AT = 0x1e800, CONTACT_AT = 0x2a700, LOG_END = 0x2aa00, FILTER_AT = 0x2e800, TEXTS_AT = 0x2eb00, STATE_SIZE = 0x2f400, PAGE_LOG = 1, PAGE_OWN, K_CALL = 1, K_CQ, K_RST, K_INFO, K_73, K_MORE, K_FNAME = 10, K_FQTH, K_MEM3, SEND_MS = 400, SLOT_CALL = 12, BUTTONS = 15, TEXT_MOST = 57, EDIT_TOP = 112, PICK_MS = 300, RFG_BANDS = 13, TX_MARK = 0x80,
        BTN_X = 289, BTN_Y = 170, BTN_DX = 47, BTN_DY = 35, BTN_W = 45, BTN_H = 33,
-       IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, IO_RTC = 9, IO_TRAP, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, SET_ROWS = 4, SET_ROW_H = 14, SET_PAD = 7, MY_LINES = 10, CW_KEY_SET = 156,
+       IO_LOAD = 1, IO_SAVE, IO_WORDS, IO_BUTTONS, IO_RTC = 9, IO_TRAP, EDIT_NAME = 1, EDIT_QTH, EDIT_LOG, EDIT_FIND, EDIT_F_CALL, EDIT_F_NAME, EDIT_F_QTH, EDIT_BTN, NAME_MAX = 12, QTH_MAX = 16, MY_ROWS = 5, SET_ROWS = 4, SET_ROW_H = 14, SET_PAD = 7, MY_LINES = 11, CW_KEY_SET = 156,
        GRID_X = 6, GRID_Y = 150, GRID_W = 36, GRID_H = 22, GRID_N = 13, GRID_ROWS = 4,
        SLOTS = 4, SLOT_MS = 500, METER_MOST = 32, IDLE_MS = 1500, OVER_MS = 2200 };
 #include "scan.h"
-// Ext is full: the judgement of SCAN has its own place, after Swr and before PAIR_AT of rxlog.h.
+// Ext is full: the judgement of SCAN has its own place, after Swr and before TAP_AT of tap.c.
 enum { SCAN_AT = 0x2dd90 };
 _Static_assert(SCAN_AT+sizeof(Scan) <= 0x2de00, "places in the state");
 #define night ((Scan *)(STATE_BASE+SCAN_AT))
@@ -47,6 +47,8 @@ typedef struct {
     uint8_t edge, on60;                     // EDGE of 2..6 MHz before 60 m, 1..4, 0: not on 60 m; on60: 60 m now
     uint32_t fn_tx_at;                      // TX of the FUNCTION screen was switched on
     uint8_t fn_tx;
+    uint8_t medium, sd_log;                 // BW: the medium band, 500-900 Hz; SD LOG of the Settings:
+                                            // 0 off, 1 on, LOG_LAST: just switched off, the last words are still to be written
     RxPage page;                            // main task scratch: keep it off that stack
 } Ext;
 typedef struct {

@@ -20,7 +20,7 @@ enum { TEXT = 128, QUEUE = 2048, QUEUE_AT = 0x23a00, LOG_AT = 0x29a00, TITLE_TOP
        TWIN_LEFT = 130, TWIN_TOP = 153, TWIN_RIGHT = 350, TWIN_BOTTOM = 239,
        FALL_INTERVAL_MS = 240, FALL_SPECTRA = 6 };
 enum { WLAN_ON = 0x203eaae2 };                   // Icom's setting WLAN ON/OFF (0x203eb18e is Connection Type)
-enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD, TOUCH_WIDE, TOUCH_QRZ };
+enum { TOUCH_IDLE, TOUCH_OTHER, TOUCH_HOLD, TOUCH_STOCK, TOUCH_SEND, TOUCH_BW, TOUCH_WORD, TOUCH_WIDE, TOUCH_QRZ, TOUCH_FALL };
 enum { MIN_LEVEL = 350 };
 enum { FILTER_WIDE, FILTER_AUTO, FILTER_FIX, TRACK_DELAY = 4 };
 enum { RGB_FFT = 0x5ae7ffff, RGB_TX = (int)0xffaa28ff, RGB_RX = 0x00dc00ff, RGB_SIGN = (int)0xffff00ff };
@@ -302,6 +302,7 @@ static int my_touch(unsigned col, unsigned y) {
         else if (e->row == 5) e->follow ^= 1;
         else if (e->row == 6) do e->rx_min = e->rx_min == sizeof rx_mins-1 ? 0 : e->rx_min+1; while (!rx_limits_fit());
         else if (e->row == 9) e->corr = e->corr == 2 ? 0 : e->corr+1;
+        else if (e->row == 10) e->sd_log = e->sd_log == 1 ? LOG_LAST : 1;
         else if (e->row == 8) {
             ((void (*)(unsigned))0x2008014c)(CW_KEY_SET);       // Icom's own list: key type, paddle, side tone ...
             return 1;
@@ -316,7 +317,7 @@ static int my_touch(unsigned col, unsigned y) {
 
 static void word_take(void);
 static void wake_worker(void);
-const int16_t *cw_wl_pick(const int16_t *block, unsigned narrow);     // tap.c
+const int16_t *cw_wl_pick(const int16_t *block, unsigned width);     // tap.c
 // A short touch on a field or a button: its content in the editor.
 static void open_editor(unsigned key) {
     Ext *e = ext;
@@ -514,6 +515,13 @@ unsigned cw_lab_touch(void) {
                 touch_done();
             }
         }
+        if (s->touch == TOUCH_FALL) {
+            unsigned hz = 300 + ((ext->pick_x-FALL_X)*95 + (FFT_W-1)/2)/(FFT_W-1)*10;
+            if (ext->medium) hz = hz < MED_LOW ? MED_LOW : hz > MED_HIGH ? MED_HIGH : hz;
+            if (ext->narrow) width_auto(s);
+            else decoder_setting(s, FILTER_FIX, hz);
+            touch_done();
+        }
         if (s->touch == TOUCH_SEND && ext->press && !ext->editing && hold_now()-ext->press_at < SEND_MS) {
             open_editor(ext->press);                                // a short touch
             touch_done();
@@ -573,6 +581,14 @@ unsigned cw_lab_touch(void) {
         } else if (hold_elapsed(s->hold_started)) {             // held for 1 s: Wi-Fi on or off
             s->touch = TOUCH_OTHER;
             wifi_toggle();
+            touch_done();
+        }
+    } else if (s->touch == TOUCH_FALL) {
+        if (x < FALL_X || x >= FALL_X+FFT_W || y < FALL_Y || y >= FALL_Y+FALL_H) {
+            s->touch = TOUCH_OTHER;
+        } else if (!ext->narrow && hold_elapsed(s->hold_started) && !ext->tx_on && !(U8(0x203809a1) & 0x30)) {
+            s->touch = TOUCH_OTHER;
+            medium_toggle(s);
             touch_done();
         }
     } else if (s->touch == TOUCH_BW || s->touch == TOUCH_WIDE) {
@@ -653,9 +669,10 @@ unsigned cw_lab_touch(void) {
             s->own_page = s->own_page == PAGE_OWN ? 0 : s->own_page+1;
             if (s->own_page == PAGE_LOG) browse_open();
         } else if (y >= FALL_Y && y < FALL_Y+FALL_H && x >= FALL_X && x < FALL_X+FFT_W) {
-            unsigned hz = 300 + ((x-FALL_X)*95 + (FFT_W-1)/2)/(FFT_W-1)*10;
-            if (ext->narrow) width_auto(s);
-            else decoder_setting(s, FILTER_FIX, hz);
+            s->hold_started = hold_now();       // short: listen there, 1 s: the medium band on or off
+            ext->pick_x = x;
+            s->touch = TOUCH_FALL;
+            accepted = 0;
         } else {
             accepted = 0;
         }
@@ -961,12 +978,14 @@ static void qso_poll(Session *s) {
         if (e->retune_at && now-e->retune_at < RETUNE_MS) {
             e->hz = hz;  // Narrow moved the dial onto the same station.
         } else if (hz-e->hz+100 > 200) {  // Tuned away by more than 100 Hz: another station.
+            int band = hz-e->hz+1000000 > 2000000;
             e->hz = hz;
             uint32_t status = lock();
             clear_fields();
             e->rx_newline = 1;
             unlock(status);
             leave_fix(s);
+            if (band) width_fil();              // the band's register has brought its own filter
         }
         if (U8(0x203809a1) & 0x30 && (!e->tx_on || e->tx_key != K_CQ)) contact_begin();  // with the key as well
         meter_poll(now);
@@ -1148,7 +1167,7 @@ static void append_received(Session *s, const char *out, unsigned count, unsigne
 
 void cw_lab_pcm(const int16_t *block) {
     Session *s = session;
-    block = cw_wl_pick(block, ext->narrow);
+    block = cw_wl_pick(block, ext->narrow ? 1 : 2*ext->medium);
     uint32_t status = lock();
     if (!receiving(s)) {
         unlock(status);
@@ -1450,7 +1469,7 @@ static void settings_file(void) {
             *p++ = v ? "0123456789ABCDEF"[(v-1) >> 4] : '-';
             *p++ = v ? "0123456789ABCDEF"[(v-1) & 15] : '-';
         }
-        p = put(p, "\r\nWAIT=0");         // no longer a setting
+        p = put(put(p, "\r\nSDLOG="), e->sd_log == 1 ? "1" : "0");      // in the place of WAIT, which is no longer a setting
         p = put(p, "\r\nKNOB=");
         {
             unsigned tens = e->knob*205 >> 11;
@@ -1482,7 +1501,7 @@ static void settings_file(void) {
     for (unsigned i = 0; i < 14; ++i) {
         while (*p && *p != '=') ++p;
         if (!*p++) break;
-        if (i == 12) continue;
+        if (i == 12) { if (!e->unsaved) e->sd_log = *p == '1'; continue; }
         if (i == 13) {              // KNOB: two digits
             unsigned v = (p[0]-'0')*10u + (p[1]-'0');
             if (p[0]-'0' < 10u && p[1]-'0' < 10u) {
@@ -1808,7 +1827,7 @@ static void draw_buttons(void) {
 }
 
 static void draw_my_page(void) {
-    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0CW-KEY SET\0  AI CORR";
+    static const char labels[] = "MY CALL\0     MY NAME\0     MY QTH\0      RST SENT\0    AUTO DECODER\0SEND SPEED\0  RX SPEED MIN\0RX SPEED MAX\0CW-KEY SET\0  AI CORR\0     SD LOG";
     const Ext *e = ext;
     char mine[12], low[] = "   WPM", high[] = "   WPM", meter[] = "AUTO   now S0 (   )";
     meter[12] = '0'+s_unit(e->calm/16, 1);
@@ -1819,7 +1838,7 @@ static void draw_my_page(void) {
                                   e->rst_fixed ? "599" : meter, e->auto_on ? "ON (CW)" : "OFF",
                                   e->follow ? "AS RECEIVED" : "KEY SPEED",
                                   e->rx_min ? low : "Auto", e->rx_max ? high : "Auto",
-                                  "OPEN", e->corr == 0 ? "HIGH" : e->corr == 1 ? "MID" : "LOW"};
+                                  "OPEN", e->corr == 0 ? "HIGH" : e->corr == 1 ? "MID" : "LOW", e->sd_log == 1 ? "ON" : "OFF"};
     for (unsigned i = 0, first = e->top; i < SET_ROWS; ++i) {
         const char *label = labels+13*(first+i), *value = *values[first+i] ? values[first+i] : "-";
         draw_line(label, size_of(label), 9, BODY_TOP+SET_PAD+11+SET_ROW_H*i, 12);

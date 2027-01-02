@@ -14,6 +14,14 @@ The IC-705 gets a CW decoder that reads the contact for you: it fills in call si
 
 *Pictures from an emulator.*
 
+### Next version (source only, no patch yet)
+Tested in an emulator, not yet on a radio:
+
+- **Medium band, 500 to 900 Hz,** for the decoder: hold the audio spectrum for 1 s, and again for the usual band.
+- **`FIL` follows the width:** usual `FIL1`, medium `FIL2`, `Narrow` `FIL3`.
+- **`SD LOG`:** the received text on the card, raw and corrected.
+- **`MULTI` held** no longer stops at `kHz`.
+
 ### New in CWL6.8.8t11
 Tested in a simulator and an emulator, not yet on a radio; keep a version you trust in the other slot. Against `t10` only the correction of the received text (`AIF+AC`) has changed:
 
@@ -35,9 +43,9 @@ Against `t9`:
 ### Decoder screen
 - For the first 4 s after power on the backlight is at 25 % at most; then your brightness setting applies.
 - In the other modes `MENU` has a tile with the picture of Icom's `DECODE` in the place of `VOICE`: it switches to `CW` and opens this screen.
-- `MENU > KEYER` opens this screen: it takes the place of Icom's `KEYER` screen. Icom's keyer settings (`CW-KEY SET`: paddle, key type, side tone ...) are the last line of page `< 3 >`.
+- `MENU > KEYER` opens this screen: it takes the place of Icom's `KEYER` screen. Icom's keyer settings (`CW-KEY SET`: paddle, key type, side tone ...) open from page `< 3 >`.
 - Opens by itself in CW: at power-on, on entering CW, after a band change and on leaving the menu. `EXIT` closes it until the next band or mode change. Can be switched off on page `< 3 >`.
-- **The decoder listens to the receiver's intermediate frequency** (12 kHz), with its own band of 250 to 1250 Hz. The radio's filters (`FIL1`-`FIL3`, passband tuning), `NR`, `NB` and the notch do not change what it reads; `RF GAIN`, `P.AMP` and `ATT` do. What you hear is not affected.
+- **The decoder listens to the receiver's intermediate frequency** (12 kHz), with its own band of 250 to 1250 Hz (medium: 500 to 900 Hz, see [BW key](#bw-key)). The radio's filters (`FIL1`-`FIL3`, passband tuning), `NR`, `NB` and the notch do not change what it reads; `RF GAIN`, `P.AMP` and `ATT` do. What you hear is not affected.
 - One line shows **call sign, name, QTH, report received (green), report sent (orange)** and the speed, for example `20 wpm`. Speed and threshold always adjust themselves.
 - Text appears at once. A word is then read once more and stays as it is. Call signs are orange, your own transmission has its own colour and line.
 - **Prosigns** (signs sent without letter gaps) are shown as two **yellow** letters: `AR`, `KN`, `SK`, `AS`, `SN`, `KA`, `BK`. `BT` is a yellow `=`. `~` is left for signs that are nothing known. In `AIF` a prosign must stand apart: with a pause shorter than 3 dots before or behind it, it is shown as the two letters it is made of (`CARL`, not `C` `AR` `L`).
@@ -157,8 +165,10 @@ In `Auto` the decoder looks for the tone of the station, then follows it in step
 The lock ends, and `Auto` is shown again, as soon as the VFO is turned, with `CQ` and when the width is changed with `BW`. After a turn of the VFO it returns when the call has been read once more.
 
 - **Short:** `Auto` or a fixed narrow filter. The fixed filter **freezes the frequency that `Auto` is on** and shows it in Hz; if `Auto` has no tone yet, it uses your `CW PITCH`. After a turn of the VFO by more than 100 Hz, or a touch of the spectrum scope, it is `Auto` again.
-- **Held 0.5 s: `Narrow`:** the decoder's own filter, about 200 Hz wide, listens at `CW PITCH`, and the VFO is retuned so that the station sits exactly there. From a fixed filter only the station under the cursor is taken (within 50 Hz); with none there the filter listens at the cursor's own tone, never at a neighbour's. The radio's filter is not changed, so what you hear stays as wide as before. Touching `BW` or leaving the decoder returns to the previous width; touching the audio waterfall returns to `Auto`.
+- **Held 0.5 s: `Narrow`:** the decoder's own filter, about 200 Hz wide, listens at `CW PITCH`, and the VFO is retuned so that the station sits exactly there. From a fixed filter only the station under the cursor is taken (within 50 Hz); with none there the filter listens at the cursor's own tone, never at a neighbour's. Touching `BW` or leaving the decoder returns to the previous width; touching the audio waterfall returns to `Auto`.
 - **Held on (1.5 s), or held again while in `Narrow`: `Wide`,** with no filter in the decoder. When you keep holding from the start, the VFO goes back to where it was before `Narrow` retuned it. A short touch returns to `Auto`.
+- **The audio spectrum held for 1 s: the medium band,** 500 to 900 Hz instead of 250 to 1250 Hz; held again, back. `Auto`, `Lock`, `Wide` and a fixed tone work in it as usual. A short touch sets the fixed filter to that tone, when the finger is lifted. In `Narrow` holding does the same as a short touch. `CALL/DR` held opens the decoder with the usual band.
+- **The radio's own filter goes with it,** for your ear: usual band `FIL1`, medium `FIL2`, `Narrow` `FIL3`. It is set when the width changes and after a change of band; in between you can choose another one by hand.
 
 ### Front keys
 
@@ -200,7 +210,7 @@ How long to hold is as Icom set it, somewhat longer for `NB`, `NR` and `AGC` tha
 - **The squelch closes only after 1000 ms without a signal**, in every mode, so that it does not click with the keying. A turned dial ends that at once.
 - **Temperature of the power amplifier** left of the battery symbol, for example `29°`. The degrees are one straight line, reading/4 + 6, compared with a reference thermometer. Far above that it may read high: treat it as a guide. The colour follows Icom's `TEMP` bar, not the number: green where the bar is blue, orange where it is plain, red where it is underlined. Not shown while Icom's own signs stand in this place.
 - **RF gain is remembered for each amateur band** (160 m to 70 cm) and comes back when you change to that band. It is kept on the SD card; without a card until power-off.
-- **`MULTI` held** goes round: `kHz` → `NR LEV` → `NB LEV` → `FIL` → `SQL` → `kHz`. The signs at the top right are grey. With `NR LEV`, `NB LEV` or `SQL` the knob changes that level (`NB` and `SQL` 0 to 100), and while it turns, an orange sign shows the value alone. **When a scan starts, the knob goes to `SQL` by itself** and stays there afterwards. The `RF/SQL` ring of the radio takes over again as soon as it is moved. Icom's manual notch cannot be on the knob: its place is `FIL`. What the knob turns is kept on the SD card and is there again after power-off. **A turn switches `NR` or `NB` on; turned down to 0 it is switched off.** With `FIL` it goes through `FIL1`, `FIL2`, `FIL3`. While `RIT` or `∆TX` is on, holding clears the offset, as before.
+- **`MULTI` held** goes round: `NR LEV` → `NB LEV` → `FIL` → `SQL` → `NR LEV`. The step `kHz` is switched off (`KNOB_KHZ` in `src/bands.h`). The signs at the top right are grey. With `NR LEV`, `NB LEV` or `SQL` the knob changes that level (`NB` and `SQL` 0 to 100), and while it turns, an orange sign shows the value alone. **When a scan starts, the knob goes to `SQL` by itself** and stays there afterwards. The `RF/SQL` ring of the radio takes over again as soon as it is moved. Icom's manual notch cannot be on the knob: its place is `FIL`. What the knob turns is kept on the SD card and is there again after power-off. **A turn switches `NR` or `NB` on; turned down to 0 it is switched off.** With `FIL` it goes through `FIL1`, `FIL2`, `FIL3`. While `RIT` or `∆TX` is on, holding clears the offset, as before.
 - **`SIDE TONE`** is the fourth place of the knob menu in CW (push `MULTI`): Icom's `Side Tone Level`, the same as in `KEYER > EDIT/SET > CW-KEY SET`. The buttons of the decoder use it too.
 - **Supply voltage**, for example `8.2V`, right of the battery symbol, as Icom's `Vd` meter measures it. Green; orange below 7 V, when the battery symbol is red or empty, or the radio is about to switch off for lack of voltage. It is not shown while `USB COM`, `T1`-`T8` or `M1`-`M8` stands in this place.
 - **External power and a full battery:** a yellow lightning stands in the place of the battery symbol, which Icom leaves empty then.
@@ -232,6 +242,17 @@ With a tuning step of 1 Hz all values are a tenth of these.
 - Transmitting is enabled for **5351.5-5366.5 kHz** only, in the European band settings.
 - The spectrum scope uses `EDGE 4` of the range 2-6 MHz on 60 m. When you leave the band, that range returns to the `EDGE` you last used on 80 m. The edges matter in `FIX` mode; the scope is not switched to it.
 - Not measured on a real radio: make the first test into a dummy load at low power, check power and SWR, and **follow the rules and power limit of your country**.
+
+### Received text on the SD card
+**`SD LOG`** on page `< 3 >`, the last line: `ON` writes the received text to `IC-705/RX_HHMMSS.txt`, one file for each time the radio is switched on.
+
+```
+A: SP0XYZ DE F5VTS UR RST 579 NAME PETER K
+B: SP0XYZ DE F5VTS UR RST 579 (579) NAME PETER (PETER) K
+TX: F5VTS DE SP0XYZ R R
+```
+
+`A:` are the letters as first received, `B:` the same stretch as the RX window finally showed it, with the correction (`AIF` or `AIF+AC`) and the `AI CORR` level in use. In brackets: a value that went into a field. With `NO AI` there is only `A:`. Text is written once it can no longer change, after about 6 s of silence, when the decoder is closed or when `SD LOG` is switched off.
 
 ### Contact log on the SD card
 Finished contacts go to `IC-705/CWLOG.ADI`, an ADIF file for logging programs: frequency, call, mode, name, date and time of beginning and end (UTC), QTH, reports, locator, band and your own call. Header, field names and their order are those of **fldigi**, which can open the file or add it to its own log (logbook window, `ADIF > Merge...`).
